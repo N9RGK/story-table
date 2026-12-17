@@ -232,9 +232,10 @@ Same few buttons for little kids; more to discover for older ones.
   teens start planning them. Built as a small table of "element meets surface" rules, so the AI and the
   wizard can place puddles, oil and ice in rooms.
 - **Smash everything (Lego-game loop).** Barrels, crates, pots, bushes and fences break when hit and burst
-  into a fountain of coins that **collect automatically** (no fiddly pickups). Sometimes a barrel pops out
+  into a fountain of coins that **collect automatically** (no fiddly pickups). The room builder scatters
+  plenty of breakables in every room by default, so there's always something to whack, even mid-fight. Sometimes a barrel pops out
   a tiny goblin who shrieks and runs away, a shower of coins, a confused chicken, or a hat.
-- **Shared loot (table setting, on by default for mixed ages).** Gold from smashing and chests is shared
+- **Shared loot (a tick box on the GM's "Open a table" screen, on by default for mixed ages).** Gold from smashing and chests is shared
   out to the whole party; each kid still gets **smash points** for bragging rights, shown at the end of a
   room ("Sam: 47 barrels! Evelyn: 12 barrels and one very surprised goblin"). Off = whoever grabs it.
 - **"Try anything!"** A kid says "I want to lasso the Goblin King with my belt." The GM taps *Try
