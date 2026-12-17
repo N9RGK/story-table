@@ -244,7 +244,8 @@ Same few buttons for little kids; more to discover for older ones.
   silly happens instead (the belt falls down). That's the real tabletop magic.
 - **Pets.** Little companions that follow, help a bit and are mostly adorable: the Ranger's **hawk** circles
   overhead and now and then lands on their shoulder (and dive-pecks enemies); also a cat, a frog, a tiny
-  dragon, a slime that thinks it's a dog. Found, won or given by the GM.
+  dragon, a slime that thinks it's a dog. The Ranger **starts with** the hawk; other pets are found, won
+  or given by the GM.
 - **Silly hats that do things.** A propeller beanie (run a bit faster), a chef's hat (healing snacks drop
   from barrels), a traffic cone (monsters find you less scary... or more?), a crown (shiny, and that's it).
   Hats are visible and swappable; they make great chest and barrel prizes.
