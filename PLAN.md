@@ -311,6 +311,41 @@ Same few buttons for little kids; more to discover for older ones.
     wizard, pirates for ship rooms. Guards and other people don't have to be fought: they can be talked
     to, sneaked past, or bribed with gold.
   - **Mimics** (chests and barrels that bite).
+  - **More people**: the **king's guards** (anger the king and you have to fight your way out, or run),
+    bandits, and an **evil wizard in a tower** who summons **elemental golems**: fire golems (leave
+    burning footprints), water golems (splash and soak, put out fires), lightning golems (zap chains
+    between metal things), plus stone golems.
+  - **Other classics**: **trolls** under bridges that keep healing until you use fire; **owlbears**
+    (half owl, half bear, hoots and hugs too hard); a wobbly **jelly cube** that swallows things (you can
+    see coins and the odd boot floating inside, and it drops them all when popped); slow, groany
+    **zombies**; **harpies**; a floating **grumpy eyeball** with a monocle (our own creature).
+  - **Animals**: wolves and **dire wolves**, boars, giant spiders (cute, fuzzy), bears. **Bats** can be
+    plain ambient, attack in swarms, all flap away at once, or swirl together into a (silly) vampire.
+
+- **Taming, eggs and secret finds.** Any ordinary animal (wolf, boar, bear, owlbear cub, giant rat) can
+  be tamed instead of fought: feed it, be gentle, or win a "try anything" roll, and it becomes a pet.
+  **Eggs** are special finds: a speckled egg behind a waterfall or at the back of a chest wobbles in your
+  backpack for a room or two, then hatches into a baby pet (a baby dragon, a griffin chick, a tiny owlbear)
+  that follows you around. Mostly cosmetic, with a small helpful trick. Rooms can hide **secrets and
+  easter eggs**: a cracked wall that opens, a hidden switch, a golden barrel, a sleeping cat that gives
+  you a hat if you wave at it. Finding one feels special, and the storybook remembers who found it.
+
+## 6c. Voice: playable without reading
+
+Some players are 5 or 6 and shaky on reading, so **everything important is spoken as well as shown**,
+and nothing needs reading to play:
+- **Spoken text.** The game reads its own words aloud: captions the GM types, the quest, banners ("Room
+  cleared!"), the tally, item and level-up cards, trap "uh-oh"s, button names when held. Uses the
+  browser's built-in speech (no network needed), with a choice of a few voices and a speed; each kid's
+  device can turn it on or off and set the volume. The GM's live narration is already spoken by the GM.
+- **Pictures, not words.** Buttons are big icons; choices (level-up picks, hats, emotes) are pictures with
+  spoken names; numbers are shown as pips or piles of coins where possible.
+- **Sound effects and character voices.** Every action has a sound (BONK, coin jingle, chest burp, the
+  click of a trap); monsters have little voice barks ("Hee hee!", "Grumble"); heroes say short lines on
+  emotes ("Hooray!") in a chosen voice.
+- **Later: recorded voices.** The GM (or a grown-up at home) can record short lines for their campaign,
+  e.g. the evil wizard's laugh.
+
 
 ## 7. Play scenes on the kids' devices
 
@@ -451,6 +486,7 @@ Rooms are built on each device from the card and seed, so only small state updat
 | 1 ✅ | **One room, hand-written** | A room card in JSON becomes a tile map; 2+ kids run around in it, host-authoritative |
 | 2 ✅ | **Fighting and smashing** | Sword, fireball, bow, heal; kobolds chase and attack; hearts, knock-outs (cheering ghosts), room cleared; breakable barrels and crates with coin fountains (auto-collect, shared loot option, smash points); emotes (wave, cheer, dance, jump) |
 | 2b | **Levels, gear, hats, pets** | Automatic experience plus GM awards, shiny level-up and upgrade picks; visible gear slots (capes, shoulder pads...), silly hats with small effects; the Ranger's hawk and a few pets |
+| 2e | **Voice and sound** | Spoken text everywhere (browser speech), sound effects, monster barks, per-device voice settings |
 | 2d | **Quests, puzzles and traps** | Quest scroll and reminders; plates, levers, gates, blocks, keys; click-uh-oh traps (spikes, ice, lightning to ash pile), mimics; ambient critters |
 | 2c | **Combos and try anything** | Puddles, oil, ice and their reactions with fire and frost; the GM's "Try anything" dice roll |
 | 2a | **Library foundations** | Paper-doll monster system (body types, parts, palettes, sizes), behaviour set, procedural room builder, first 3 tile themes and 10 monsters |
