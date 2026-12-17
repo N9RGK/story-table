@@ -254,6 +254,22 @@ The GM can pause, end the scene, drop in a creature, or hand out an item at any 
   - **Setting / Map** → builds or changes a place without starting a fight (a town square, the world map).
   - Possibly **NPC** (a talking shopkeeper, a grumpy troll) later. The list is open: add buttons as we
     find needs.
+  **Follow-up actions on a card.** Once a card is recognised, its pop-up offers buttons to flesh it out,
+  chosen to fit what it is. Each one pulls from the stored library first and only asks the AI when
+  nothing fits:
+  - Any **setting**: *Tile set* (dungeon → stone floors, torches, doors), *Suggest monsters* (a list that
+    fits: dungeon → skeletons, rats, slimes; swamp → frogs, bog trolls), *Add treasure*, *Add a trap*.
+  - A **town**: *Suggest NPCs* (shopkeeper, hat maker, boot vendor, nervous guard), *Places* (inn, market,
+    the evil king's castle on the hill), *Rumours* (hooks for the next adventure).
+  - A **monster**: *Make a boss version*, *Make it sillier*, *Give it a minion*.
+  - A **character**: *Suggest abilities* (kept to the class's 2 to 4 buttons), *Change look*.
+  Tapping a suggestion adds it to the card; confirm sends the whole thing.
+  The buttons are also the **off switch for AI cost**: speech-to-text runs on the device, and the AI only
+  sees text while a button is lit (or when a follow-up is tapped), so a session costs pennies.
+  **No-tokens fallback:** the GM keeps a normal Claude chat open with the prompt pack's starter prompt,
+  narrates there, and copies the card block Claude replies with into the GM app ("Paste cards"). One copy
+  and paste per card: fine for prep, workable live. A person copying is fine; scripting or scraping the
+  chat window is not (subscription terms).
   Each button just sets the card type, so the AI never has to guess intent, and the same buttons drive the
   no-AI wizard (tap Encounter → pick place, monsters, extras). Narration with no button pressed is only
   captioned and logged.
