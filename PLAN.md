@@ -3,7 +3,7 @@
 *Working title. A kids' tabletop adventure game for games.julicher.net, where the GM narrates and the world
 builds itself.*
 
-Status: milestones 0, 1 and 2 built · Last updated 2026-12-17 · Last updated 2026-12-17
+Status: milestones 0, 1 and 2 built · Last updated 2026-12-17
 
 ---
 
