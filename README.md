@@ -3,7 +3,7 @@
 A silly tabletop adventure party game for games.julicher.net: the Game Master tells the story, the kids
 play it on their tablets. See [PLAN.md](PLAN.md) for the design and milestones.
 
-## Status: milestones 0, 1, 2, voice/sound, and challenges/dice done
+## Status: milestones 0, 1, 2, voice/sound, challenges/dice, and levels/gear done
 
 - Browsable list of open tables (auto-refreshing), or join with a 6-letter code
 - Hero maker: name (with silly-name dice), 4 classes, 8 colours, saved on the device
@@ -37,6 +37,17 @@ play it on their tablets. See [PLAN.md](PLAN.md) for the design and milestones.
   a big d20 tumbles on every screen and is read aloud. Stars for successes, splashes for misses; 3 misses
   and something silly happens. "Try anything" is a single roll for any wild idea. A 20 always works, a 1
   always goes silly.
+- Levels and gear: experience comes automatically (monsters, smashing, chests, rooms cleared, good rolls),
+  shared with catch-up, and the GM can give XP, level someone up, or give any item. Level-ups are big and
+  class-flavoured (wizard fireworks, the ranger's hawk doing victory loops, the warrior's thunderclap and
+  grow, the healer's hearts and flowers), then the kid picks one of three rewards. Gear in five slots (hat,
+  shirt, shoes, weapon, trinket), every piece with a flavourful name, a spoken description, a big reveal
+  and a visible change on the sprite; some gear adds its own button (Stomp, Ring of Fire, Moonbeam,
+  Squeak, Whirl). A small pocket (rope, apple, key, mouse in a box...) with two things packed when making
+  a hero; eat food, hold things up for the GM, give anything to a friend. The Ranger's hawk circles,
+  perches and dive-pecks. Hidden karma helps kids after a rough patch (and nudges the other way after
+  mean behaviour the GM marks), and the GM's party cards count each kid's big moments and setbacks.
+  Progress is saved on each kid's device and carried to any table.
 
 ## Build and run
 

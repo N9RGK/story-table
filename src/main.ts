@@ -8,6 +8,8 @@ import { CLASS_INFO, sillyHeroName, sillyTableName } from './game/classes';
 import { RoomView } from './play/view';
 import { StoryOverlay } from './play/story-overlay';
 import { DIFFS, Diff, TableState } from './game/challenge';
+import { revealLoot, levelUpCard, pickUpgrade, myHeroPanel } from './play/hero-ui';
+import { newProgress, PACKABLE, POCKET, ITEMS, POCKET_ITEMS, levelForXp, pendingPicks, itemName, itemIcon } from './game/progress';
 import { PRESET_ROOMS, RoomCard } from './game/cards';
 import { CAMPAIGNS, Step } from './game/campaigns';
 import { say as speak, Pri, settings as audio, saveSettings, englishVoices, setGmMode, gmMode, sfx, stopSpeaking } from './audio/audio';
@@ -146,7 +148,8 @@ function heroPicker(target: Target) {
     h('div', { class: 'hero-grid' }, ...saved.map(hero =>
       h('div', { class: 'hero-card' },
         h('button', { class: 'hero-pick', onclick: () => { speak(hero.name, Pri.Chatter); kidTable(hero, target); } },
-          heroPortrait(hero.cls, hero.color, 5), h('b', {}, hero.name), h('small', {}, CLASS_INFO[hero.cls].name)),
+          heroPortrait(hero.cls, hero.color, 5, undefined, hero.prog?.gear), h('b', {}, `${hero.name}${hero.prog ? ' ★' + levelForXp(hero.prog.xp) : ''}`),
+          h('small', {}, CLASS_INFO[hero.cls].name)),
         h('button', { class: 'tiny', title: 'Forget this hero', onclick: () => { forgetHero(hero.id); heroPicker(target); } }, '✕')))),
     h('button', { class: 'btn big', onclick: () => heroMaker(target) }, '✨ Make a new hero'),
   );
@@ -159,9 +162,18 @@ function heroMaker(target: Target) {
   const preview = h('div', { class: 'preview' });
   const classes = h('div', { class: 'class-grid' });
   const swatches = h('div', { class: 'swatches' });
+  const packRow = h('div', { class: 'pack-row' });
+  let packed: string[] = ['apple', 'rope'];
 
   const render = () => {
     preview.replaceChildren(heroPortrait(cls, color, 8, 0));
+    packRow.replaceChildren(...PACKABLE.map(id => {
+      const it = POCKET.get(id)!;
+      return h('button', { class: 'pack' + (packed.includes(id) ? ' on' : ''), title: it.name, onclick: () => {
+        packed = packed.includes(id) ? packed.filter(x => x !== id) : [...packed, id].slice(-2);
+        render(); sfx('pop', 0.7, 1.2); speak(`${it.name}. ${it.says}`, Pri.Important);
+      } }, h('span', {}, it.icon), h('small', {}, it.name));
+    }));
     classes.replaceChildren(...CLASSES.map(c => {
       const info = CLASS_INFO[c];
       return h('button', { class: 'class-card' + (c === cls ? ' on' : ''), onclick: () => {
@@ -187,10 +199,12 @@ function heroMaker(target: Target) {
     h('label', {}, 'Name ', name, h('button', { class: 'tiny dice', title: 'Silly name', onclick: () => { name.value = sillyHeroName(); } }, '🎲')),
     classes,
     swatches,
+    h('h2', {}, '🎒 Pack two things to bring'),
+    packRow,
     h('button', { class: 'btn big', onclick: () => {
       const n = cleanName(name.value);
       if (!n) return toast('Your hero needs a name!');
-      const hero: Hero = { id: newId(), name: n, cls, color };
+      const hero: Hero = { id: newId(), name: n, cls, color, prog: { ...newProgress(cls), pocket: [...packed] } };
       saveHero(hero);
       kidTable(hero, target);
     } }, 'Go to the table →'),
@@ -203,7 +217,7 @@ function partyRow(party: PartyMember[]) {
   if (!party.length) return h('p', { class: 'muted' }, 'No heroes yet.');
   return h('div', { class: 'party' }, ...party.map(m =>
     h('div', { class: 'member' + (m.online ? '' : ' away') },
-      heroPortrait(m.cls, m.color, 5), h('b', {}, m.name),
+      heroPortrait(m.cls, m.color, 5, undefined, m.prog.gear), h('b', {}, `${m.name} ★${levelForXp(m.prog.xp)}`),
       h('small', {}, m.online ? `${CLASS_INFO[m.cls].name} · 🪙 ${m.gold}` : 'wandered off…'))));
 }
 
@@ -217,7 +231,14 @@ async function kidTable(hero: Hero, target: Target) {
   let left = false;
   const leave = () => { left = true; session.leave(); lobbyScreen(); };
 
-  const story = h('div', { class: 'story' }, party,
+  const meNow = () => session.party.find(p => p.id === hero.id);
+  const openPick = () => { const me = meNow(); if (me && pendingPicks(me.prog) > 0) pickUpgrade(me, u => session.pick(u.id)); };
+  const openHero = () => {
+    const me = meNow(); if (!me) return;
+    myHeroPanel(me, session.party, { wear: i => session.wearItem(i), use: i => session.usePocket(i), gift: (f, to) => session.gift(f, to), pick: openPick });
+  };
+  const heroBtn = h('button', { class: 'btn', onclick: openHero }, '🎒 My hero');
+  const story = h('div', { class: 'story' }, party, h('div', { class: 'step-btns center' }, heroBtn),
     h('p', { class: 'muted center' }, 'Listen to your Game Master! The adventure appears here.'));
   const stage = h('div', { class: 'stage' });
   screen(
@@ -236,6 +257,7 @@ async function kidTable(hero: Hero, target: Target) {
     story.hidden = true;
     document.body.classList.add('playing');
     view = new RoomView(room, { party: () => session.party, myHeroId: hero.id, onInput: inp => session.sendInput(inp) });
+    view.onBagButton = openHero; view.onPickButton = openPick;
     stage.append(view.el);
   });
   session.on('state', (s: Snapshot) => view?.pushState(s));
@@ -246,7 +268,33 @@ async function kidTable(hero: Hero, target: Target) {
     caption.replaceChildren(t ? h('div', { class: 'bubble' }, t) : h('div', { class: 'bubble quiet' }, 'The Game Master is getting ready…'));
   };
   showCaption('');
-  session.on('party', (p: PartyMember[]) => party.replaceChildren(partyRow(p)));
+  session.on('party', (p: PartyMember[]) => {
+    party.replaceChildren(partyRow(p));
+    const me = p.find(m => m.id === hero.id);
+    if (me) {                                            // keep the hero's progress on this device too
+      hero.prog = me.prog; saveHero(hero);
+      heroBtn.textContent = pendingPicks(me.prog) > 0 ? '⭐ Level-up reward!' : '🎒 My hero';
+      heroBtn.classList.toggle('glowing', pendingPicks(me.prog) > 0);
+    }
+  });
+  session.on('moment', (mo: any) => {
+    const who = session.party.find(p => p.id === mo.id);
+    const mine = mo.id === hero.id;
+    if (mo.k === 'levelup' && who) {
+      if (!(view && view.levelUp(mo.id, mo.level))) levelUpCard(who, mo.level, mine);
+      if (mine) setTimeout(openPick, 3400);
+    } else if (mo.k === 'loot' && who) {
+      if (mine) setTimeout(() => { const me = meNow(); if (me) revealLoot(me, mo.item, mo.where, { wear: () => session.wearItem(me.prog.bag.indexOf(mo.item)) }); }, 300);
+      else { toast(`${who.name} found ${itemIcon(mo.item)} ${itemName(mo.item)}!`); speak(`${who.name} found the ${itemName(mo.item)}!`, Pri.Chatter); }
+    } else if (mo.k === 'gift') {
+      const to = session.party.find(p => p.id === mo.to);
+      const line = mine ? `You gave ${to?.name} the ${itemName(mo.item)}!` : mo.to === hero.id ? `${who?.name} gave you the ${itemName(mo.item)}! How kind!` : `${who?.name} gave ${to?.name} the ${itemName(mo.item)}!`;
+      toast(`🎁 ${line}`); speak(line, Pri.Important); sfx('heal');
+    } else if (mo.k === 'use' && who) {
+      const line = mo.eat ? `${mine ? 'You eat' : who.name + ' eats'} the ${itemName(mo.item)}. Yum!` : `${mine ? 'You hold' : who.name + ' holds'} up the ${itemName(mo.item)}!`;
+      toast(`${itemIcon(mo.item)} ${line}`); speak(line, Pri.Normal); sfx(mo.eat ? 'heal' : 'pop');
+    }
+  });
   session.on('caption', (t: string) => { showCaption(t); if (t) { sfx('pop', 0.5); speak(t, Pri.Important); } });
   session.on('reconnecting', () => { status.textContent = 'Lost the table, finding it again…'; status.className = 'status warn'; });
   session.on('rejoined', () => { status.textContent = `At ${session.table} with GM ${session.gm}`; status.className = 'status'; });
@@ -305,14 +353,47 @@ async function gmTable(opts: { table: string; gm: string; max: number; public: b
   const renderParty = (p: PartyMember[]) => {
     party.replaceChildren(p.length ? h('div', { class: 'party' }, ...p.map(m =>
       h('div', { class: 'member' + (m.online ? '' : ' away') },
-        heroPortrait(m.cls, m.color, 5), h('b', {}, m.name),
+        heroPortrait(m.cls, m.color, 5, undefined, m.prog.gear), h('b', {}, `${m.name} ★${levelForXp(m.prog.xp)}`),
         h('small', {}, m.online ? `${CLASS_INFO[m.cls].name} · 🪙 ${m.gold}` : 'away'),
+        h('small', { class: 'gm-only', title: 'Big moments ✨ and setbacks 😕 this session (only you see this)' },
+          `✨${session.moments.get(m.id)?.highs || 0} 😕${session.moments.get(m.id)?.lows || 0}`),
+        m.prog.pocket.length ? h('small', { title: 'Pocket: ' + m.prog.pocket.map(itemName).join(', ') }, m.prog.pocket.map(itemIcon).join('')) : null,
         h('button', { class: 'tiny', title: 'Remove from the table', onclick: () => {
           if (confirm(`Remove ${m.name} from the table?`)) session.remove(m.id);
         } }, '✕'))))
       : h('p', { class: 'muted' }, 'Waiting for heroes. Read out the code!'));
   };
   renderParty([]);
+
+  // Rewards: experience, level-ups, gifts from the GM, and a quiet naughtiness marker.
+  const rewards = h('div', { class: 'dice-panel' });
+  let rewardHero = '';
+  const allItems = [...ITEMS.map(i => ({ id: i.id, label: `${i.icon} ${i.name}${i.rare ? ' ★' : ''}` })), ...POCKET_ITEMS.map(i => ({ id: i.id, label: `${i.icon} ${i.name} (pocket)` }))];
+  const renderRewards = () => {
+    const online = [...session.party.values()].filter(p => p.online);
+    if (!online.some(p => p.id === rewardHero)) rewardHero = online[0]?.id || '';
+    const item = h('select', {}, ...allItems.map(i => h('option', { value: i.id }, i.label)));
+    rewards.replaceChildren(h('h2', {}, '🏆 Rewards'),
+      h('div', { class: 'step-btns' },
+        h('button', { class: 'btn', onclick: () => { session.giveXpAll(25); toast('+25 experience for everyone'); } }, '🎉 +25 XP for everyone'),
+        h('button', { class: 'btn', onclick: () => { session.giveXpAll(100); toast('+100 experience for everyone'); } }, '🎉 +100 XP')),
+      online.length ? h('div', { class: 'step-btns' }, ...online.map(p =>
+        h('button', { class: 'chip' + (p.id === rewardHero ? ' on' : ''), onclick: () => { rewardHero = p.id; renderRewards(); } }, p.name))) : h('p', { class: 'muted' }, 'No heroes yet.'),
+      rewardHero ? h('div', { class: 'step-btns' },
+        h('button', { class: 'btn', onclick: () => session.levelUp(rewardHero) }, '⭐ Level up!'),
+        item, h('button', { class: 'btn', onclick: () => session.grant(rewardHero, item.value) }, '🎁 Give'),
+        h('button', { class: 'tiny', title: 'Quietly mark mean behaviour: their dice lean the other way for a few rolls. Only you see this.',
+          onclick: () => { session.naughty(rewardHero); toast('Noted. Their luck dips a little for a few rolls.'); } }, '😈')) : '');
+  };
+  renderRewards();
+  session.on('party', () => renderRewards());
+  session.on('moment', (mo: any) => {
+    const who = session.party.get(mo.id);
+    if (mo.k === 'levelup' && who) { if (!(view && view.levelUp(mo.id, mo.level))) levelUpCard(who, mo.level, false); }
+    else if (mo.k === 'loot' && who) toast(`${who.name} found ${itemIcon(mo.item)} ${itemName(mo.item)}!`);
+    else if (mo.k === 'gift' && who) toast(`🎁 ${who.name} gave ${session.party.get(mo.to)?.name} the ${itemName(mo.item)}!`);
+    else if (mo.k === 'use' && who) toast(`${itemIcon(mo.item)} ${who.name} ${mo.eat ? 'eats' : 'holds up'} the ${itemName(mo.item)}!`);
+  });
 
   // Rooms: presets, or a hand-written card.
   const cardText = h('textarea', { class: 'card-text', rows: 10, spellcheck: false, value: JSON.stringify(PRESET_ROOMS[0], null, 1) });
@@ -444,6 +525,7 @@ async function gmTable(opts: { table: string; gm: string; max: number; public: b
     h('form', { class: 'say-row', onsubmit: (e: Event) => { e.preventDefault(); if (say.value.trim()) { session.say(say.value); say.value = ''; } } },
       say, h('button', { class: 'btn' }, 'Say')),
     dicePanel,
+    rewards,
     sceneBar,
     stage,
     rooms,

@@ -3,7 +3,7 @@
 *Working title. A kids' tabletop adventure game for games.julicher.net, where the GM narrates and the world
 builds itself.*
 
-Status: milestones 0, 1, 2, 2e (voice and sound) and 2f (challenges and dice) built · Last updated 2026-12-17
+Status: milestones 0, 1, 2, 2e (voice and sound) 2f (challenges and dice) and 2b (levels, gear, hats, the hawk) built · Last updated 2026-12-17
 
 ---
 
@@ -270,6 +270,34 @@ Same few buttons for little kids; more to discover for older ones.
   becomes a playable hero right away: look from paper-doll parts (or a new sprite), and abilities picked
   from the ability list, kept to 2 to 4 buttons and the usual limits.
 
+## 6a-2. Gear details, pockets, gifts and hidden karma
+
+- **Slots kept few:** hat, shirt (armour, capes, shoulder pads), shoes, weapon, and one trinket (a ring, a
+  necklace, a rubber duck... anything).
+- **Everything has flavour:** not "boots" but Shiny Dancing Shoes, Stomping Iron Boots, Fluffy Bunny
+  Slippers, Tattered Smelly Rags, a Giant Shiny Crown. Each has a spoken one-line description.
+- **The big reveal:** a tiny sprite can't show much, so finding gear pops up a big picture of it with its
+  name, read aloud, and the hero shown wearing it, with "Put it on!" or "Keep it". (The big pictures are
+  emoji stand-ins for now; proper large pixel-art illustrations of each item are a later art pass.)
+- **Gear with a button:** some gear adds an extra button with its own cooldown (Stomp, Ring of Fire,
+  Moonbeam, Squeak, Whirl). All cooldowns and strengths sit in one table to tune in playtesting.
+- **Pocket:** a tiny inventory (6) for found or packed things: rope, apples, a key, a mouse in a box, a
+  whistle, a torch, a tickly feather, an egg. When making a hero, kids pack two things. Food can be eaten
+  for hearts; anything else can be "held up" so the GM sees it ("Evelyn holds up a rope!") and uses it in
+  puzzles and challenges. The GM sees everyone's pockets.
+- **Gifts, not trades:** kids can give any item to a friend (no trade screens).
+- **Hidden karma:** the game quietly notices who's having a rough time (knocked out, bad rolls, missing
+  out on loot) and makes something nice happen to them soon: a sparkly bonus item when someone else opens
+  a chest, a quiet +2 on their next dice roll. Never shown. Later: if gear can break, that counts too.
+  It works both ways: being mean (attacking the shopkeeper again and again) makes that hero's dice lean
+  the other way a little for the next few rolls. The GM can quietly mark it (😈 on their party card);
+  once friendly NPCs exist, attacking them will count automatically.
+- **The shape of a session (a guideline, not a rule):** in general, more smiles than tears. Most sessions
+  give each kid a setback or two and more than one moment of feeling powerful and awesome, but variety
+  matters, and a story can end on a downbeat or a cliffhanger. The GM's party cards quietly count each kid's big moments (✨: level-ups, cool
+  loot, a natural 20, bonking a boss) and setbacks (😕: knocked out, failed rolls), so the GM can see at
+  a glance who still needs their moment and steer it their way. Karma does the same thing automatically.
+
 ## 6b. Quests, puzzles, traps, atmosphere and the monster list
 
 - **Quests (session objectives).** The GM sets a quest with a **Quest** button ("Find the Glimmer Jewel",
@@ -322,6 +350,16 @@ Same few buttons for little kids; more to discover for older ones.
   - **Animals**: wolves and **dire wolves**, boars, giant spiders (cute, fuzzy), bears. **Bats** can be
     plain ambient, attack in swarms, all flap away at once, or swirl together into a (silly) vampire.
 
+- **NPCs emote over the top.** People in the world show how they feel, big and obvious, so even a
+  5-year-old reads it instantly: annoy the king and he folds his arms with a little storm cloud raining
+  over his head; please him and hearts float up; a scared shopkeeper shakes with sweat drops; a sleepy
+  guard has a bubble of Zzz; a confused troll has spinning question marks. Moods last a while and change
+  how they treat the party (prices, help, or calling the guards), and they feed the hidden karma.
+  The full classic cartoon set, each with its own little sound: the surprised jump with arms and legs
+  spread (and a "!"), the embarrassed sweat drop, the anger vein and steam from the ears, the swirly dizzy
+  stars, the lightbulb idea, the heart eyes, the gloomy rain cloud, the "..." of awkward silence, the
+  question mark. Heroes can use the same ones as emotes, and monsters get them too (a goblin who spots
+  you jumps with a "!" before running off).
 - **Taming, eggs and secret finds.** Any ordinary animal (wolf, boar, bear, owlbear cub, giant rat), and
   baby dragons (whelps), can
   be tamed instead of fought: feed it, be gentle, or win a "try anything" roll, and it becomes a pet.
@@ -545,7 +583,7 @@ while the GM's device reconnects, and loses anything that happened in between. P
 | 0 ✅ | **Skeleton** | Build pipeline, kids' and GM builds load in the preview server; GM hosts, kids join by code, see each other's names |
 | 1 ✅ | **One room, hand-written** | A room card in JSON becomes a tile map; 2+ kids run around in it, host-authoritative |
 | 2 ✅ | **Fighting and smashing** | Sword, fireball, bow, heal; kobolds chase and attack; hearts, knock-outs (cheering ghosts), room cleared; breakable barrels and crates with coin fountains (auto-collect, shared loot option, smash points); emotes (wave, cheer, dance, jump) |
-| 2b | **Levels, gear, hats, pets** | Automatic experience plus GM awards, shiny level-up and upgrade picks; visible gear slots (capes, shoulder pads...), silly hats with small effects; the Ranger's hawk and a few pets |
+| 2b ✅ | **Levels, gear, hats, pets** | Automatic experience plus GM awards, shiny level-up and upgrade picks; visible gear slots (capes, shoulder pads...), silly hats with small effects; the Ranger's hawk and a few pets |
 | 2g | **Host handoff** | GM role separate from host; warm deputy with periodic saves; planned and unplanned handoff; GM key to reclaim; ask the relay for host resume |
 | 2f ✅ | **Challenges and dice** | Story challenges with turns, spotlight and on-screen dice; "Try anything" uses the same dice |
 | 2e ✅ | **Voice and sound** | Spoken text everywhere (browser speech), sound effects, monster barks, per-device voice settings |

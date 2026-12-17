@@ -98,11 +98,11 @@ export class StoryOverlay {
       die.classList.remove('rolling');
       die.classList.add(r.ok ? 'ok' : 'nope', r.die === 20 ? 'crit' : r.die === 1 ? 'fumble' : 'plain');
       const need = DIFFS[r.diff];
-      const sum = r.bonus ? `${r.die} + ${r.bonus} = ${r.die + r.bonus}` : `${r.die}`;
+      const sum = r.bonus ? `${r.die} ${r.bonus > 0 ? '+' : '-'} ${Math.abs(r.bonus)} = ${r.die + r.bonus}` : `${r.die}`;
       res.textContent = r.die === 20 ? '🌟 TWENTY! Amazing!' : r.die === 1 ? '🙃 A one! Something silly happens...'
         : `${sum} (needed ${need}) · ${r.ok ? '✅ It works!' : '💦 Oops!'}`;
       sfx(r.ok ? (r.die === 20 ? 'fanfare' : 'revive') : 'boing', 1, r.ok ? 1 : 0.5);
-      say(`${numberWord(r.die)}${r.bonus ? ` plus ${numberWord(r.bonus)}` : ''}! ${r.die === 20 ? 'Amazing!' : r.die === 1 ? 'Something silly happens!' : r.ok ? 'It works!' : 'Oops!'}`, Pri.Important);
+      say(`${numberWord(r.die)}${r.bonus > 0 ? ` plus ${numberWord(r.bonus)}` : r.bonus < 0 ? ` minus ${numberWord(-r.bonus)}` : ''}! ${r.die === 20 ? 'Amazing!' : r.die === 1 ? 'Something silly happens!' : r.ok ? 'It works!' : 'Oops!'}`, Pri.Important);
       this.diceTimer = setTimeout(() => { d.hidden = true; }, 3200);
     };
     spin();

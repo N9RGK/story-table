@@ -60,7 +60,7 @@ export function checkTable(t: any): TableState | null {
   }
   if (t.roll) {
     const r = t.roll;
-    const id = int(r.id, 0, 1e9), die = int(r.die, 1, 20), bonus = int(r.bonus, 0, 10);
+    const id = int(r.id, 0, 1e9), die = int(r.die, 1, 20), bonus = int(r.bonus, -3, 10);
     if (id === null || die === null || bonus === null || typeof r.hero !== 'string' || !(r.diff in DIFFS)) return null;
     roll = { id, die, bonus, hero: r.hero.slice(0, 24), diff: r.diff, ok: !!r.ok, what: str(r.what, 120), kind: r.kind === 'try' ? 'try' : 'challenge' };
   }

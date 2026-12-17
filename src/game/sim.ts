@@ -6,6 +6,7 @@
 import { Room, rng, solidAt } from './room';
 import type { MonsterKind } from './cards';
 import type { HeroClass } from '../net/protocol';
+import { Stats, NO_STATS, randomItem, ITEMS, POCKET_ITEMS, GearPower } from './progress';
 
 export const TICK_HZ = 20;
 export const DT = 1 / TICK_HZ;
@@ -14,15 +15,18 @@ export const HERO_R = 0.3;         // collision half-size in tiles
 
 // ------------------------------------------------------------------ inputs
 
-/** a: press counters per ability button (a press = the counter going up), e: [emote, counter]. */
+/** a: press counters per button (a press = the counter going up): 0-3 class buttons, 4-5 gear buttons.
+ *  e: [emote, counter]. */
+export const BUTTONS = 6;
 export interface Input { mx: number; my: number; a: number[]; e: [number, number]; }
-export const NO_INPUT: Input = { mx: 0, my: 0, a: [0, 0, 0, 0], e: [0, 0] };
+export const NO_INPUT: Input = { mx: 0, my: 0, a: [0, 0, 0, 0, 0, 0], e: [0, 0] };
 
 export const EMOTES = ['wave', 'cheer', 'dance', 'jump'] as const;
 
 // ------------------------------------------------------------------ classes and abilities
 
-export type AbilityId = 'sword' | 'bash' | 'bow' | 'dash' | 'bonk' | 'heal' | 'bubble' | 'missile' | 'fireball' | 'frost' | 'blink';
+export type AbilityId = 'sword' | 'bash' | 'bow' | 'dash' | 'bonk' | 'heal' | 'bubble' | 'missile' | 'fireball' | 'frost' | 'blink'
+  | GearPower['id'];
 export interface Ability { id: AbilityId; name: string; icon: string; cd: number; }
 const A = (id: AbilityId, name: string, icon: string, cd: number): Ability => ({ id, name, icon, cd });
 export const ABILITIES: Record<HeroClass, Ability[]> = {
@@ -57,6 +61,7 @@ export interface HeroState {
   cd: number[]; seen: number[]; seenE: number; emote: number; emoteT: number;
   dash: { t: number; vx: number; vy: number } | null;
   gold: number; smashes: number; bonks: number;
+  stats: Stats; speedMul: number; hawk: boolean; hawkT: number; regenT: number; gearPowers: GearPower[];
 }
 export interface MonsterState {
   i: number; kind: SimKind; boss: boolean; tiny: boolean; name?: string; x: number; y: number; face: number;
@@ -81,9 +86,11 @@ export type SimEvent =
   | { k: 'escape'; i: number }
   | { k: 'emote'; id: string; e: number }
   | { k: 'bounce' }
-  | { k: 'cleared'; tally: [string, number, number, number][] };
+  | { k: 'cleared'; tally: [string, number, number, number][] }
+  | { k: 'loot'; id: string; item: string }
+  | { k: 'peck'; id: string; i: number };
 
-export const EVENT_KINDS = new Set(['atk', 'hit', 'hurt', 'ko', 'rev', 'defeat', 'smash', 'chest', 'boom', 'heal', 'bawk', 'escape', 'emote', 'bounce', 'cleared']);
+export const EVENT_KINDS = new Set(['atk', 'hit', 'hurt', 'ko', 'rev', 'defeat', 'smash', 'chest', 'boom', 'heal', 'bawk', 'escape', 'emote', 'bounce', 'cleared', 'loot', 'peck']);
 
 // ------------------------------------------------------------------ movement (shared with prediction)
 
@@ -104,7 +111,7 @@ export function moveBody(room: Room, b: { x: number; y: number }, dx: number, dy
   return hit;
 }
 
-export function stepHero(room: Room, h: { x: number; y: number; face: number; moving: boolean; dash?: HeroState['dash']; ghost?: boolean },
+export function stepHero(room: Room, h: { x: number; y: number; face: number; moving: boolean; dash?: HeroState['dash']; ghost?: boolean; speedMul?: number },
   inp: { mx: number; my: number }, dt: number) {
   if (h.dash) {
     moveBody(room, h, h.dash.vx * dt, h.dash.vy * dt, HERO_R);
@@ -119,7 +126,7 @@ export function stepHero(room: Room, h: { x: number; y: number; face: number; mo
   h.moving = len > 0.15;
   if (!h.moving) return;
   if (Math.abs(mx) > 0.2) h.face = mx < 0 ? -1 : 1;
-  const sp = HERO_SPEED * (h.ghost ? 0.8 : 1);
+  const sp = HERO_SPEED * (h.speedMul ?? 1) * (h.ghost ? 0.8 : 1);
   moveBody(room, h, mx * sp * dt, my * sp * dt, HERO_R);
 }
 
@@ -173,15 +180,38 @@ export class World {
 
   private hostiles() { return this.monsters.filter(m => m.hp > 0 && m.kind !== 'chicken' && !m.tiny); }
 
-  addHero(id: string, cls: HeroClass, gold = 0) {
-    if (this.heroes.has(id)) return;
+  addHero(id: string, cls: HeroClass, gold = 0, stats: Stats = NO_STATS, hawk = false, powers: GearPower[] = []) {
+    if (this.heroes.has(id)) { this.setStats(id, stats, powers); return; }
     const s = this.room.spawns[this.heroes.size % this.room.spawns.length];
     const p = freeSpot(this.room, s.x, s.y);
     this.heroes.set(id, {
       id, cls, x: p.x, y: p.y, face: 1, ax: 1, ay: 0, moving: false, hp: MAX_HP[cls], maxHp: MAX_HP[cls], inv: 1.5, shield: 0,
-      ghost: false, revive: 0, cd: [0, 0, 0, 0], seen: [-1, -1, -1, -1], seenE: -1, emote: 0, emoteT: 0, dash: null,
-      gold, smashes: 0, bonks: 0,
+      ghost: false, revive: 0, cd: [0, 0, 0, 0, 0, 0], seen: [-1, -1, -1, -1, -1, -1], seenE: -1, emote: 0, emoteT: 0, dash: null,
+      gold, smashes: 0, bonks: 0, stats: { ...NO_STATS }, speedMul: 1, hawk, hawkT: 2, regenT: 0, gearPowers: [],
     });
+    this.setStats(id, stats, powers);
+    const h = this.heroes.get(id)!; h.hp = h.maxHp;
+  }
+
+  /** Applies a hero's upgrades and gear. */
+  setStats(id: string, stats: Stats, powers?: GearPower[]) {
+    const h = this.heroes.get(id);
+    if (!h) return;
+    if (powers) h.gearPowers = powers.slice(0, 2);
+    const before = h.maxHp;
+    h.stats = { ...stats };
+    h.maxHp = MAX_HP[h.cls] + Math.max(0, Math.min(10, stats.hearts));
+    if (h.maxHp > before) h.hp += h.maxHp - before;
+    h.hp = Math.min(h.hp, h.maxHp);
+    h.speedMul = 1 + Math.max(0, Math.min(0.6, stats.speed));
+  }
+
+  /** Eating an apple and the like. */
+  heal(id: string, n: number) {
+    const h = this.heroes.get(id);
+    if (!h || h.ghost) return;
+    h.hp = Math.min(h.maxHp, h.hp + n);
+    this.ev.push({ k: 'heal', id });
   }
   removeHero(id: string) { this.heroes.delete(id); this.inputs.delete(id); }
 
@@ -210,7 +240,20 @@ export class World {
     const inp = this.inputs.get(h.id) || NO_INPUT;
     h.inv = Math.max(0, h.inv - DT); h.shield = Math.max(0, h.shield - DT);
     h.emoteT = Math.max(0, h.emoteT - DT);
-    for (let i = 0; i < 4; i++) h.cd[i] = Math.max(0, h.cd[i] - DT);
+    for (let i = 0; i < BUTTONS; i++) h.cd[i] = Math.max(0, h.cd[i] - DT);
+    if (h.stats.regen > 0 && !h.ghost && h.hp < h.maxHp) {
+      h.regenT += DT * h.stats.regen;
+      if (h.regenT >= 10) { h.regenT = 0; h.hp++; ev.push({ k: 'heal', id: h.id }); }
+    }
+    if (h.hawk && !h.ghost) {                // the Ranger's hawk dive-pecks the nearest monster now and then
+      h.hawkT -= DT;
+      if (h.hawkT <= 0) {
+        h.hawkT = 3.5;
+        let best: MonsterState | null = null, bd = 4.5;
+        for (const m of this.monsters) if (m.hp > 0 && m.kind !== 'chicken' && !m.tiny) { const d = Math.hypot(m.x - h.x, m.y - h.y); if (d < bd) { bd = d; best = m; } }
+        if (best) { ev.push({ k: 'peck', id: h.id, i: best.i }); this.damage(best, 1, h, 0, 0, 0, ev); }
+      }
+    }
     if (Math.hypot(inp.mx, inp.my) > 0.3) { const l = Math.hypot(inp.mx, inp.my); h.ax = inp.mx / l; h.ay = inp.my / l; }
     stepHero(this.room, h, inp, DT);
 
@@ -222,15 +265,18 @@ export class World {
     }
     // Abilities: a press is the counter going up. The first input just sets the baseline.
     const abilities = ABILITIES[h.cls];
-    for (let i = 0; i < abilities.length; i++) {
+    for (let i = 0; i < BUTTONS; i++) {
+      const gp = i >= 4 ? h.gearPowers[i - 4] : undefined;
+      if (i >= abilities.length && !gp) continue;
+      const ab = gp ? { id: gp.id, cd: gp.cd } : abilities[i];
       const c = inp.a[i] ?? 0;
       if (h.seen[i] < 0) { h.seen[i] = c; continue; }
       if (c === h.seen[i]) continue;
       h.seen[i] = c;
       if (h.ghost || h.cd[i] > 0) continue;
-      h.cd[i] = abilities[i].cd;
+      h.cd[i] = ab.cd * Math.max(0.45, 1 - 0.12 * h.stats.haste);
       h.emoteT = 0;
-      this.use(h, abilities[i].id, ev);
+      this.use(h, ab.id as AbilityId, ev);
     }
     // Bump a closed chest to open it.
     if (!h.ghost) this.room.props.forEach((p, i) => {
@@ -256,12 +302,12 @@ export class World {
     if (Math.abs(ax) > 0.2) h.face = ax < 0 ? -1 : 1;
     ev.push({ k: 'atk', id: h.id, ab: id, ax: Math.round(ax * 100) / 100, ay: Math.round(ay * 100) / 100 });
     switch (id) {
-      case 'sword': this.arc(h, ax, ay, 1.35, 70, 2, 0.7, 0, ev); break;
-      case 'bonk': this.arc(h, ax, ay, 1.15, 60, 1, 0.5, 0, ev); break;
-      case 'frost': this.arc(h, ax, ay, 2.6, 45, 1, 0.2, 2.2, ev); break;
+      case 'sword': this.arc(h, ax, ay, 1.35, 70, 2 + h.stats.power, 0.7, 0, ev); break;
+      case 'bonk': this.arc(h, ax, ay, 1.15, 60, 1 + h.stats.power, 0.5, 0, ev); break;
+      case 'frost': this.arc(h, ax, ay, 2.6, 45, 1 + h.stats.power, 0.2, 2.2, ev); break;
       case 'bash':
         h.dash = { t: 0.2, vx: ax * 9, vy: ay * 9 }; h.inv = Math.max(h.inv, 0.3);
-        this.arc(h, ax, ay, 2.0, 35, 1, 1.4, 0.8, ev);
+        this.arc(h, ax, ay, 2.0, 35, 1 + h.stats.power, 1.4, 0.8, ev);
         break;
       case 'dash': h.dash = { t: 0.2, vx: ax * 12, vy: ay * 12 }; h.inv = Math.max(h.inv, 0.35); break;
       case 'bow': this.shoot(h, 'arrow', ax, ay, 11, 0.8); break;
@@ -285,6 +331,17 @@ export class World {
         break;
       case 'bubble':
         for (const o of this.heroes.values()) if (!o.ghost && Math.hypot(o.x - h.x, o.y - h.y) < 2.6) o.shield = 3;
+        break;
+      // Gear buttons.
+      case 'stomp': this.arc(h, 1, 0, 2.2, 180, 1, 1.8, 1.2, ev); break;          // all around: knock back and daze
+      case 'whirl': h.dash = { t: 0.25, vx: ax * 8, vy: ay * 8 }; h.inv = Math.max(h.inv, 0.3); this.arc(h, 1, 0, 1.5, 180, 1 + h.stats.power, 1, 0, ev); break;
+      case 'flamering':
+        ev.push({ k: 'boom', x: Math.round(h.x * 100) / 100, y: Math.round(h.y * 100) / 100 });
+        this.arc(h, 1, 0, 2.4, 180, 2 + h.stats.power, 1.5, 0, ev);
+        break;
+      case 'moonshot': this.shoot(h, 'missile', ax, ay, 10, 1.0); break;
+      case 'squeak':
+        for (const m of this.monsters) if (m.hp > 0 && !m.boss && Math.hypot(m.x - h.x, m.y - h.y) < 4) { m.state = 'flee'; m.life = 2.5; }
         break;
     }
   }
@@ -321,7 +378,7 @@ export class World {
       let hit = hitWall || p.life <= 0;
       if (!hit) for (const m of this.monsters) {
         if (m.hp > 0 && Math.hypot(m.x - p.x, m.y - 0.2 - p.y) < (m.boss ? 0.75 : 0.5)) {
-          if (p.kind !== 'fireball' && owner) this.damage(m, 1, owner, p.vx * 0.05, p.vy * 0.05, 0, ev);
+          if (p.kind !== 'fireball' && owner) this.damage(m, 1 + owner.stats.power, owner, p.vx * 0.05, p.vy * 0.05, 0, ev);
           hit = true; break;
         }
       }
@@ -334,7 +391,7 @@ export class World {
         ev.push({ k: 'boom', x: Math.round(p.x * 100) / 100, y: Math.round(p.y * 100) / 100 });
         for (const m of this.monsters) if (m.hp > 0 && Math.hypot(m.x - p.x, m.y - p.y) < 1.7) {
           const d = Math.hypot(m.x - p.x, m.y - p.y) || 1;
-          this.damage(m, 3, owner, (m.x - p.x) / d, (m.y - p.y) / d, 0, ev);
+          this.damage(m, 3 + owner.stats.power, owner, (m.x - p.x) / d, (m.y - p.y) / d, 0, ev);
         }
         this.room.props.forEach((pr, i) => { if (Math.hypot(pr.x - p.x, pr.y - p.y) < 1.7) this.hitProp(i, owner, ev); });
       }
@@ -387,6 +444,12 @@ export class World {
     if (roll < 0.08) { surprise = 'goblin'; const g = this.spawn('goblin', p.x, p.y, { tiny: true, flee: true }); g.t = 0; }
     else if (roll < 0.14) { surprise = 'chicken'; this.spawn('chicken', p.x, p.y); }
     else if (roll < 0.19) { surprise = 'shower'; coins = 15; }
+    else if (roll < 0.22) {                   // a hat in a barrel!
+      surprise = 'hat';
+      const hats = ITEMS.filter(it => it.slot === 'hat' && !it.rare);
+      ev.push({ k: 'loot', id: h.id, item: hats[Math.floor(this.r() * hats.length)].id });
+    }
+    else if (roll < 0.27) { surprise = 'snack'; ev.push({ k: 'loot', id: h.id, item: this.r() < 0.5 ? 'apple' : 'cheese' }); }
     ev.push({ k: 'smash', p: i, coins, to: this.give(coins, h), by: h.id, surprise });
   }
 
@@ -394,6 +457,9 @@ export class World {
     this.opened.add(i);
     const coins = 10 + Math.floor(this.r() * 11);
     ev.push({ k: 'chest', p: i, coins, to: this.give(coins, h), by: h.id });
+    const roll = this.r();
+    if (roll < 0.45) ev.push({ k: 'loot', id: h.id, item: randomItem(this.r).id });                  // gear!
+    else if (roll < 0.75) ev.push({ k: 'loot', id: h.id, item: POCKET_ITEMS[Math.floor(this.r() * POCKET_ITEMS.length)].id });
   }
 
   private stepMonster(m: MonsterState, ev: SimEvent[]) {
@@ -417,8 +483,8 @@ export class World {
       moveBody(this.room, m, dx / l * st.speed * 1.2 * DT, dy / l * st.speed * 1.2 * DT, R);
       if (Math.abs(dx) > 0.1) m.face = dx < 0 ? -1 : 1;
       if (m.life <= 0) {
-        if (m.kind === 'chicken') { m.state = 'wander'; m.life = 1e9; }
-        else { m.hp = 0; ev.push({ k: 'escape', i: m.i }); }
+        if (m.tiny) { m.hp = 0; ev.push({ k: 'escape', i: m.i }); }      // runaway goblins vanish
+        else { m.state = m.kind === 'chicken' ? 'wander' : 'chase'; m.life = 1e9; }
       }
       return;
     }
@@ -471,7 +537,7 @@ export class World {
     let best: HeroState | null = null, bd = within;
     for (const h of this.heroes.values()) {
       if (h.ghost) continue;
-      const d = Math.hypot(h.x - m.x, h.y - m.y);
+      const d = Math.hypot(h.x - m.x, h.y - m.y) * (m.state === 'wander' ? 1 + 0.6 * h.stats.sneak : 1);
       if (d < bd) { bd = d; best = h; }
     }
     return best;

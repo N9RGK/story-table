@@ -4,7 +4,7 @@
 export const APP = 'story-table';
 /** Relay protocol version. 'dev' keeps test rooms away from real players; bump on any message change. */
 export const PROTO_VER: string = (globalThis as any).__STORY_TABLE_VER__ ?? 'dev';
-export const HELLO_V = 4;
+export const HELLO_V = 5;
 
 export const enum Msg {
   Hello = 1,      // kid -> GM    { v, hero }
@@ -20,6 +20,11 @@ export const enum Msg {
   State = 11,     // GM -> all    Snapshot, 20 times a second during a scene
   Event = 12,     // GM -> all    { e: SimEvent[] }  everything fun that happened this tick
   Table = 13,     // GM -> all    TableState: the current story challenge and the latest dice roll
+  Pick = 14,      // kid -> GM    { choice }  an upgrade picked after levelling up
+  Wear = 15,      // kid -> GM    { bag }     put on an item from the bag
+  Gift = 16,      // kid -> GM    { bag? | slot?, to }  give an item to a friend
+  Moment = 17,    // GM -> all    { k: 'levelup' | 'loot' | 'gift' | 'use', ... }  big moments to celebrate on every screen
+  Use = 18,       // kid -> GM    { pocket }  eat or hold up a pocket item
 }
 
 export const CLASSES = ['warrior', 'ranger', 'healer', 'wizard'] as const;
@@ -27,8 +32,11 @@ export type HeroClass = typeof CLASSES[number];
 export const COLORS = ['red', 'orange', 'yellow', 'green', 'teal', 'blue', 'purple', 'pink'] as const;
 export type HeroColor = typeof COLORS[number];
 
-export interface Hero { id: string; name: string; cls: HeroClass; color: HeroColor; }
-export interface PartyMember extends Hero { peer: number; online: boolean; gold: number; }
+import type { HeroProgress } from '../game/progress';
+import { checkProgress, newProgress } from '../game/progress';
+
+export interface Hero { id: string; name: string; cls: HeroClass; color: HeroColor; prog?: HeroProgress; }
+export interface PartyMember extends Hero { peer: number; online: boolean; gold: number; prog: HeroProgress; }
 
 const enc = new TextEncoder(), dec = new TextDecoder();
 
@@ -66,7 +74,7 @@ export function checkHero(h: any): Hero | null {
   const name = cleanName(h.name);
   const cls = CLASSES.includes(h.cls) ? h.cls as HeroClass : null;
   const color = COLORS.includes(h.color) ? h.color as HeroColor : null;
-  return id && name && cls && color ? { id, name, cls, color } : null;
+  return id && name && cls && color ? { id, name, cls, color, prog: checkProgress(h.prog, cls) } : null;
 }
 
 export function checkParty(p: any): PartyMember[] | null {
@@ -76,7 +84,7 @@ export function checkParty(p: any): PartyMember[] | null {
     const h = checkHero(m);
     if (!h || !Number.isInteger(m.peer) || m.peer < 0 || m.peer > 254) return null;
     const gold = Number.isInteger(m.gold) && m.gold >= 0 && m.gold < 1e9 ? m.gold : 0;
-    out.push({ ...h, peer: m.peer, online: !!m.online, gold });
+    out.push({ ...h, peer: m.peer, online: !!m.online, gold, prog: h.prog || newProgress(h.cls) });
   }
   return out;
 }

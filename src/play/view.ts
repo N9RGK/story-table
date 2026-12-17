@@ -9,7 +9,8 @@ import {
   Input, Snapshot, SimEvent, stepHero, ABILITIES, EMOTES, SIM_KINDS, PROJ_KINDS, HF, MF, HeroState,
 } from '../game/sim';
 import type { PartyMember } from '../net/protocol';
-import { floorTile, wallTile, doorTile, propSprite, monsterSprite } from '../gfx/art';
+import { floorTile, wallTile, doorTile, propSprite, monsterSprite, hawkSprite } from '../gfx/art';
+import { statsOf, levelForXp, pendingPicks, gearPowers } from '../game/progress';
 import { heroSprite } from '../gfx/sprites';
 import { sfx, say as speak, Pri } from '../audio/audio';
 
@@ -37,7 +38,7 @@ export class RoomView {
   private cv: HTMLCanvasElement;
   private ctx: CanvasRenderingContext2D;
   private snaps: { at: number; s: Snapshot }[] = [];
-  private me?: { x: number; y: number; face: number; moving: boolean; dash: HeroState['dash']; ghost: boolean };
+  private me?: { x: number; y: number; face: number; moving: boolean; dash: HeroState['dash']; ghost: boolean; speedMul: number };
   private myState?: HeroDraw;
   private keys = new Set<string>();
   private stick: { id: number; ox: number; oy: number; x: number; y: number } | null = null;
@@ -52,6 +53,11 @@ export class RoomView {
   private shake = 0;
   private drawn = new Map<string, { x: number; y: number }>();     // where heroes were drawn this frame (for coins)
   private banner?: HTMLDivElement;
+  private hawkDive = new Map<string, { at: number; x: number; y: number }>();
+  private flourish = new Map<string, { at: number; cls: string }>();
+  private flash = 0;
+  onPickButton?: () => void;
+  onBagButton?: () => void;
 
   constructor(private room: Room, private opts: {
     party: () => PartyMember[];
@@ -66,7 +72,8 @@ export class RoomView {
     this.el.append(this.cv);
     room.gone = room.gone || new Set();
     if (opts.myHeroId) {
-      if (!counters.has(opts.myHeroId)) counters.set(opts.myHeroId, { a: [0, 0, 0, 0], e: [0, 0] });
+      if (!counters.has(opts.myHeroId)) counters.set(opts.myHeroId, { a: [0, 0, 0, 0, 0, 0], e: [0, 0] });
+      const c = counters.get(opts.myHeroId)!; while (c.a.length < 6) c.a.push(0);
       this.controls();
     }
     const ro = new ResizeObserver(() => this.resize());
@@ -88,9 +95,11 @@ export class RoomView {
     if (mine) {
       const sx = mine[1] / 100, sy = mine[2] / 100, flags = mine[4];
       this.myState = { id: mine[0], x: sx, y: sy, face: mine[3], flags, hp: mine[5], maxHp: mine[6], emote: mine[7], emoteT: mine[8] / 10, revive: mine[9] / 10, gold: mine[10], cd: mine[11] };
-      if (!this.me) this.me = { x: sx, y: sy, face: mine[3], moving: false, dash: null, ghost: false };
+      if (!this.me) this.me = { x: sx, y: sy, face: mine[3], moving: false, dash: null, ghost: false, speedMul: 1 };
       else {
         this.me.ghost = !!(flags & HF.ghost);
+        const mem = this.member(mine[0]);
+        if (mem) this.me.speedMul = 1 + Math.min(0.6, statsOf(mem.prog).speed);
         const err = Math.hypot(sx - this.me.x, sy - this.me.y);
         if (err > 1.4 || flags & HF.dash) { this.me.x = sx; this.me.y = sy; }           // way off, or dashing: trust the GM
         else if (err > 0.05 && !this.me.moving) { this.me.x += (sx - this.me.x) * 0.3; this.me.y += (sy - this.me.y) * 0.3; }
@@ -207,10 +216,54 @@ export class RoomView {
         if (e.e === 1) sparks(h.x, h.y - 1, 16, ['#ff6b8a', '#ffe066', '#6fdc6a', '#4a8cf0', '#b48cff'], 3.5, 5, 1.2);
         return;
       }
+      case 'peck': {
+        const m = this.monsterPos(e.i); if (!m) return;
+        this.hawkDive.set(e.id, { at: performance.now(), x: m.x, y: m.y });
+        sfx('arrow', 0.6, 1.6);
+        setTimeout(() => sparks(m.x, m.y - 0.5, 6, ['#8a5a2e', '#e9d3a8'], 2, 3), 200);
+        return;
+      }
+      case 'loot': return;               // celebrated by the 'loot' moment
       case 'bounce': sfx('revive'); speak('Everyone bounces back! Try again!', Pri.Important); this.showBanner('Everyone bounces back!', 'Phew! Try again!', 2200); return;
       case 'cleared': sfx('fanfare'); this.showTally(Array.isArray(e.tally) ? e.tally : []); return;
     }
   }
+  /** The big shiny level-up, different for each class. */
+  levelUp(id: string, level: number) {
+    const m = this.member(id), h = this.drawn.get(id);
+    if (!m || !h) return false;
+    const now = performance.now();
+    this.flourish.set(id, { at: now, cls: m.cls });
+    const txt = (x: number, y: number, text: string, color: string, size: number, life = 2) => this.add({ kind: 'text', x, y, vy: -0.5, t: 0, life, text, color, size });
+    const burst = (x: number, y: number, colors: string[], n = 24, speed = 4, grav = 3) => {
+      for (let i = 0; i < n; i++) { const a = (i / n) * Math.PI * 2, s = speed * (0.7 + Math.random() * 0.5);
+        this.add({ kind: 'spark', x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s, t: 0, life: 0.9, color: colors[i % colors.length], size: 1.4, grav }); }
+    };
+    txt(h.x, h.y - 1.4, `LEVEL ${level}!`, '#ffe066', 2.6, 2.4);
+    burst(h.x, h.y - 0.6, ['#ff6b8a', '#ffe066', '#6fdc6a', '#4a8cf0', '#b48cff', '#ffffff'], 36, 5, 6);   // confetti
+    sfx('fanfare');
+    if (m.cls === 'wizard') {                         // fireworks
+      for (let k = 0; k < 6; k++) setTimeout(() => {
+        const p = this.drawn.get(id) || h;
+        const x = p.x + (Math.random() - 0.5) * 4, y = p.y - 2 - Math.random() * 2;
+        burst(x, y, [['#ff6b8a', '#ffe066'], ['#7fe6ff', '#ffffff'], ['#b48cff', '#ff8fd8']][k % 3], 20, 3.5, 1.5);
+        sfx('boom', 0.35, 2.2);
+      }, 250 + k * 220);
+      txt(h.x, h.y - 2.2, '✨ Fireworks! ✨', '#d7b8ff', 1.4, 2);
+    } else if (m.cls === 'ranger') {                  // the hawk does victory loops
+      txt(h.x, h.y - 2.2, 'SCREEEE!', '#e9d3a8', 1.5, 1.8);
+      sfx('bawk', 0.6, 0.7);
+    } else if (m.cls === 'warrior') {                 // thunderclap and a big grow
+      this.flash = 0.25; this.shake = 0.45; sfx('boom', 1, 0.7);
+      txt(h.x, h.y - 2.2, '⚡ THUNDERCLAP! ⚡', '#ffffff', 1.6, 1.8);
+    } else {                                          // hearts and flowers
+      for (let k = 0; k < 14; k++) this.add({ kind: 'text', x: h.x + (Math.random() - 0.5) * 2.5, y: h.y - 0.3, vy: -0.8 - Math.random(), t: -k * 0.08, life: 1.6,
+        text: k % 2 ? '♥' : '✿', color: k % 2 ? '#ff8fc8' : '#a8ffb0', size: 1.6 });
+      sfx('heal', 1, 0.9);
+    }
+    return true;
+  }
+
   private add(f: Fx) { this.fx.push(f); if (this.fx.length > 400) this.fx.shift(); }
 
   private monsterPos(i: number) {
@@ -262,7 +315,7 @@ export class RoomView {
   // ------------------------------------------------------------ controls
 
   private controls() {
-    const KEY_ABILITY: Record<string, number> = { ' ': 0, j: 0, k: 1, l: 2, i: 3 };
+    const KEY_ABILITY: Record<string, number> = { ' ': 0, j: 0, k: 1, l: 2, i: 3, u: 4, o: 5 };
     const KEY_EMOTE: Record<string, number> = { '1': 0, '2': 1, '3': 2, '4': 3 };
     const onKey = (e: KeyboardEvent, down: boolean) => {
       if ((e.target as HTMLElement)?.tagName === 'INPUT' || (e.target as HTMLElement)?.tagName === 'TEXTAREA') return;
@@ -311,26 +364,9 @@ export class RoomView {
     this.el.addEventListener('pointercancel', up);
 
     // HUD: hearts and coins, ability buttons, emotes.
-    const me = this.member(this.opts.myHeroId!);
-    const abilities = me ? ABILITIES[me.cls] : [];
-    this.hud = document.createElement('div'); this.hud.className = 'hud';
-    this.el.append(this.hud);
-    const pad = document.createElement('div'); pad.className = 'pad n' + abilities.length;
-    abilities.forEach((a, i) => {
-      const b = document.createElement('button');
-      b.className = 'act-btn a' + i; b.innerHTML = `<span>${a.icon}</span><i></i>`; b.title = `${a.name} (${['Space', 'K', 'L', 'I'][i]})`;
-      let hold: any;
-      b.addEventListener('pointerdown', e => {
-        e.stopPropagation(); e.preventDefault(); this.press(i); b.classList.add('pressed');
-        hold = setTimeout(() => speak(a.name, Pri.Normal), 500);           // hold a button to hear what it is
-      });
-      const release = () => { b.classList.remove('pressed'); clearTimeout(hold); };
-      b.addEventListener('pointerup', release);
-      b.addEventListener('pointerleave', release);
-      pad.append(b);
-      this.abilityBtns.push(b);
-    });
-    this.el.append(pad);
+    this.pad = document.createElement('div');
+    this.el.append(this.pad);
+    this.buildButtons();
     const emotes = document.createElement('div'); emotes.className = 'emotes';
     const toggle = document.createElement('button'); toggle.className = 'emote-toggle'; toggle.textContent = '😀'; toggle.title = 'Emotes (1-4)';
     const menu = document.createElement('div'); menu.className = 'emote-menu'; menu.hidden = true;
@@ -344,6 +380,42 @@ export class RoomView {
     this.el.append(emotes);
   }
 
+  private pad?: HTMLDivElement;
+  private padKey = '';
+  /** The class's buttons, plus up to two from gear (Stomp, Ring of Fire...). Rebuilt when gear changes. */
+  private buttons() {
+    const me = this.member(this.opts.myHeroId!);
+    if (!me) return [];
+    const list: { i: number; icon: string; name: string; cd: number }[] = ABILITIES[me.cls].map((a, i) => ({ i, icon: a.icon, name: a.name, cd: a.cd }));
+    gearPowers(me.prog).forEach((g, k) => list.push({ i: 4 + k, icon: g.icon, name: g.name, cd: g.cd }));
+    return list;
+  }
+  private buildButtons() {
+    const list = this.buttons();
+    const key = list.map(b => b.i + b.icon).join();
+    if (key === this.padKey || !this.pad) return;
+    this.padKey = key;
+    this.pad.className = 'pad n' + list.length;
+    this.pad.replaceChildren();
+    this.abilityBtns = [];
+    list.forEach((a, k) => {
+      const b = document.createElement('button');
+      b.className = 'act-btn a' + k + (a.i >= 4 ? ' gear' : ''); b.innerHTML = `<span>${a.icon}</span><i></i>`;
+      b.title = `${a.name} (${['Space', 'K', 'L', 'I', 'U', 'O'][a.i]})`;
+      b.dataset.slot = String(a.i); b.dataset.cd = String(a.cd);
+      let hold: any;
+      b.addEventListener('pointerdown', e => {
+        e.stopPropagation(); e.preventDefault(); this.press(a.i); b.classList.add('pressed');
+        hold = setTimeout(() => speak(a.name, Pri.Normal), 500);           // hold a button to hear what it is
+      });
+      const release = () => { b.classList.remove('pressed'); clearTimeout(hold); };
+      b.addEventListener('pointerup', release);
+      b.addEventListener('pointerleave', release);
+      this.pad!.append(b);
+      this.abilityBtns.push(b);
+    });
+  }
+
   private press(i: number) { this.counter.a[i] = (this.counter.a[i] + 1) % 1e6; }
   private emote(i: number) { this.counter.e = [i, (this.counter.e[1] + 1) % 1e6]; }
 
@@ -355,6 +427,17 @@ export class RoomView {
     const g = document.createElement('span'); g.className = 'gold'; g.textContent = `🪙 ${s.gold}`;
     this.hud.append(h, g);
     const me = this.member(s.id);
+    if (me) {
+      const lv = document.createElement('span'); lv.className = 'gold'; lv.textContent = `★ ${levelForXp(me.prog.xp)}`;
+      const bag = document.createElement('button'); bag.className = 'hud-btn'; bag.textContent = '🎒'; bag.title = 'My hero';
+      bag.addEventListener('pointerdown', e => { e.stopPropagation(); e.preventDefault(); this.onBagButton?.(); });
+      this.hud.append(lv, bag);
+      if (pendingPicks(me.prog) > 0) {
+        const pick = document.createElement('button'); pick.className = 'hud-btn pick'; pick.textContent = '⭐ Level up!';
+        pick.addEventListener('pointerdown', e => { e.stopPropagation(); e.preventDefault(); this.onPickButton?.(); });
+        this.hud.append(pick);
+      }
+    }
     const abilities = me ? ABILITIES[me.cls] : [];
     this.abilityBtns.forEach((b, i) => {
       const left = (s.cd[i] || 0) / 10, full = abilities[i]?.cd || 1;
@@ -487,6 +570,7 @@ export class RoomView {
 
     if (room.card.night && b) this.night(W, H, ox, oy, P, now, b.heroes, b.projectiles);
     this.effects(dt, ox, oy, P, s);
+    if (this.flash > 0) { this.flash -= dt; ctx.fillStyle = `rgba(255,255,255,${Math.max(0, this.flash * 3)})`; ctx.fillRect(0, 0, W, H); }
   }
 
   private hero(h: HeroDraw, member: PartyMember, pos: { x: number; y: number }, mine: boolean, ox: number, oy: number, P: (x: number) => number, now: number) {
@@ -500,6 +584,17 @@ export class RoomView {
     if (emoting && h.emote === 2) { tilt = Math.sin(now / 120) * 0.25; hop = Math.abs(Math.sin(now / 120)) * 0.15; }   // dance
     if (emoting && h.emote === 1) { hop = 0.25 + Math.sin(now / 60) * 0.05; squash = 1.08; }   // cheer: arms up, stretch
     if (ghost) hop = 0.3 + Math.sin(now / 300) * 0.12;
+    const fl = this.flourish.get(h.id);
+    let size = 1;
+    if (fl) {
+      const t = (now - fl.at) / 1000;
+      if (t > 3) this.flourish.delete(h.id);
+      else {
+        if (t < 0.6) tilt = t / 0.6 * Math.PI * 2;                       // a happy spin
+        hop = Math.max(hop, Math.sin(Math.min(1, t / 0.8) * Math.PI) * 0.6);
+        if (fl.cls === 'warrior' && t < 1.4) size = 1 + 0.8 * Math.sin(Math.min(1, t / 1.4) * Math.PI);   // grows huge for a moment
+      }
+    }
     if (!ghost) this.shadow(ox + P(pos.x), oy + P(pos.y + 0.15), P(0.32));
     if (h.flags & HF.shield) {
       ctx.strokeStyle = 'rgba(159,231,255,0.9)'; ctx.lineWidth = Math.max(2, this.scale);
@@ -507,10 +602,14 @@ export class RoomView {
       ctx.beginPath(); ctx.arc(ox + P(pos.x), oy + P(pos.y - 0.25), P(0.62), 0, Math.PI * 2); ctx.fill(); ctx.stroke();
     }
     const blink = h.flags & HF.inv && !ghost && Math.floor(now / 80) % 2 === 0;
-    ctx.globalAlpha = ghost ? 0.5 : blink ? 0.55 : 1;
-    this.sprite(heroSprite(member.cls, member.color), ox + P(pos.x), oy + P(pos.y - 0.6 - hop), P(1), face < 0, squash, ghost ? 'ghost' : '', tilt);
+    const sneaky = member.prog.gear.trinket === 'invis-ring';
+    ctx.globalAlpha = ghost ? 0.5 : blink ? 0.55 : sneaky ? 0.7 : 1;
+    const frameN = Math.floor(now / 180);
+    this.sprite(heroSprite(member.cls, member.color, member.prog.gear, frameN), ox + P(pos.x), oy + P(pos.y - 0.6 * size - hop), P(size), face < 0, squash, ghost ? 'ghost' : '', tilt);
     ctx.globalAlpha = 1;
-    this.label(ghost ? `👻 ${member.name}` : member.name, ox + P(pos.x), oy + P(pos.y - 0.62 - hop), mine ? '#ffe066' : '#ffffff');
+    const lv = levelForXp(member.prog.xp);
+    this.label(ghost ? `👻 ${member.name}` : `${member.name}${lv > 1 ? ' ★' + lv : ''}`, ox + P(pos.x), oy + P(pos.y - 0.62 * size - hop), mine ? '#ffe066' : '#ffffff');
+    if (member.prog.pet === 'hawk' && !ghost) this.hawk(h.id, pos, ox, oy, P, now, fl);
     if (!mine && !ghost) this.pips(ox + P(pos.x), oy + P(pos.y + 0.32), h.hp, h.maxHp);
     if (ghost && h.revive > 0) {
       ctx.strokeStyle = '#a8ffb0'; ctx.lineWidth = Math.max(3, this.scale * 1.5);
@@ -520,6 +619,21 @@ export class RoomView {
       const words = EMOTE_WORDS[h.emote] || EMOTE_WORDS[0];
       this.bubble(words[h.id.charCodeAt(0) % words.length], ox + P(pos.x), oy + P(pos.y - 1.05 - hop));
     }
+  }
+
+  private hawk(id: string, pos: { x: number; y: number }, ox: number, oy: number, P: (x: number) => number, now: number, fl?: { at: number; cls: string }) {
+    let x: number, y: number, flap = Math.floor(now / 120);
+    const dive = this.hawkDive.get(id);
+    const loops = fl && fl.cls === 'ranger' && now - fl.at < 2800;
+    const cycle = (now / 1000 + id.charCodeAt(0)) % 10;
+    if (dive && now - dive.at < 500) {
+      const k = (now - dive.at) / 500, f = k < 0.5 ? k * 2 : (1 - k) * 2;      // swoop down and back
+      x = pos.x + (dive.x - pos.x) * f; y = pos.y - 1.2 + (dive.y - 0.4 - (pos.y - 1.2)) * f;
+    } else if (loops) {
+      const a = now / 160; x = pos.x + Math.cos(a) * 1.7; y = pos.y - 1.3 + Math.sin(a) * 1.0;
+    } else if (cycle > 7) { x = pos.x + 0.28; y = pos.y - 0.95; flap = 0; }      // landed on the shoulder
+    else { const a = now / 650; x = pos.x + Math.cos(a) * 0.95; y = pos.y - 1.35 + Math.sin(a * 2) * 0.12; }
+    this.ctx.drawImage(hawkSprite(flap), ox + P(x - 0.3), oy + P(y - 0.3), P(0.6), P(0.6));
   }
 
   private projectile(p: { kind: string; x: number; y: number; dx: number; dy: number }, ox: number, oy: number, P: (x: number) => number, now: number) {

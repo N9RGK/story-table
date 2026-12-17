@@ -113,6 +113,13 @@
   .act-btn.a1 { right: 96px; bottom: 4px; }
   .act-btn.a2 { right: 10px; bottom: 96px; }
   .act-btn.a3 { right: 86px; bottom: 78px; }
+  .act-btn.a4 { right: 176px; bottom: 30px; }
+  .act-btn.a5 { right: 156px; bottom: 112px; }
+  .act-btn.gear { background: #7fe6ff; box-shadow: 0 4px 0 #3a9ab0; }
+  .pad { width: 250px; }
+  .hud-btn { pointer-events: auto; border: 0; border-radius: 999px; background: rgba(255,255,255,.85); min-height: 40px; min-width: 40px;
+    font-size: 18px; font-weight: 800; cursor: pointer; padding: 0 10px; }
+  .hud-btn.pick { background: var(--gold); animation: glow 0.8s infinite alternate; }
   .hud { position: absolute; left: 10px; top: 44px; z-index: 3; display: flex; gap: 10px; align-items: center; pointer-events: none;
     font-weight: 900; font-size: 22px; text-shadow: 0 2px 0 rgba(0,0,0,.5); }
   .hud .hearts { color: #ff6b6b; letter-spacing: 2px; }
@@ -179,6 +186,53 @@
   .chip { min-height: 44px; padding: 6px 14px; border-radius: 999px; border: 2px solid var(--card); background: var(--card); cursor: pointer; }
   .chip.on { border-color: var(--gold); background: #5b4785; }
   .ch-head { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 8px; }
+  /* Hero screens */
+  .modal { position: fixed; inset: 0; z-index: 15; background: rgba(15,10,25,.7); display: grid; place-items: center; animation: pop .2s; }
+  .modal-box { width: min(94vw, 560px); max-height: 92vh; overflow: auto; background: var(--bg2); border: 4px solid var(--gold);
+    border-radius: 20px; padding: 18px; display: flex; flex-direction: column; gap: 10px; align-items: center; text-align: center; position: relative; }
+  .loot-icon { font-size: 120px; line-height: 1; animation: lootpop .7s cubic-bezier(.3,1.8,.5,1); filter: drop-shadow(0 6px 0 rgba(0,0,0,.35)); }
+  .loot-icon.rare { animation: lootpop .7s cubic-bezier(.3,1.8,.5,1), shimmer 1.2s infinite alternate; }
+  @keyframes lootpop { from { transform: scale(.1) rotate(-30deg); } }
+  @keyframes shimmer { to { filter: drop-shadow(0 0 22px #ffe066); } }
+  .loot-sparkle { position: absolute; top: 8px; right: 16px; font-size: 40px; animation: glow 0.6s infinite alternate; }
+  .loot-name { font-size: 28px; color: var(--gold); }
+  .loot-rare { color: #ff8fd8; font-weight: 900; letter-spacing: 3px; }
+  .loot-power { color: #7fe6ff; font-weight: 800; }
+  .loot-preview .portrait, .hero-head .portrait { margin: 0 auto; }
+  .lv-big { font-size: 34px; color: var(--gold); text-shadow: 0 3px 0 var(--gold-d); }
+  .modal.levelup .modal-box { overflow: hidden; }
+  .portrait.spin { animation: spin 0.9s cubic-bezier(.3,1.4,.6,1); }
+  @keyframes spin { from { transform: rotate(-360deg) scale(.3); } }
+  .flourish { font-size: 48px; animation: boing2 .6s infinite alternate; }
+  @keyframes boing2 { to { transform: translateY(-10px) scale(1.1); } }
+  .modal.levelup.warrior .modal-box { animation: thunder .5s; }
+  @keyframes thunder { 0%, 40% { background: #fff; } }
+  .confetti { position: absolute; inset: 0; pointer-events: none; }
+  .confetti span { position: absolute; top: -30px; font-size: 26px; animation: fall 2.2s linear forwards; }
+  @keyframes fall { to { transform: translateY(560px) rotate(540deg); } }
+  .pick-row { display: flex; gap: 10px; flex-wrap: wrap; justify-content: center; }
+  .pick-card { width: 140px; min-height: 140px; border: 4px solid var(--card); border-radius: 18px; background: var(--card); cursor: pointer;
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; font-size: 17px; }
+  .pick-card:hover, .pick-card:active { border-color: var(--gold); transform: scale(1.05); }
+  .pick-icon { font-size: 56px; }
+  .hero-head { display: flex; gap: 14px; align-items: center; text-align: left; }
+  .xpbar { height: 14px; border-radius: 999px; background: rgba(255,255,255,.15); overflow: hidden; margin: 6px 0 2px; }
+  .xpbar i { display: block; height: 100%; background: linear-gradient(90deg, var(--gold), #ff8fd8); }
+  .modal h3 { margin: 6px 0 0; align-self: flex-start; color: var(--muted); }
+  .inv-row { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-start; width: 100%; }
+  .inv-item { width: 92px; display: flex; flex-direction: column; align-items: center; gap: 2px; background: var(--card); border-radius: 12px; padding: 6px; }
+  .inv-item small { font-size: 11px; line-height: 1.1; min-height: 24px; }
+  .inv-item.empty { opacity: .45; }
+  .inv-icon { font-size: 34px; background: none; border: 0; cursor: pointer; padding: 0; }
+  .inv-item .tiny { min-width: 36px; min-height: 36px; }
+  .pack-row { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; }
+  .pack { width: 86px; padding: 8px 4px; border-radius: 14px; border: 3px solid transparent; background: var(--card); cursor: pointer; display: flex; flex-direction: column; align-items: center; }
+  .pack span { font-size: 34px; }
+  .pack small { font-size: 12px; color: var(--muted); }
+  .pack.on { border-color: var(--gold); background: #5b4785; }
+  .btn.glowing { animation: glow 0.8s infinite alternate; }
+  .gm-only { color: #b9a6dd; }
+  .center { justify-content: center; }
   .topbar-btns { display: flex; gap: 6px; }
   .audio-panel { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 20; width: min(92vw, 420px);
     background: var(--bg2); border: 3px solid var(--gold); border-radius: 18px; padding: 16px; display: flex; flex-direction: column; gap: 12px;

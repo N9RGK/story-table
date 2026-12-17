@@ -2,6 +2,10 @@
 // Built from parts (body, head, class gear) the same way the paper-doll monsters will be.
 
 import type { HeroClass, HeroColor } from '../net/protocol';
+import type { Slot } from '../game/progress';
+import { ITEM } from '../game/progress';
+
+export type Gear = Partial<Record<Slot, string>>;
 
 const HERO_COLORS: Record<HeroColor, [string, string]> = {
   red: ['#e8484f', '#a8283a'], orange: ['#f4913a', '#b85a22'], yellow: ['#f6d34a', '#c09a28'],
@@ -18,10 +22,18 @@ const P = {
 
 import { Grid, N, grid, px, rect, outline } from './pixel';
 
-function heroGrid(cls: HeroClass, color: HeroColor): Grid {
+function heroGrid(cls: HeroClass, color: HeroColor, gear: Gear = {}, frame = 0): Grid {
   const [c, d] = HERO_COLORS[color];
   const g = grid();
   const robe = cls === 'wizard' || cls === 'healer';
+  const shirt = gear.shirt ? ITEM.get(gear.shirt) : undefined;
+  // A cape goes behind everything, and flutters.
+  if (shirt && shirt.id.endsWith('cape')) {
+    rect(g, 3, 10, 12, 14, shirt.color);
+    if (frame % 2) { px(g, 2, 13, shirt.color); px(g, 2, 14, shirt.color); px(g, 13, 12, shirt.color); }
+    else { px(g, 13, 13, shirt.color); px(g, 13, 14, shirt.color); px(g, 2, 12, shirt.color); }
+    rect(g, 4, 15, 11, 15, shirt.color);
+  }
   // Body and legs.
   if (robe) { rect(g, 5, 10, 10, 14, c); rect(g, 5, 14, 10, 14, d); }
   else { rect(g, 5, 10, 10, 12, c); rect(g, 5, 12, 10, 12, d); rect(g, 6, 13, 7, 14, P.boot); rect(g, 9, 13, 10, 14, P.boot); }
@@ -57,39 +69,80 @@ function heroGrid(cls: HeroClass, color: HeroColor): Grid {
       rect(g, 7, 11, 8, 12, P.white); px(g, 7, 11, P.heart);
       break;
   }
+  dressUp(g, cls, gear, robe);
   return outline(g);
+}
+
+/** Draws visible gear on top: hats, big shoulder pads, shoes, a glowing weapon, a trinket. Big and chunky so
+ *  it reads at a glance on a tiny sprite. */
+function dressUp(g: Grid, cls: HeroClass, gear: Gear, robe: boolean) {
+  const hat = gear.hat && ITEM.get(gear.hat);
+  if (hat) {
+    rect(g, 4, 0, 11, 2, null as any);                       // clear class headgear above the head
+    switch (hat.id) {
+      case 'propeller': rect(g, 4, 2, 11, 4, '#4a8cf0'); px(g, 5, 3, '#e8484f'); px(g, 9, 3, '#f6d34a'); rect(g, 7, 1, 8, 1, P.k); rect(g, 4, 0, 11, 0, '#e8484f'); break;
+      case 'chef': rect(g, 5, 0, 10, 3, '#ffffff'); rect(g, 4, 1, 11, 2, '#ffffff'); rect(g, 4, 4, 11, 4, '#e6e6e6'); break;
+      case 'cone': rect(g, 7, 0, 8, 1, '#ff8a3c'); rect(g, 6, 2, 9, 2, '#ffffff'); rect(g, 5, 3, 10, 3, '#ff8a3c'); rect(g, 3, 4, 12, 4, '#ff8a3c'); break;
+      case 'crown': rect(g, 4, 2, 11, 3, P.gold); px(g, 4, 1, P.gold); px(g, 7, 1, P.gold); px(g, 8, 1, P.gold); px(g, 11, 1, P.gold); px(g, 7, 2, '#e8484f'); break;
+      case 'viking': rect(g, 4, 2, 11, 4, '#cfd6e0'); rect(g, 4, 4, 11, 4, '#9aa5b5'); px(g, 2, 1, '#fff6e0'); px(g, 3, 2, '#fff6e0'); px(g, 3, 3, '#fff6e0'); px(g, 13, 1, '#fff6e0'); px(g, 12, 2, '#fff6e0'); px(g, 12, 3, '#fff6e0'); break;
+      case 'partyhat': rect(g, 7, 0, 8, 0, '#ffe066'); rect(g, 6, 1, 9, 1, '#ff8fd8'); rect(g, 5, 2, 10, 2, '#ff8fd8'); rect(g, 4, 3, 11, 3, '#ff8fd8'); px(g, 6, 2, '#4a8cf0'); px(g, 9, 3, '#5ec45a'); break;
+      case 'froghat': rect(g, 4, 1, 11, 4, '#5ec45a'); rect(g, 4, 0, 6, 1, '#5ec45a'); rect(g, 9, 0, 11, 1, '#5ec45a'); px(g, 5, 0, '#ffffff'); px(g, 10, 0, '#ffffff'); px(g, 5, 1, P.k); px(g, 10, 1, P.k); break;
+      default: rect(g, 4, 2, 11, 4, hat.color);
+    }
+  }
+  const shirt = gear.shirt && ITEM.get(gear.shirt);
+  if (shirt && !shirt.id.endsWith('cape')) {                // shoulder pads: HUGE
+    rect(g, 1, 9, 4, 11, shirt.color); rect(g, 11, 9, 14, 11, shirt.color);
+    rect(g, 1, 9, 4, 9, '#ffffff'); rect(g, 11, 9, 14, 9, '#ffffff');
+    if (shirt.id === 'spiky') { px(g, 1, 8, '#e2e8f0'); px(g, 3, 8, '#e2e8f0'); px(g, 12, 8, '#e2e8f0'); px(g, 14, 8, '#e2e8f0'); }
+  } else if (shirt) rect(g, 5, 10, 10, 10, shirt.color);    // cape clasp
+  const shoes = gear.shoes && ITEM.get(gear.shoes);
+  if (shoes) {
+    if (robe) { rect(g, 5, 15, 7, 15, shoes.color); rect(g, 8, 15, 10, 15, shoes.color); }
+    else { rect(g, 6, 13, 7, 14, shoes.color); rect(g, 9, 13, 10, 14, shoes.color); px(g, 5, 14, shoes.color); px(g, 11, 14, shoes.color); }
+  }
+  const weapon = gear.weapon && ITEM.get(gear.weapon);
+  if (weapon) {                                             // sparkles where the weapon is
+    const spots: Record<HeroClass, [number, number][]> = {
+      warrior: [[14, 4], [12, 6], [14, 8]], ranger: [[0, 6], [0, 10], [1, 13]], healer: [[15, 3], [12, 6], [15, 6]], wizard: [[0, 2], [4, 3], [1, 6]],
+    };
+    for (const [x, y] of spots[cls]) px(g, x, y, weapon.color);
+  }
+  const trinket = gear.trinket && ITEM.get(gear.trinket);
+  if (trinket) { px(g, 7, 10, trinket.color); px(g, 8, 10, trinket.color); }
 }
 
 const cache = new Map<string, HTMLCanvasElement>();
 /** A 16x16 canvas of the hero; draw it scaled with image smoothing off. */
-export function heroSprite(cls: HeroClass, color: HeroColor): HTMLCanvasElement {
-  const key = cls + ':' + color;
+export function heroSprite(cls: HeroClass, color: HeroColor, gear: Gear = {}, frame = 0): HTMLCanvasElement {
+  const caped = !!gear.shirt?.endsWith('cape');
+  const key = cls + ':' + color + ':' + JSON.stringify(gear) + ':' + (caped ? frame % 2 : 0);
   let cv = cache.get(key);
   if (cv) return cv;
   cv = document.createElement('canvas');
   cv.width = cv.height = N;
   const ctx = cv.getContext('2d')!;
-  const g = heroGrid(cls, color);
+  const g = heroGrid(cls, color, gear, frame);
   for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) if (g[y][x]) { ctx.fillStyle = g[y][x]!; ctx.fillRect(x, y, 1, 1); }
   cache.set(key, cv);
   return cv;
 }
 
 /** A canvas element showing a bouncing hero at `scale`x, for HTML screens. */
-export function heroPortrait(cls: HeroClass, color: HeroColor, scale = 5, phase = Math.random() * 6): HTMLCanvasElement {
+export function heroPortrait(cls: HeroClass, color: HeroColor, scale = 5, phase = Math.random() * 6, gear: Gear = {}): HTMLCanvasElement {
   const cv = document.createElement('canvas');
   cv.width = N * scale; cv.height = (N + 2) * scale;
   cv.className = 'portrait';
   const ctx = cv.getContext('2d')!;
   ctx.imageSmoothingEnabled = false;
-  const src = heroSprite(cls, color);
+  const src0 = heroSprite(cls, color, gear, 0), src1 = heroSprite(cls, color, gear, 1);
   const draw = (t: number) => {
     if (!cv.isConnected && t > 1000) return;              // stop when removed from the page
     const bob = Math.round((Math.sin(t / 220 + phase) + 1) * 0.5) ;  // 0 or 1 pixel: a chunky retro hop
     ctx.clearRect(0, 0, cv.width, cv.height);
     ctx.fillStyle = 'rgba(0,0,0,.18)';
     ctx.fillRect(4 * scale, (N + 0.5) * scale, 8 * scale, scale);
-    ctx.drawImage(src, 0, (1 - bob) * scale, N * scale, N * scale);
+    ctx.drawImage(Math.floor(t / 300) % 2 ? src1 : src0, 0, (1 - bob) * scale, N * scale, N * scale);
     requestAnimationFrame(draw);
   };
   requestAnimationFrame(draw);

@@ -13,7 +13,11 @@ import { Meetpoint } from './meetpoint';
 import { Clock } from './clock';
 import { RoomCard, checkRoomCard } from '../game/cards';
 import { Room, buildRoom } from '../game/room';
-import { TableState, Challenge, Diff, Roll, rollD20, succeeds, MAX_MISSES, checkTable } from '../game/challenge';
+import { TableState, Diff, Roll, rollD20, succeeds, MAX_MISSES, checkTable } from '../game/challenge';
+import {
+  HeroProgress, statsOf, levelForXp, xpForLevel, pendingPicks, upgradeChoices, giveItem, takeItem, wear, newProgress,
+  ITEM, ITEMS, POCKET, SLOTS, Slot, MAX_LEVEL, gearPowers,
+} from '../game/progress';
 import { World, TICK_HZ, SimEvent, snapshot, checkSnapshot, checkEvent, Input, EMOTES } from '../game/sim';
 import {
   APP, PROTO_VER, HELLO_V, Msg, Hero, PartyMember, encode, decode, checkHero, checkParty, cleanText, newId,
@@ -94,10 +98,12 @@ export class GmSession extends Emitter {
       if (old && old.online && old.peer !== from) this.mp.kick(old.peer);     // same hero on a new connection
       // Drop any other hero this peer had claimed.
       for (const [id, p] of this.party) if (p.peer === from && id !== hero.id) this.party.delete(id);
-      this.party.set(hero.id, { ...hero, peer: from, online: true, gold: old?.gold ?? 0 });
+      // The GM's copy wins once a hero has been at this table; a new arrival brings their saved progress.
+      const prog = old?.prog ?? hero.prog ?? newProgress(hero.cls);
+      this.party.set(hero.id, { ...hero, prog, peer: from, online: true, gold: old?.gold ?? 0 });
       this.mp.send(from, encode(Msg.Welcome, { v: HELLO_V, table: this.opts.table, gm: this.opts.gm,
         scene: { caption: this.caption, room: this.scene, table: this.table } }));
-      if (this.world) { this.world.addHero(hero.id, hero.cls, old?.gold ?? 0); this.mp.send(from, encode(Msg.State, snapshot(this.world))); }
+      if (this.world) { this.world.addHero(hero.id, hero.cls, old?.gold ?? 0, statsOf(prog), prog.pet === 'hawk', gearPowers(prog)); this.mp.send(from, encode(Msg.State, snapshot(this.world))); }
       this.changed();
     } else if (m.type === Msg.Input) {
       const hero = [...this.party.values()].find(p => p.peer === from && p.online);
@@ -106,9 +112,12 @@ export class GmSession extends Emitter {
       const a = Array.isArray(m.body.a) ? m.body.a : [];
       const e = Array.isArray(m.body.e) ? m.body.e : [];
       if (hero && this.world) this.world.inputs.set(hero.id, {
-        mx: num(m.body.mx), my: num(m.body.my), a: [int(a[0]), int(a[1]), int(a[2]), int(a[3])],
+        mx: num(m.body.mx), my: num(m.body.my), a: [int(a[0]), int(a[1]), int(a[2]), int(a[3]), int(a[4]), int(a[5])],
         e: [Math.min(EMOTES.length - 1, int(e[0])), int(e[1])],
       });
+    } else if (m.type === Msg.Pick || m.type === Msg.Wear || m.type === Msg.Gift || m.type === Msg.Use) {
+      const me = [...this.party.values()].find(p => p.peer === from && p.online);
+      if (me) this.onProgressMsg(me, m.type, m.body);
     } else if (m.type === Msg.Bye) {
       for (const [id, p] of this.party) if (p.peer === from) { this.party.delete(id); this.world?.removeHero(id); }
       this.changed();
@@ -140,7 +149,7 @@ export class GmSession extends Emitter {
     const seed = Math.floor(Math.random() * 2 ** 31);
     this.scene = { card, seed };
     this.world = new World(buildRoom(card, seed), seed, { shared: this.opts.shared ?? true });
-    for (const p of this.party.values()) if (p.online) this.world.addHero(p.id, p.cls, p.gold);
+    for (const p of this.party.values()) if (p.online) this.world.addHero(p.id, p.cls, p.gold, statsOf(p.prog), p.prog.pet === 'hawk', gearPowers(p.prog));
     this.broadcast(Msg.Scene, { card, seed });
     this.emit('scene', card, seed, this.world.room);
     this.sendState();
@@ -155,6 +164,124 @@ export class GmSession extends Emitter {
   }
 
   reviveAll() { this.world?.reviveAll(); }
+
+  // ---------------------------------------------------------------- experience, levels, loot
+
+  /** Hidden "karma": tracks who's had a rough time (knocked out, bad rolls, no loot) so a nice surprise comes
+   *  their way soon. Never shown to anyone. */
+  karma = new Map<string, number>();
+  /** Per-session tally of each kid's big moments and setbacks, so the GM can see who needs a win. */
+  moments = new Map<string, { highs: number; lows: number }>();
+  private tally(id: string, high: boolean) {
+    const t = this.moments.get(id) || { highs: 0, lows: 0 };
+    if (high) t.highs++; else t.lows++;
+    this.moments.set(id, t);
+  }
+  private sad(id: string, n: number) { this.karma.set(id, Math.max(-6, Math.min(10, (this.karma.get(id) || 0) + n))); }
+  /** It works both ways: the GM can quietly mark mean behaviour (bashing the shopkeeper again), and that
+   *  hero's dice lean the other way a little for the next few rolls. Later NPC attacks will count too. */
+  naughty(id: string) { this.sad(id, -3); }
+
+  private moment(body: any) { this.broadcast(Msg.Moment, body); this.emit('moment', body); }
+
+  /** Experience from what happened in a room. Shared tables share it with everyone. */
+  private rewards(events: SimEvent[]) {
+    const xp = new Map<string, number>();
+    const add = (ids: string[], n: number) => { for (const id of ids) xp.set(id, (xp.get(id) || 0) + n); };
+    for (const e of events) {
+      if (e.k === 'defeat') { add(e.to, e.coins >= 20 ? 25 : 5); if (e.coins >= 20) this.tally(e.by, true); }   // bonking a boss is a big moment
+      else if (e.k === 'smash') add(e.to, 1);
+      else if (e.k === 'chest') add(e.to, 5);
+      else if (e.k === 'cleared') add(e.tally.map(t => t[0]), 20);
+      else if (e.k === 'loot') this.grant(e.id, e.item, false);
+      else if (e.k === 'ko') { this.sad(e.id, 2); this.tally(e.id, false); }
+      if (e.k === 'chest' || (e.k === 'smash' && e.surprise)) this.cheerUpSaddest(e.by);
+    }
+    let any = false;
+    for (const [id, n] of xp) if (this.addXp(id, n, false)) any = true;
+    if (any || xp.size) this.changedSoon();
+  }
+  private changedTimer: any;
+  /** Party updates during a fight are batched, at most twice a second. */
+  private changedSoon() { if (!this.changedTimer) this.changedTimer = setTimeout(() => { this.changedTimer = null; this.changed(); }, 500); }
+
+  /** Adds experience (with a catch-up boost for heroes behind the rest). Returns true on a level-up. */
+  addXp(heroId: string, n: number, announce = true): boolean {
+    const p = this.party.get(heroId);
+    if (!p || n <= 0) return false;
+    const top = Math.max(...[...this.party.values()].map(m => levelForXp(m.prog.xp)));
+    const before = levelForXp(p.prog.xp);
+    const boost = before < top ? 1.5 : 1;
+    p.prog.xp = Math.min(xpForLevel(MAX_LEVEL), p.prog.xp + Math.round(n * boost));
+    const after = levelForXp(p.prog.xp);
+    if (after > before) { this.moment({ k: 'levelup', id: heroId, level: after }); this.tally(heroId, true); }
+    if (announce) this.changed();
+    return after > before;
+  }
+  giveXpAll(n: number) { for (const p of this.party.values()) if (p.online) this.addXp(p.id, n, false); this.changed(); }
+  levelUp(heroId: string) {
+    const p = this.party.get(heroId);
+    if (!p) return;
+    const need = xpForLevel(levelForXp(p.prog.xp) + 1) - p.prog.xp;
+    p.prog.xp += Math.max(0, need);
+    const lv = levelForXp(p.prog.xp);
+    this.moment({ k: 'levelup', id: heroId, level: lv });
+    this.changed();
+  }
+
+  /** When something good is found, a hero who's been having a rough time also gets a nice surprise. */
+  private cheerUpSaddest(finder: string) {
+    let best = '', bk = 2;      // two or three bad things in a row (karma 3+) earns a treat
+    for (const [id, k] of this.karma) if (k > bk && id !== finder && this.party.get(id)?.online) { bk = k; best = id; }
+    if (!best) return;
+    const r = Math.random;
+    const nice = ITEMS.filter(i => i.rare || i.power);
+    this.grant(best, nice[Math.floor(r() * nice.length)].id, false);
+  }
+
+  /** Gives an item (gear or pocket) to a hero. */
+  grant(heroId: string, item: string, announce = true) {
+    const p = this.party.get(heroId);
+    if (!p || (!ITEM.has(item) && !POCKET.has(item))) return;
+    const where = giveItem(p.prog, item);
+    if (where === 'full') return;
+    if ((this.karma.get(heroId) || 0) > 0) this.karma.set(heroId, 0);
+    if (ITEM.has(item)) this.tally(heroId, true);
+    this.world?.setStats(heroId, statsOf(p.prog), gearPowers(p.prog));
+    this.moment({ k: 'loot', id: heroId, item, where });
+    if (announce) this.changed(); else this.changedSoon();
+  }
+
+  private onProgressMsg(me: PartyMember, type: Msg, b: any) {
+    const prog = me.prog;
+    if (type === Msg.Pick) {
+      if (pendingPicks(prog) <= 0) return;
+      const choices = upgradeChoices(prog.picks.length + 2, me.id).map(u => u.id);
+      if (!choices.includes(b.choice)) return;
+      prog.picks.push(b.choice);
+    } else if (type === Msg.Wear) {
+      if (!wear(prog, b.bag)) return;
+    } else if (type === Msg.Gift) {
+      const to = this.party.get(String(b.to));
+      if (!to || to.id === me.id) return;
+      const from = { bag: Number.isInteger(b.bag) ? b.bag : undefined, pocket: Number.isInteger(b.pocket) ? b.pocket : undefined,
+        slot: SLOTS.includes(b.slot) ? b.slot as Slot : undefined };
+      const id = takeItem(prog, from);
+      if (!id) return;
+      if (giveItem(to.prog, id) === 'full') { giveItem(prog, id); return; }      // their pockets are full: give it back
+      this.world?.setStats(to.id, statsOf(to.prog), gearPowers(to.prog));
+      this.moment({ k: 'gift', id: me.id, to: to.id, item: id });
+    } else if (type === Msg.Use) {
+      const i = Number.isInteger(b.pocket) ? b.pocket : -1;
+      const id = prog.pocket[i];
+      const it = id && POCKET.get(id);
+      if (!it) return;
+      if (it.eat) { prog.pocket.splice(i, 1); this.world?.heal(me.id, it.eat); }
+      this.moment({ k: 'use', id: me.id, item: id, eat: !!it.eat });     // "Evelyn holds up a rope!" for the GM to work with
+    }
+    this.world?.setStats(me.id, statsOf(prog), gearPowers(prog));
+    this.changed();
+  }
 
   // ---------------------------------------------------------------- story challenges and dice
 
@@ -180,13 +307,20 @@ export class GmSession extends Emitter {
   roll(heroId: string, diff: Diff, bonus: number, what = '', kind: Roll['kind'] = 'challenge'): Roll | null {
     if (!this.party.has(heroId)) return null;
     const die = rollD20();
+    bonus += statsOf(this.party.get(heroId)!.prog).luck;          // lucky dice from upgrades and trinkets
+    const k = this.karma.get(heroId) || 0;
+    if (k >= 3) bonus += 2;                                       // a quiet helping hand after a rough patch
+    else if (k <= -2) bonus -= 1;                                 // ...or a little payback for being mean
     const ok = succeeds(die, diff, bonus);
-    const roll: Roll = { id: this.nextId++, hero: heroId, diff, bonus: Math.max(0, Math.min(10, bonus)), die, ok, what: cleanText(what, 120), kind };
+    this.sad(heroId, k < 0 ? 1 : ok ? -2 : 1);                    // naughtiness wears off one roll at a time
+    if (die === 20) this.tally(heroId, true); else if (!ok) this.tally(heroId, false);
+    if (ok) this.addXp(heroId, kind === 'challenge' ? 10 : 5, false);
+    const roll: Roll = { id: this.nextId++, hero: heroId, diff, bonus: Math.max(-3, Math.min(10, bonus)), die, ok, what: cleanText(what, 120), kind };
     this.table.roll = roll;
     const c = this.table.challenge;
     if (kind === 'challenge' && c && !c.done) {
       if (ok) c.wins++; else c.misses++;
-      if (c.wins >= c.need) c.done = 'won';
+      if (c.wins >= c.need) { c.done = 'won'; for (const h of this.onlineHeroes()) this.addXp(h.id, 15, false); }
       else if (c.misses >= MAX_MISSES) c.done = 'lost';
       else {                                   // pass the spotlight to the next hero
         const hs = this.onlineHeroes();
@@ -195,6 +329,7 @@ export class GmSession extends Emitter {
       }
     }
     this.sendTable();
+    this.changed();
     return roll;
   }
 
@@ -214,6 +349,7 @@ export class GmSession extends Emitter {
     if (events.length) {
       this.broadcast(Msg.Event, { e: events });                  // one message per tick, however busy
       for (const e of events) this.emit('event', e);
+      this.rewards(events);
       if (events.some(e => e.k === 'cleared')) this.bank();
     }
     this.sendState();
@@ -342,6 +478,13 @@ export class KidSession extends Emitter {
         else if (this.room) { this.room = null; this.emit('endscene'); }
         break;
       case Msg.Scene: this.onScene(m.body); break;
+      case Msg.Moment: {
+        const b = m.body, id = typeof b.id === 'string' ? b.id : '';
+        if (b.k === 'levelup' && Number.isInteger(b.level)) this.emit('moment', { k: 'levelup', id, level: b.level });
+        else if ((b.k === 'loot' || b.k === 'use') && typeof b.item === 'string') this.emit('moment', { k: b.k, id, item: b.item, where: String(b.where || ''), eat: !!b.eat });
+        else if (b.k === 'gift' && typeof b.item === 'string' && typeof b.to === 'string') this.emit('moment', { k: 'gift', id, to: b.to, item: b.item });
+        break;
+      }
       case Msg.Table: { const t = checkTable(m.body); if (t) { this.story = t; this.emit('table', t, false); } break; }
       case Msg.EndScene: if (this.room) { this.room = null; this.emit('endscene'); } break;
       case Msg.State: {
@@ -373,6 +516,11 @@ export class KidSession extends Emitter {
       this.emit('scene', card, b.seed, this.room);
     } catch { /* ignore a bad card */ }
   }
+
+  pick(choice: string) { this.mp.send(0, encode(Msg.Pick, { choice })); }
+  wearItem(bag: number) { this.mp.send(0, encode(Msg.Wear, { bag })); }
+  gift(from: { bag?: number; slot?: string; pocket?: number }, to: string) { this.mp.send(0, encode(Msg.Gift, { ...from, to })); }
+  usePocket(pocket: number) { this.mp.send(0, encode(Msg.Use, { pocket })); }
 
   /** Sends our controls to the GM: on change (at most 20 a second), and every 250 ms as a keep-alive. */
   sendInput(inp: Input) {

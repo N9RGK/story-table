@@ -207,3 +207,18 @@ function monsterGrid(kind: SimKind, boss: boolean, frame: number): Grid {
 export function monsterSprite(kind: SimKind, boss: boolean, frame: number): HTMLCanvasElement {
   return cached(`m:${kind}:${boss}:${frame % 2}`, () => toCanvas(monsterGrid(kind, boss, frame)));
 }
+
+// ---------------------------------------------------------------- pets
+
+export function hawkSprite(frame: number): HTMLCanvasElement {
+  return cached(`pet:hawk:${frame % 2}`, () => {
+    const g = grid();
+    const b = '#8a5a2e', l = '#e9d3a8', y = '#f2c14e';
+    rect(g, 6, 6, 9, 10, b); rect(g, 7, 7, 8, 9, l);                 // body
+    rect(g, 6, 3, 9, 5, b); px(g, 7, 4, '#ffffff'); px(g, 7, 4, C.eye); px(g, 10, 5, y); px(g, 10, 4, y);   // head, beak
+    if (frame % 2) { rect(g, 1, 4, 5, 6, b); rect(g, 10, 4, 14, 6, b); px(g, 0, 3, b); px(g, 15, 3, b); }
+    else { rect(g, 1, 8, 5, 9, b); rect(g, 10, 8, 14, 9, b); px(g, 0, 10, b); px(g, 15, 10, b); }
+    rect(g, 7, 11, 8, 12, b); px(g, 6, 12, y); px(g, 9, 12, y);      // tail, feet
+    return toCanvas(outline(g));
+  });
+}
