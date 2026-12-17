@@ -436,6 +436,34 @@ Host-authoritative over Meetpoint. `app=story-table`, `ver=dev` while developing
 
 Rooms are built on each device from the card and seed, so only small state updates travel.
 
+## 9a. Staying connected: smooth reconnects and handing off the host
+
+Goal (the bar set by the Iron Hills playtest): a dropped connection should be something the kids barely
+notice. Built so far: kids rejoin automatically into the same seat and the same room; if the GM drops,
+the GM's device reopens the table and kids find it again by its table id. That still pauses the game
+while the GM's device reconnects, and loses anything that happened in between. Plan:
+
+1. **Separate "host device" from "GM".** The host is just the device running the simulation (peer 0 on
+   the relay). The GM is a role with its own controls, which can be on any device. GM controls travel as
+   messages to the host, like kids' inputs. Normally the GM's device is also the host.
+2. **A deputy host, always warm.** The host picks a deputy (the device with the steadiest connection,
+   ideally a laptop or a tablet on the charger) and sends it a compact full save of the session every few
+   seconds (party, gold, campaign position, current room card + seed + snapshot). Small: a few KB.
+3. **Planned handoff.** The GM can tap "Hand off hosting" (e.g. before their phone goes to sleep): the
+   deputy opens the new room with the same table id, everyone (GM included) moves across automatically,
+   and the game carries on from the exact state.
+4. **Unplanned drop.** If the host vanishes, the deputy takes over from its last copy (at most a few
+   seconds old) and re-hosts; kids rejoin by table id as they already do. The GM's device rejoins as a
+   normal peer and **gets its GM role back** by proving it's the GM (a secret GM key made when the table
+   was opened and kept on the GM's device), then can take hosting back or leave it with the deputy.
+5. **Best of all: a small relay change** (it's the brother's server, so this is a request to him, and his
+   Iron Hills reconnect fix may already be most of it): when the host's connection drops, keep the room
+   open for ~30 seconds and let the host **resume** it with a resume token, so nobody else's connection
+   is touched at all. Kids' sockets stay up; the game just freezes for a moment and continues. Any player
+   could resume their own seat the same way. Steps 1 to 4 still matter for a host that never comes back.
+6. Test it hard: scripted tests that drop the host, the deputy, and kids at the worst moments (mid-fight,
+   mid-handoff), plus real tablets switching Wi-Fi and locking their screens.
+
 ## 10. Campaign and storybook
 
 - **Campaign file** (`.json`, exportable): characters, catalog version, chapters → ordered cards (prepared
@@ -505,6 +533,7 @@ Rooms are built on each device from the card and seed, so only small state updat
 | 1 ✅ | **One room, hand-written** | A room card in JSON becomes a tile map; 2+ kids run around in it, host-authoritative |
 | 2 ✅ | **Fighting and smashing** | Sword, fireball, bow, heal; kobolds chase and attack; hearts, knock-outs (cheering ghosts), room cleared; breakable barrels and crates with coin fountains (auto-collect, shared loot option, smash points); emotes (wave, cheer, dance, jump) |
 | 2b | **Levels, gear, hats, pets** | Automatic experience plus GM awards, shiny level-up and upgrade picks; visible gear slots (capes, shoulder pads...), silly hats with small effects; the Ranger's hawk and a few pets |
+| 2g | **Host handoff** | GM role separate from host; warm deputy with periodic saves; planned and unplanned handoff; GM key to reclaim; ask the relay for host resume |
 | 2f | **Challenges and dice** | Story challenges with turns, spotlight and on-screen dice; "Try anything" uses the same dice |
 | 2e | **Voice and sound** | Spoken text everywhere (browser speech), sound effects, monster barks, per-device voice settings |
 | 2d | **Quests, puzzles and traps** | Quest scroll and reminders; plates, levers, gates, blocks, keys; click-uh-oh traps (spikes, ice, lightning to ash pile), mimics; ambient critters |
