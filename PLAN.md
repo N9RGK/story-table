@@ -228,7 +228,7 @@ Same few buttons for little kids; more to discover for older ones.
 
 - **Things react to each other (combos).** Fireball a puddle → a cloud of steam that hides everyone.
   Frost a puddle → ice, and kobolds slip over. Fire + oil barrel → BOOM. Shove a barrel down the stairs.
-  Bush + fire → burning bush (runs about screaming? no: just burns). Kids find these by messing about;
+  Bush + fire → a crackling bush the monsters won't walk through. Kids find these by messing about;
   teens start planning them. Built as a small table of "element meets surface" rules, so the AI and the
   wizard can place puddles, oil and ice in rooms.
 - **Smash everything (Lego-game loop).** Barrels, crates, pots, bushes and fences break when hit and burst
