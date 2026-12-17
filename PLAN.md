@@ -261,7 +261,9 @@ Same few buttons for little kids; more to discover for older ones.
   to a thunderclap and grows huge for a second, the Healer bursts into hearts and flowers. Gear and hats
   join in (a cape that flaps dramatically). Experience is **automatic** (defeating monsters, finishing rooms, smashing, opening
   chests, a good "try anything") **plus GM control**: the GM can give one hero bonus experience, give
-  the whole party some, or just say "level up!" for someone. Each level: pick one upgrade from 2 or 3
+  the whole party some, or just say "level up!" for someone. With shared loot on, experience is shared too, so
+  the whole party levels up together (one big celebration, nobody left behind); a hero who falls behind,
+  such as a newcomer, gets a catch-up boost until they're level with the others. Each level: pick one upgrade from 2 or 3
   big picture cards (another heart, a stronger ability, a new ability up to the class's limit, a pet trick).
 - **Make-your-own hero.** Besides the four ready-made classes, a kid describes the hero they want ("a cat
   wizard who turns invisible"), the GM repeats what they agree to with the **Character** button, and it
