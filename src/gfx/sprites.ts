@@ -16,23 +16,7 @@ const P = {
   white: '#ffffff', orb: '#7fe6ff', heart: '#ff5d8f', boot: '#5a3a28',
 };
 
-type Grid = (string | null)[][];
-const N = 16;
-
-function grid(): Grid { return Array.from({ length: N }, () => Array<string | null>(N).fill(null)); }
-function px(g: Grid, x: number, y: number, c: string) { if (x >= 0 && y >= 0 && x < N && y < N) g[y][x] = c; }
-function rect(g: Grid, x0: number, y0: number, x1: number, y1: number, c: string) {
-  for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) px(g, x, y, c);
-}
-function outline(g: Grid) {
-  const out = grid();
-  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
-    if (g[y][x]) { out[y][x] = g[y][x]; continue; }
-    const near = [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => g[y + dy]?.[x + dx]);
-    if (near) out[y][x] = P.k;
-  }
-  return out;
-}
+import { Grid, N, grid, px, rect, outline } from './pixel';
 
 function heroGrid(cls: HeroClass, color: HeroColor): Grid {
   const [c, d] = HERO_COLORS[color];

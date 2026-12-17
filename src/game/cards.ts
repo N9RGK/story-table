@@ -1,0 +1,76 @@
+// Room cards: the small JSON descriptions every room is built from (GM presets, the kid GM wizard,
+// the prompt pack and later the AI all produce these). Everything is checked and clamped here,
+// so a hand-written or AI-written card can never make the game misbehave.
+
+export const THEMES = ['dungeon', 'cave', 'forest'] as const;
+export type Theme = typeof THEMES[number];
+export const MONSTERS = ['kobold', 'slime', 'skeleton', 'goblin', 'rat', 'bat'] as const;
+export type MonsterKind = typeof MONSTERS[number];
+export const PROPS = ['chest', 'campfire', 'barrel', 'mushroom', 'bush', 'torch'] as const;
+export type PropKind = typeof PROPS[number];
+export type Side = 'N' | 'S' | 'E' | 'W';
+
+export interface RoomCard {
+  type: 'room';
+  title: string;
+  size: [number, number];
+  theme: Theme;
+  night: boolean;
+  exits: Side[];
+  creatures: { kind: MonsterKind; count: number; boss: boolean; name?: string }[];
+  objects: { kind: PropKind; count: number }[];
+}
+
+export const MAX_MONSTERS = 16;
+const clamp = (v: unknown, lo: number, hi: number, d: number) => {
+  const n = Math.round(Number(v));
+  return Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : d;
+};
+const str = (v: unknown, max: number) => typeof v === 'string' ? v.replace(/[\u0000-\u001f]/g, ' ').trim().slice(0, max) : '';
+
+/** Turns anything into a valid RoomCard, or throws with a message a GM can read. */
+export function checkRoomCard(c: any): RoomCard {
+  if (!c || typeof c !== 'object') throw new Error('A room card must be a JSON object.');
+  if (c.type !== undefined && c.type !== 'room') throw new Error('That card is not a room.');
+  const theme: Theme = THEMES.includes(c.theme) ? c.theme : 'dungeon';
+  const size = Array.isArray(c.size) ? c.size : [12, 10];
+  const exits: Side[] = Array.isArray(c.exits) ? [...new Set<Side>(c.exits.filter((s: any) => ['N', 'S', 'E', 'W'].includes(s)))] : ['S'];
+  let total = 0;
+  const creatures: RoomCard['creatures'] = [];
+  for (const m of Array.isArray(c.creatures) ? c.creatures.slice(0, 8) : []) {
+    if (!m || !MONSTERS.includes(m.kind)) throw new Error(`Unknown monster "${str(m?.kind, 20)}". Try: ${MONSTERS.join(', ')}.`);
+    const boss = !!m.boss;
+    const count = Math.min(boss ? 1 : clamp(m.count, 1, 8, 1), MAX_MONSTERS - total);
+    if (count <= 0) break;
+    total += count;
+    creatures.push({ kind: m.kind, count, boss, name: str(m.name, 24) || undefined });
+  }
+  const objects: RoomCard['objects'] = [];
+  for (const o of Array.isArray(c.objects) ? c.objects.slice(0, 8) : []) {
+    if (!o || !PROPS.includes(o.kind)) throw new Error(`Unknown object "${str(o?.kind, 20)}". Try: ${PROPS.join(', ')}.`);
+    objects.push({ kind: o.kind, count: clamp(o.count, 1, 6, 1) });
+  }
+  return {
+    type: 'room', title: str(c.title, 40) || 'A room', theme, night: !!c.night,
+    size: [clamp(size[0], 7, 22, 12), clamp(size[1], 7, 16, 10)],
+    exits: exits.length ? exits : ['S' as Side], creatures, objects,
+  };
+}
+
+export const PRESET_ROOMS: RoomCard[] = [
+  { type: 'room', title: 'Kobold den', size: [12, 12], theme: 'cave', night: false, exits: ['S', 'N'],
+    creatures: [{ kind: 'kobold', count: 5, boss: false }, { kind: 'kobold', count: 1, boss: true, name: 'Kobold King' }],
+    objects: [{ kind: 'chest', count: 1 }, { kind: 'mushroom', count: 4 }] },
+  { type: 'room', title: 'Campfire ambush', size: [14, 11], theme: 'forest', night: true, exits: ['W', 'E'],
+    creatures: [{ kind: 'kobold', count: 4, boss: false }],
+    objects: [{ kind: 'campfire', count: 1 }, { kind: 'bush', count: 5 }] },
+  { type: 'room', title: 'Slimy cellar', size: [10, 9], theme: 'dungeon', night: false, exits: ['S'],
+    creatures: [{ kind: 'slime', count: 6, boss: false }, { kind: 'rat', count: 3, boss: false }],
+    objects: [{ kind: 'barrel', count: 4 }, { kind: 'chest', count: 1 }, { kind: 'torch', count: 3 }] },
+  { type: 'room', title: 'Skeleton hall', size: [16, 10], theme: 'dungeon', night: false, exits: ['S', 'N', 'E'],
+    creatures: [{ kind: 'skeleton', count: 4, boss: false }, { kind: 'bat', count: 3, boss: false }],
+    objects: [{ kind: 'torch', count: 4 }, { kind: 'chest', count: 2 }] },
+  { type: 'room', title: 'Goblin picnic', size: [13, 10], theme: 'forest', night: false, exits: ['S'],
+    creatures: [{ kind: 'goblin', count: 3, boss: false }, { kind: 'goblin', count: 1, boss: true, name: 'Big Greg' }],
+    objects: [{ kind: 'chest', count: 1 }, { kind: 'bush', count: 3 }, { kind: 'barrel', count: 2 }] },
+];

@@ -3,7 +3,7 @@
 *Working title. A kids' tabletop adventure game for games.julicher.net, where the GM narrates and the world
 builds itself.*
 
-Status: planning · Last updated 2026-12-17
+Status: milestones 0 and 1 built · Last updated 2026-12-17
 
 ---
 
@@ -357,8 +357,8 @@ Rooms are built on each device from the card and seed, so only small state updat
 
 | # | Milestone | Done when |
 |---|---|---|
-| 0 | **Skeleton** | Build pipeline, kids' and GM builds load in the preview server; GM hosts, kids join by code, see each other's names |
-| 1 | **One room, hand-written** | A room card in JSON becomes a tile map; 2+ kids run around in it, host-authoritative |
+| 0 ✅ | **Skeleton** | Build pipeline, kids' and GM builds load in the preview server; GM hosts, kids join by code, see each other's names |
+| 1 ✅ | **One room, hand-written** | A room card in JSON becomes a tile map; 2+ kids run around in it, host-authoritative |
 | 2 | **Fighting** | Sword, fireball, bow, heal; kobolds chase and attack; hearts, knock-outs, room cleared |
 | 2a | **Library foundations** | Paper-doll monster system (body types, parts, palettes, sizes), behaviour set, procedural room builder, first 3 tile themes and 10 monsters |
 | 3 | **GM console, no AI** | Card editor and library, confirm queue, push rooms, give items, pause/end scene |

@@ -5,6 +5,10 @@ import { CLASSES, COLORS, Hero, HeroClass, HeroColor, PartyMember, cleanName, ne
 import type { RoomListing } from './net/meetpoint';
 import { heroPortrait, colorSwatch } from './gfx/sprites';
 import { CLASS_INFO, sillyHeroName, sillyTableName } from './game/classes';
+import { RoomView } from './play/view';
+import { PRESET_ROOMS, RoomCard } from './game/cards';
+import type { Room } from './game/room';
+import type { Snapshot, SimEvent } from './game/sim';
 
 // ---------------------------------------------------------------- tiny DOM helpers
 
@@ -23,6 +27,7 @@ const app = document.getElementById('app')!;
 let cleanup: (() => void)[] = [];
 function screen(...kids: Kids) {
   for (const f of cleanup.splice(0)) f();
+  document.body.classList.remove('playing');
   app.replaceChildren(h('div', { class: 'screen' }, ...kids));
   window.scrollTo(0, 0);
 }
@@ -168,13 +173,28 @@ async function kidTable(hero: Hero, target: Target) {
   let left = false;
   const leave = () => { left = true; session.leave(); lobbyScreen(); };
 
+  const story = h('div', { class: 'story' }, party,
+    h('p', { class: 'muted center' }, 'Listen to your Game Master! The adventure appears here.'));
+  const stage = h('div', { class: 'stage' });
   screen(
     h('div', { class: 'topbar' }, status, h('button', { class: 'tiny', onclick: leave }, 'Leave')),
     caption,
-    party,
-    h('p', { class: 'muted center' }, 'Listen to your Game Master! The adventure appears here.'),
+    story,
+    stage,
   );
-  cleanup.push(() => { if (!left) session.leave(); });
+  let view: RoomView | null = null;
+  const endView = () => { view?.dispose(); view = null; story.hidden = false; document.body.classList.remove('playing'); };
+  cleanup.push(() => { endView(); if (!left) session.leave(); });
+  session.on('scene', (_card: RoomCard, _seed: number, room: Room) => {
+    endView();
+    story.hidden = true;
+    document.body.classList.add('playing');
+    view = new RoomView(room, { party: () => session.party, myHeroId: hero.id, onInput: inp => session.sendInput(inp) });
+    stage.append(view.el);
+  });
+  session.on('state', (s: Snapshot) => view?.pushState(s));
+  session.on('event', (e: SimEvent) => view?.event(e));
+  session.on('endscene', endView);
 
   const showCaption = (t: string) => {
     caption.replaceChildren(t ? h('div', { class: 'bubble' }, t) : h('div', { class: 'bubble quiet' }, 'The Game Master is getting ready…'));
@@ -245,6 +265,39 @@ async function gmTable(opts: { table: string; gm: string; max: number; public: b
   };
   renderParty([]);
 
+  // Rooms: presets, or a hand-written card.
+  const cardText = h('textarea', { class: 'card-text', rows: 10, spellcheck: false, value: JSON.stringify(PRESET_ROOMS[0], null, 1) });
+  const startRoom = (card: unknown) => {
+    try { session.startScene(card); } catch (e: any) { toast(e.message || 'That card has a problem.'); }
+  };
+  const rooms = h('div', { class: 'rooms' },
+    h('h2', {}, 'Build a room'),
+    h('div', { class: 'preset-row' }, ...PRESET_ROOMS.map(c =>
+      h('button', { class: 'preset', onclick: () => startRoom(c) }, h('b', {}, c.title),
+        h('small', {}, `${c.theme}${c.night ? ', night' : ''} · ${c.creatures.map(m => (m.boss ? (m.name || 'boss') : `${m.count} ${m.kind}s`)).join(', ')}`)))),
+    h('details', {}, h('summary', {}, 'Write your own room card'),
+      cardText,
+      h('button', { class: 'btn', onclick: () => {
+        let card: unknown;
+        try { card = JSON.parse(cardText.value); } catch { return toast('That isn\'t valid JSON.'); }
+        startRoom(card);
+      } }, 'Start this room')),
+  );
+  const sceneBar = h('div', { class: 'scene-bar' });
+  const stage = h('div', { class: 'stage gm-stage' });
+  let view: RoomView | null = null;
+  const endView = () => { view?.dispose(); view = null; sceneBar.replaceChildren(); rooms.hidden = false; };
+  session.on('scene', (card: RoomCard, _seed: number, room: Room) => {
+    endView();
+    rooms.hidden = true;
+    sceneBar.replaceChildren(h('b', {}, card.title), h('button', { class: 'btn', onclick: () => session.endScene() }, 'End scene'));
+    view = new RoomView(room, { party: () => [...session.party.values()] });
+    stage.append(view.el);
+  });
+  session.on('state', (s: Snapshot) => view?.pushState(s));
+  session.on('event', (e: SimEvent) => view?.event(e));
+  session.on('endscene', endView);
+
   screen(
     h('div', { class: 'topbar' }, status, h('button', { class: 'tiny', onclick: () => { if (confirm('Close the table for everyone?')) close(); } }, 'Close table')),
     h('h1', {}, opts.table),
@@ -253,9 +306,12 @@ async function gmTable(opts: { table: string; gm: string; max: number; public: b
     party,
     h('form', { class: 'say-row', onsubmit: (e: Event) => { e.preventDefault(); if (say.value.trim()) { session.say(say.value); say.value = ''; } } },
       say, h('button', { class: 'btn' }, 'Say')),
+    sceneBar,
+    stage,
+    rooms,
     h('div', { class: 'gm-controls' }, begin, h('label', { class: 'check' }, open, ' Let new heroes join')),
   );
-  cleanup.push(() => { if (!stopped) session.stop(); });
+  cleanup.push(() => { endView(); if (!stopped) session.stop(); });
 
   session.on('hosted', (code: string) => { codeBox.textContent = code; status.textContent = 'Table open'; status.className = 'status'; });
   session.on('party', renderParty);

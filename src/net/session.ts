@@ -10,6 +10,10 @@
 // - The GM sends a heartbeat so a quiet story moment never lets the relay close the room as idle.
 
 import { Meetpoint } from './meetpoint';
+import { Clock } from './clock';
+import { RoomCard, checkRoomCard } from '../game/cards';
+import { Room, buildRoom } from '../game/room';
+import { World, TICK_HZ, Snapshot, SimEvent, snapshot, checkSnapshot, Input } from '../game/sim';
 import {
   APP, PROTO_VER, HELLO_V, Msg, Hero, PartyMember, encode, decode, checkHero, checkParty, cleanText, newId,
 } from './protocol';
@@ -41,6 +45,9 @@ export class GmSession extends Emitter {
   private beat: any;
   private stopped = false;
   private relosting = false;
+  scene: { card: RoomCard; seed: number } | null = null;
+  world: World | null = null;
+  private clock = new Clock(TICK_HZ, () => this.tick());
 
   constructor(public opts: { table: string; gm: string; max: number; public: boolean; url?: string }) {
     super();
@@ -85,17 +92,23 @@ export class GmSession extends Emitter {
       // Drop any other hero this peer had claimed.
       for (const [id, p] of this.party) if (p.peer === from && id !== hero.id) this.party.delete(id);
       this.party.set(hero.id, { ...hero, peer: from, online: true });
-      this.mp.send(from, encode(Msg.Welcome, { v: HELLO_V, table: this.opts.table, gm: this.opts.gm, scene: { caption: this.caption } }));
+      this.mp.send(from, encode(Msg.Welcome, { v: HELLO_V, table: this.opts.table, gm: this.opts.gm,
+        scene: { caption: this.caption, room: this.scene } }));
+      if (this.world) { this.world.addHero(hero.id); this.mp.send(from, encode(Msg.State, snapshot(this.world))); }
       this.changed();
+    } else if (m.type === Msg.Input) {
+      const hero = [...this.party.values()].find(p => p.peer === from && p.online);
+      const num = (v: any) => (typeof v === 'number' && Number.isFinite(v) ? Math.max(-1, Math.min(1, v)) : 0);
+      if (hero && this.world) this.world.inputs.set(hero.id, { mx: num(m.body.mx), my: num(m.body.my), wave: !!m.body.wave });
     } else if (m.type === Msg.Bye) {
-      for (const [id, p] of this.party) if (p.peer === from) this.party.delete(id);
+      for (const [id, p] of this.party) if (p.peer === from) { this.party.delete(id); this.world?.removeHero(id); }
       this.changed();
     }
   }
 
   private onLeave(peer: number) {
     let any = false;
-    for (const p of this.party.values()) if (p.peer === peer && p.online) { p.online = false; any = true; }
+    for (const p of this.party.values()) if (p.peer === peer && p.online) { p.online = false; any = true; this.world?.inputs.delete(p.id); }
     if (any) this.changed();
   }
 
@@ -112,6 +125,39 @@ export class GmSession extends Emitter {
     this.broadcast(Msg.Caption, { text: this.caption });
   }
 
+  /** Starts a room for everyone. Throws if the card is bad. */
+  startScene(cardIn: unknown) {
+    const card = checkRoomCard(cardIn);
+    const seed = Math.floor(Math.random() * 2 ** 31);
+    this.scene = { card, seed };
+    this.world = new World(buildRoom(card, seed), seed);
+    for (const p of this.party.values()) if (p.online) this.world.addHero(p.id);
+    this.broadcast(Msg.Scene, { card, seed });
+    this.emit('scene', card, seed, this.world.room);
+    this.sendState();
+    this.clock.stop(); this.clock.start();
+  }
+
+  endScene() {
+    this.clock.stop();
+    this.scene = null; this.world = null;
+    this.broadcast(Msg.EndScene);
+    this.emit('endscene');
+  }
+
+  private tick() {
+    if (!this.world) return;
+    const events = this.world.step();
+    for (const e of events) { this.broadcast(Msg.Event, e); this.emit('event', e); }
+    this.sendState();
+  }
+  private sendState() {
+    if (!this.world) return;
+    const snap = snapshot(this.world);
+    this.broadcast(Msg.State, snap);
+    this.emit('state', snap);
+  }
+
   setOpen(open: boolean) { this.open = open; this.mp.lock(!open); }
 
   beginAdventure() { this.status = 'playing'; this.mp.setInfo(this.info()); }
@@ -121,6 +167,7 @@ export class GmSession extends Emitter {
     if (!p) return;
     if (p.online) this.mp.kick(p.peer);
     this.party.delete(heroId);
+    this.world?.removeHero(heroId);
     this.changed();
   }
 
@@ -140,7 +187,7 @@ export class GmSession extends Emitter {
         await this.hostRoom();
         this.relosting = false;
         this.changed();
-        return;
+        return;   // kids get the scene again in their Welcome
       } catch { /* try again */ }
     }
   }
@@ -148,6 +195,7 @@ export class GmSession extends Emitter {
   stop() {
     this.stopped = true;
     clearInterval(this.beat);
+    this.clock.stop();
     this.mp.leave();
     this.mp.close();
   }
@@ -165,6 +213,9 @@ export class KidSession extends Emitter {
   private tid = '';
   private stopped = false;
   private rejoining = false;
+  room: Room | null = null;
+  private lastInput = '';
+  private lastInputAt = 0;
 
   constructor(public hero: Hero, private url?: string) {
     super();
@@ -218,6 +269,19 @@ export class KidSession extends Emitter {
         this.caption = cleanText(m.body.scene?.caption);
         this.offWelcome?.();
         this.emit('welcome'); this.emit('caption', this.caption);
+        if (m.body.scene?.room) this.onScene(m.body.scene.room);
+        else if (this.room) { this.room = null; this.emit('endscene'); }
+        break;
+      case Msg.Scene: this.onScene(m.body); break;
+      case Msg.EndScene: if (this.room) { this.room = null; this.emit('endscene'); } break;
+      case Msg.State: {
+        const snap = this.room && checkSnapshot(m.body, this.room);
+        if (snap) this.emit('state', snap);
+        break;
+      }
+      case Msg.Event:
+        if (m.body.kind === 'chest' && Number.isInteger(m.body.i) && typeof m.body.by === 'string') this.emit('event', m.body as SimEvent);
+        if (m.body.kind === 'wave' && typeof m.body.by === 'string') this.emit('event', m.body as SimEvent);
         break;
       case Msg.Reject: this.offReject?.(String(m.body.why)); break;
       case Msg.Party: {
@@ -227,6 +291,26 @@ export class KidSession extends Emitter {
       }
       case Msg.Caption: this.caption = cleanText(m.body.text); this.emit('caption', this.caption); break;
     }
+  }
+
+  private onScene(b: any) {
+    try {
+      const card = checkRoomCard(b.card);
+      if (!Number.isInteger(b.seed)) return;
+      this.room = buildRoom(card, b.seed);
+      this.emit('scene', card, b.seed, this.room);
+    } catch { /* ignore a bad card */ }
+  }
+
+  /** Sends our controls to the GM: on change (at most 20 a second), and every 250 ms as a keep-alive. */
+  sendInput(inp: Input) {
+    const r = (v: number) => Math.round(v * 100) / 100;
+    const key = `${r(inp.mx)},${r(inp.my)},${inp.wave ? 1 : 0}`;
+    const now = Date.now();
+    const since = now - this.lastInputAt;
+    if (key === this.lastInput ? since < 250 : since < 50) return;     // at most 20 a second
+    this.lastInput = key; this.lastInputAt = now;
+    this.mp.send(0, encode(Msg.Input, { mx: r(inp.mx), my: r(inp.my), wave: inp.wave }));
   }
 
   /** Lost the room or the connection: find the table again (same code, or same table id in the list). */

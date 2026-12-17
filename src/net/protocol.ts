@@ -4,7 +4,7 @@
 export const APP = 'story-table';
 /** Relay protocol version. 'dev' keeps test rooms away from real players; bump on any message change. */
 export const PROTO_VER: string = (globalThis as any).__STORY_TABLE_VER__ ?? 'dev';
-export const HELLO_V = 1;
+export const HELLO_V = 2;
 
 export const enum Msg {
   Hello = 1,      // kid -> GM    { v, hero }
@@ -14,6 +14,11 @@ export const enum Msg {
   Caption = 5,    // GM -> all    { text }
   Heartbeat = 6,  // GM -> all    {}  keeps the room alive while the GM is just talking
   Bye = 7,        // kid -> GM    {}  leaving on purpose
+  Scene = 8,      // GM -> all    { card, seed, snap }   a room starts (rebuilt from card + seed on each device)
+  EndScene = 9,   // GM -> all    {}
+  Input = 10,     // kid -> GM    { mx, my, wave }
+  State = 11,     // GM -> all    Snapshot, 20 times a second during a scene
+  Event = 12,     // GM -> all    { kind, ... } something fun happened (chest opened, wave)
 }
 
 export const CLASSES = ['warrior', 'ranger', 'healer', 'wizard'] as const;

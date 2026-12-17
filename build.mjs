@@ -11,10 +11,13 @@ import { execFileSync } from 'node:child_process';
 const VER = process.env.VER || 'dev';
 fs.rmSync('dist', { recursive: true, force: true });
 fs.mkdirSync('dist');
+const worker = fs.readFileSync('web/tick-worker.js');
+const workerName = `tick-worker.${crypto.createHash('sha256').update(worker).digest('hex').slice(0, 10)}.js`;
+fs.writeFileSync(`dist/${workerName}`, worker);
 const out = await esbuild.build({
   entryPoints: ['src/main.ts'], bundle: true, format: 'esm', target: 'es2020', minify: VER !== 'dev',
   sourcemap: VER === 'dev' ? 'inline' : false, write: false,
-  define: { 'globalThis.__STORY_TABLE_VER__': JSON.stringify(VER) },
+  define: { 'globalThis.__STORY_TABLE_VER__': JSON.stringify(VER), '__TICK_WORKER__': JSON.stringify(workerName) },
 });
 const js = out.outputFiles[0].contents;
 const hash = crypto.createHash('sha256').update(js).digest('hex').slice(0, 10);
