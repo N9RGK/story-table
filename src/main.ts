@@ -7,6 +7,7 @@ import { heroPortrait, colorSwatch } from './gfx/sprites';
 import { CLASS_INFO, sillyHeroName, sillyTableName } from './game/classes';
 import { RoomView } from './play/view';
 import { PRESET_ROOMS, RoomCard } from './game/cards';
+import { CAMPAIGNS, Step } from './game/campaigns';
 import type { Room } from './game/room';
 import type { Snapshot, SimEvent } from './game/sim';
 
@@ -285,6 +286,33 @@ async function gmTable(opts: { table: string; gm: string; max: number; public: b
         startRoom(card);
       } }, 'Start this room')),
   );
+  // The built-in campaign: chapters to read, rooms to play, challenges to run.
+  const sayIt = (text: string) => { session.say(text); toast('Shown on every screen'); };
+  const stepEl = (st: Step) => {
+    switch (st.kind) {
+      case 'say': return h('div', { class: 'step say' }, h('p', {}, st.text), h('button', { class: 'tiny', title: 'Show on every screen', onclick: () => sayIt(st.text) }, '📢'));
+      case 'note': return h('div', { class: 'step note' }, h('p', {}, '🎲 GM tip: ' + st.text));
+      case 'room': return h('div', { class: 'step room' }, h('b', {}, '⚔️ ' + st.card.title), st.gm ? h('p', {}, st.gm) : null,
+        h('button', { class: 'btn', onclick: () => startRoom(st.card) }, 'Play this room'));
+      case 'challenge': return h('div', { class: 'step challenge' },
+        h('b', {}, `🎯 Challenge: ${st.title}`), h('p', {}, `${st.goal}. ${st.need} successes before 3 misses. Each kid says what their hero does; you decide easy, tricky or wild and they roll (a real dice for now).`),
+        h('p', { class: 'muted' }, 'Ideas: ' + st.ideas.join(' · ')),
+        h('div', { class: 'step-btns' },
+          h('button', { class: 'btn', onclick: () => sayIt(`Challenge: ${st.title}! ${st.goal}.`) }, '📢 Announce'),
+          h('button', { class: 'btn', onclick: () => sayIt(st.win) }, '🎉 They did it'),
+          h('button', { class: 'btn ghostly', onclick: () => sayIt(st.lose) }, '💦 Oops')));
+      case 'choice': return h('div', { class: 'step choice' }, h('b', {}, '🤔 ' + st.prompt),
+        ...st.options.map(o => h('div', { class: 'option' }, h('p', {}, h('b', {}, o.label + ': '), o.then),
+          h('button', { class: 'tiny', title: 'Show on every screen', onclick: () => sayIt(o.then) }, '📢'))));
+    }
+  };
+  const campaign = h('div', { class: 'campaign' }, ...CAMPAIGNS.map(c =>
+    h('details', {}, h('summary', {}, h('b', {}, `📖 Campaign: ${c.title}`)),
+      h('p', { class: 'muted' }, c.blurb),
+      h('button', { class: 'btn', onclick: () => sayIt('Quest: ' + c.quest + '!') }, '📜 Announce the quest'),
+      ...c.chapters.map(ch => h('details', { class: 'chapter' }, h('summary', {}, ch.title), ...ch.steps.map(stepEl))))));
+  rooms.prepend(campaign);
+
   const sceneBar = h('div', { class: 'scene-bar' });
   const stage = h('div', { class: 'stage gm-stage' });
   let view: RoomView | null = null;

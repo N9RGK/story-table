@@ -330,6 +330,25 @@ Same few buttons for little kids; more to discover for older ones.
   easter eggs**: a cracked wall that opens, a hidden switch, a golden barrel, a sleeping cat that gives
   you a hat if you wave at it. Finding one feels special, and the storybook remembers who found it.
 
+## 6d. Story challenges (skill challenges) and the playtest campaign
+
+- **Story challenges** for the talking parts between rooms, like real tabletop play: crossing a wobbly
+  bridge, making a troll laugh, convincing a stubborn prince. The GM taps **Challenge**, names it, and
+  sets how many successes are needed (usually 3) before 3 misses. The challenge shows on every screen
+  (spoken, with a picture). Kids take turns (the game puts a spotlight on whose turn it is); each says
+  what their hero does, the GM picks easy / tricky / wild, and a big dice rolls on every screen. Clever or
+  funny ideas can get a bonus. Win: something great. Lose: something silly, never a dead end (everyone
+  gets soaked but still gets across). Built on the same dice as "Try anything". Until that exists, the
+  GM runs them by voice with a real dice, using the campaign's prompts.
+- **The Missing Prince** (built in, for playtesting; GM screen → Campaign). King Bumbleberry's son, Prince
+  Pip, has been carried off by kobolds. Ten chapters mixing everything: a practice smashing room (rats in
+  the royal pantry), a bridge challenge, a night campfire ambush, a side quest (the goblin picnic: talk,
+  fight or sneak), a troll who must be made to laugh, a slimy back door, the Kobold King boss... and two
+  twists: the king was being controlled by a glowing crown belonging to Grizelda the Grumpy Wizard, and
+  Prince Pip doesn't want to go home. Ends with a feast, a level-up for everyone, and a hook for the
+  next adventure. Each step has read-aloud text the GM can show on every screen, rooms to start with
+  one tap, and GM tips. Puzzle rooms and traps get added to it as those stages are built.
+
 ## 6c. Voice: playable without reading
 
 Some players are 5 or 6 and shaky on reading, so **everything important is spoken as well as shown**,
@@ -486,6 +505,7 @@ Rooms are built on each device from the card and seed, so only small state updat
 | 1 ✅ | **One room, hand-written** | A room card in JSON becomes a tile map; 2+ kids run around in it, host-authoritative |
 | 2 ✅ | **Fighting and smashing** | Sword, fireball, bow, heal; kobolds chase and attack; hearts, knock-outs (cheering ghosts), room cleared; breakable barrels and crates with coin fountains (auto-collect, shared loot option, smash points); emotes (wave, cheer, dance, jump) |
 | 2b | **Levels, gear, hats, pets** | Automatic experience plus GM awards, shiny level-up and upgrade picks; visible gear slots (capes, shoulder pads...), silly hats with small effects; the Ranger's hawk and a few pets |
+| 2f | **Challenges and dice** | Story challenges with turns, spotlight and on-screen dice; "Try anything" uses the same dice |
 | 2e | **Voice and sound** | Spoken text everywhere (browser speech), sound effects, monster barks, per-device voice settings |
 | 2d | **Quests, puzzles and traps** | Quest scroll and reminders; plates, levers, gates, blocks, keys; click-uh-oh traps (spikes, ice, lightning to ash pile), mimics; ambient critters |
 | 2c | **Combos and try anything** | Puddles, oil, ice and their reactions with fire and frost; the GM's "Try anything" dice roll |

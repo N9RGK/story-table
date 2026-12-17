@@ -2,6 +2,7 @@
 import { World, ABILITIES, Input, SimEvent } from '../src/game/sim';
 import { buildRoom } from '../src/game/room';
 import { checkRoomCard } from '../src/game/cards';
+import { CAMPAIGNS } from '../src/game/campaigns';
 
 let fails = 0;
 const ok = (c: any, m: string) => { console.log((c ? 'ok   ' : 'FAIL ') + m); if (!c) fails++; };
@@ -107,6 +108,22 @@ for (const cls of ['warrior', 'ranger', 'healer', 'wizard'] as const) {
     room.props.forEach((p, i) => { if (p.kind !== 'pot') return; s.x = p.x - 0.8; s.y = p.y; s.ax = 1; s.ay = 0; press(w, 's', 0); for (const e of run(w, 10)) if (e.k === 'smash' && e.surprise) seen.add(e.surprise); });
   }
   ok(seen.has('goblin') && seen.has('chicken') && seen.has('shower'), `barrels sometimes hide surprises (${[...seen].join(', ')})`);
+}
+
+// --- the built-in campaign's rooms are all valid and playable
+{
+  let n = 0, good = 0;
+  for (const c of CAMPAIGNS) for (const ch of c.chapters) for (const st of ch.steps) if (st.kind === 'room') {
+    n++;
+    try {
+      const cardOk = checkRoomCard(st.card);
+      const want = cardOk.creatures.reduce((t, m) => t + m.count, 0);
+      let all = true;
+      for (let seed = 1; seed < 30; seed++) if (buildRoom(cardOk, seed).monsters.length !== want) all = false;
+      if (all) good++;
+    } catch {}
+  }
+  ok(n >= 5 && good === n, `all ${n} campaign rooms are valid and place every monster`);
 }
 
 console.log(fails ? `${fails} FAILED` : 'all passed');
