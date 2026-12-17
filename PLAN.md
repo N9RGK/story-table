@@ -322,7 +322,8 @@ Same few buttons for little kids; more to discover for older ones.
   - **Animals**: wolves and **dire wolves**, boars, giant spiders (cute, fuzzy), bears. **Bats** can be
     plain ambient, attack in swarms, all flap away at once, or swirl together into a (silly) vampire.
 
-- **Taming, eggs and secret finds.** Any ordinary animal (wolf, boar, bear, owlbear cub, giant rat) can
+- **Taming, eggs and secret finds.** Any ordinary animal (wolf, boar, bear, owlbear cub, giant rat), and
+  baby dragons (whelps), can
   be tamed instead of fought: feed it, be gentle, or win a "try anything" roll, and it becomes a pet.
   **Eggs** are special finds: a speckled egg behind a waterfall or at the back of a chest wobbles in your
   backpack for a room or two, then hatches into a baby pet (a baby dragon, a griffin chick, a tiny owlbear)
@@ -377,6 +378,18 @@ and nothing needs reading to play:
 5. **Back to story view** when the room's goal is met or the GM ends the scene.
 
 The GM can pause, end the scene, drop in a creature, or hand out an item at any time.
+
+## 7a. Travel scenes: two looks
+
+When the GM narrates a journey, the kids' screens alternate between two kinds of animation:
+- **The map.** A hand-drawn-style map where a dotted line crawls from place to place (with a little
+  party marker bobbing along), for the big jumps: "three days north to the Kobold Hills". Places
+  visited stay marked, so the map grows into a record of the campaign.
+- **Side view.** A side-on scene of the party's little sprites crossing terrain, for the fun bits:
+  wading a river (hats floating off), hopping stepping stones, climbing a mountain on a rope, trudging
+  through snow, sheltering from a storm under one tiny umbrella, sailing, a night around the campfire.
+  Built from layered scrolling backgrounds and the heroes' own sprites, gear and pets.
+The Narrate button picks which fits from what the GM says; the GM can also choose by hand.
 
 ## 8. The GM build
 
