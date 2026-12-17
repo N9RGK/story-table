@@ -1,0 +1,365 @@
+# Story Table: planning doc
+
+*Working title. A kids' tabletop adventure game for games.julicher.net, where the GM narrates and the world
+builds itself.*
+
+Status: planning · Last updated 2026-12-17
+
+---
+
+## 1. The idea in one paragraph
+
+A grown-up GM runs a pen-and-paper style adventure for kids around a table. As the GM talks, a GM-only app
+listens, turns the narration into small **cards** (a room, a journey, an item, a creature), and shows each
+one for a quick confirm. On confirm, every kid's tablet or computer shows it: a short animation of the party
+crossing a river, or a little battle map where they all grab their devices and fight kobolds with swords and
+fireballs in real time. Everything confirmed is saved into a **campaign**, which doubles as a storybook of
+what happened and can be replayed later, with or without the GM.
+
+## 2. Who uses it
+
+| Role | Device | What they do |
+|---|---|---|
+| **GM** (parent, aunt, uncle) | Laptop or tablet, with mic | Preps rooms during the week, narrates live, confirms cards, hosts the online room |
+| **Kids** (players) | Tablet, phone or computer | Join with a code, control one simple character, play the rooms and fights |
+| **Kid GM** (later) | Any device | Replays a saved campaign: picks the next room from a list and hits go, no AI |
+
+Target age: playable by a 5 or 6 year old, still fun for teens. Every action must work by touch.
+
+## 2a. The feel: a party game
+
+This is a **party game first**: maximum fun, never a slog. A high silliness coefficient throughout.
+
+- **Short and punchy.** Fights last a few minutes. No grinding, no menus to manage, no reading walls of text.
+- **Silly by default.** Kobolds that trip over their own spears, a chest that burps when opened, a wizard's
+  fireball that sometimes comes out as a very angry chicken (rarely, and harmless). Wobbly, squashy
+  animations; goofy sound effects; creatures with funny idle animations.
+- **Failure is funny, not punishing.** Knocked-out characters become a little ghost that floats around
+  cheering until revived. Nobody sits out for long.
+- **Simple to pick up, room to show off.** A 5-year-old can mash the sword button and have a great time;
+  a teenager can dodge, combo abilities and protect the little ones.
+- **Generic fantasy, our own take.** Knights, wizards, goblins, kobolds, slimes, skeletons, dragons:
+  classic D&D-ish types, drawn in our own cute style, never copied from any game.
+- **The GM can lean into the silly.** The AI should play along when the GM narrates something absurd
+  ("the dragon is wearing a tiny hat") and pick the closest goofy option from the catalog.
+
+## 3. Core decisions so far
+
+These came out of the first planning conversation.
+
+1. **Two builds from one codebase.** The **kids' build** is the plain game: it only draws rooms, scenes and
+   characters from parts it already has, and talks only to the site's relay. The **GM build** adds the AI,
+   the mic, prep tools and the campaign editor.
+2. **The AI lives only on the GM's device.** Kids never talk to the AI. The kids' build has no AI and no
+   network access beyond the relay.
+3. **Kids don't speak to the game.** They talk to the GM like at a real table ("Evelyn opens the chest!").
+   The GM repeats the decision in the narration, and that's what the AI hears.
+4. **Everything goes through a confirm card.** Speech recognition will mishear, so nothing reaches the kids
+   until the GM confirms. The GM can amend by voice ("actually, make it three kobolds") before confirming.
+5. **The card is the heart of the system.** Prep during the week and live play make the same cards.
+   A campaign is an ordered list of cards plus the session log.
+6. **Campaigns and characters persist.** Kids keep their characters across sessions; adventures can be
+   replayed; each session becomes a storybook chapter.
+
+## 4. How it fits games.julicher.net
+
+From the repo docs (`docs/network-games.md`, `docs/browser-play.md`):
+
+- **Relay (Meetpoint):** one WebSocket per player, rooms with six-letter codes, binary frames up to 2 MB,
+  host is peer 0. Nothing is stored; **if the host drops, the room closes**. No reconnect support.
+- **Browser build rules:** served at `/play/<id>/`, relative paths only, nothing loaded from other sites,
+  `fetch` only to its own origin (`connect-src 'self' ws: wss:`), no `eval`, hashed JS file names because of
+  Cloudflare caching, fill the window, 44 px touch targets, sound starts after first tap.
+- **Acceptance rules:** original work, family friendly, no network except the relay.
+
+Consequences for us:
+
+- **The GM is the host (peer 0) and the source of truth.** The GM device holds the campaign and runs the
+  real game simulation; kids send inputs and draw what the host sends. This also fits "room closes if host
+  leaves": the session lives on the GM device, and the GM can re-host and kids rejoin by code.
+- **The kids' build fits the site's rules as they are.**
+- **The GM build's AI calls don't fit the site's browser rules** (fetch to an AI service is blocked by the
+  page's policy, and the rules say no network besides the relay). Options, to pick in section 12:
+  - (a) GM build is a **desktop download** (no browser policy applies), listed on the site as a download;
+  - (b) the site adds a **small AI endpoint on its own origin** (a same-origin proxy the brother runs), and
+    the rules get a GM-tool exception;
+  - (c) GM build is **hosted somewhere else** and only the kids' build is on the site.
+- **Decided (2026-12-17): the GM build lives on games.julicher.net too**, at its own play page. We code
+  first and update the site before release. What the site needs, which is more than the rules text:
+  - A **same-origin AI endpoint** (e.g. `/v1/ai/...`) that the site runs and that calls the AI and
+    speech-to-text services. The page's policy already allows `fetch` to its own origin, so the browser
+    policy needn't loosen, and API keys stay on the server instead of in the page.
+  - The **acceptance rules** updated to allow that endpoint for GM tools.
+  - Probably some **access control or spending limit** on the endpoint so strangers can't run up the
+    AI bill (a GM passphrase or per-room limit).
+- **Connecting the GM's own AI (Anthropic first, others later).** Checked 2026-12-17:
+  - A Claude **Pro/Max subscription can't be used** to power a third-party app. Anthropic's terms forbid
+    using consumer-plan sign-in tokens in other tools, and they now bill such traffic as extra usage anyway.
+  - The sanctioned route is **Claude Platform OAuth "Linked billing"** (beta): the site registers an
+    OAuth app in the Claude Console; the GM clicks "Link your Claude organization", approves on
+    `auth.claude.com` and can set a monthly spend cap; the site's back end then calls Claude billed to
+    the GM's organization. Requirements: the GM's Claude organization must have **API billing** (prepaid
+    Console credits or invoiced), not just a subscription; the site's back end needs an OpenID Connect
+    identity for Workload Identity Federation (no client secrets); until the app is published only listed
+    test users can link. Docs: platform.claude.com/docs/en/manage-claude/oauth-apps/overview
+  - Plan: one **AI provider interface** in the endpoint with three ways to pay, added in this order:
+    1. **Site key** (development, and family use): the brother's API key on the server, behind a GM
+       passphrase and a monthly cap.
+    2. **Bring your own key**: a GM pastes an Anthropic API key, kept on their device and passed through
+       the endpoint per request, never stored on the server.
+    3. **Linked billing**: "Link your Claude organization" button, for GMs outside the family.
+    Other providers (OpenAI, Google) plug into the same interface later.
+  - "Sign in with Claude" (identity only) could also be the GM's login to the site, separate from billing.
+  - During development we run our own copy of that endpoint locally next to `relay/` and
+    `tools/preview.mjs`, so nothing on the live site changes until we're ready.
+- Saving happens **on the GM's device** (browser storage plus export/import of a campaign file), since the
+  relay stores nothing. Kids' devices keep a copy of their own character so they can bring it to another GM.
+
+## 5. The cards
+
+All cards are small JSON objects. The AI **picks from the built-in library first**, and when nothing fits it
+**creates new content as data** (a sprite sheet plus stats built from fixed behaviours), never code. The kids'
+build only ever draws data, so it stays simple and safe. See section 5a.
+
+| Card | Made from narration like | Shows the kids |
+|---|---|---|
+| `travel` | "You spend two days following the river into the mountains" | A short vignette: party walking, crossing a river, climbing |
+| `room` | "You open the door: five kobolds and their king guard a chest" | A playable map with creatures and objects |
+| `item` | "Inside, Evelyn finds a lightning wand" | Item pops into a character's inventory |
+| `change` | "The king flees through a back door" / "everyone heals up at camp" | Edits the current scene or characters |
+| `scene-text` | Anything else worth remembering | Nothing live; goes into the storybook |
+
+### Confirm card (GM screen)
+
+> **Room:** Kobold den · 12 × 12 squares
+> 5 kobolds · 1 kobold king (boss) · 1 chest (locked) · 1 door north
+> **[Confirm]**  [Edit]  [Discard]
+
+Voice amendments edit the pending card. Confirm sends it to the kids and appends it to the campaign.
+
+### Draft schema (to refine in milestone 1)
+
+```json
+{ "type": "room", "id": "r-0007", "title": "Kobold den",
+  "size": [12, 12], "theme": "cave",
+  "exits": [{ "side": "N", "to": null }],
+  "creatures": [{ "kind": "kobold", "count": 5 },
+                { "kind": "kobold", "boss": true, "name": "Kobold King" }],
+  "objects":   [{ "kind": "chest", "locked": true, "contains": null }],
+  "goal": "defeat-all" }
+
+{ "type": "item", "to": "evelyn",
+  "item": { "name": "Lightning Wand", "base": "wand", "effect": "zap",
+            "power": 2, "charges": 3 } }
+
+{ "type": "travel", "scenes": ["river-crossing", "mountain-climb"],
+  "caption": "Two days up the river into the Grey Peaks" }
+```
+
+## 5a. Monsters and tiles: a big library, plus making new ones on the fly
+
+We want both: a large built-in library so most narration "just works" instantly and offline, and on-the-fly
+creation for whatever the GM dreams up ("a giant cheese golem").
+
+### Layer 1: built-in library (instant, offline, works for a kid GM)
+
+- **Monsters as paper dolls, not single drawings.** Each monster = body type (biped, quadruped, blob,
+  flyer, snake, giant) + head + colour palette + accessories (hats, crowns, weapons, armour bits) + size
+  (tiny, normal, big, boss). A few dozen parts give thousands of combinations: "kobold king" is the kobold
+  body plus a crown plus boss size. Animations are per body type, so every combination already walks,
+  attacks, gets hit and falls over.
+- **Hand-made base set** for the classics: slime, rat, bat, kobold, goblin, skeleton, zombie, spider,
+  wolf, orc, ogre, ghost, mimic, imp, troll, dragon (small and huge). Aim for 30 or so by release, grown
+  over time.
+- **Behaviours from a fixed set**, combined by parameters: chase, keep distance and shoot, charge, hop,
+  swarm, guard a spot, summon, split when hit, flee when low, steal and run. Stats are a few numbers
+  (hearts, speed, damage, attack range) with safe limits.
+- **Tiles as themed sets**: cave, castle, forest, crypt, sewer, swamp, snow, lava, town, ship, wizard tower.
+  Each set: floor, wall, door, water/pit, decorations, and props (chest, barrel, table, bookshelf,
+  campfire, statue, lever). Rooms are generated from the card (size, theme, exits, features) by a
+  procedural room builder, so the GM never draws maps.
+
+### Layer 2: created on the fly (GM device only, needs the AI)
+
+- When the library has no good match, the AI makes a **new monster**: it picks the nearest body type and
+  behaviours and generates new **pixel-art frames** in the game's palette and size. Two possible ways,
+  to try both early:
+  - **AI draws pixels directly** (small grids, e.g. 24 × 24, fixed palette), with frames derived from the
+    body type's animation template. Cheap, fits the retro style.
+  - **Image model, then pixelate**: generate a picture, then downscale, cut out and snap to the palette.
+    Prettier, but less consistent.
+- New **tiles and props** the same way (a "candy cave" theme, a "cheese golem's kitchen").
+- The confirm card shows a **preview of the new sprite**; the GM can say "make it greener" or "give it a
+  tiny hat" before confirming.
+- Created content is **saved into the campaign** and travels to the kids with the room card (a sprite sheet
+  is small enough for one relay frame). Good creations can be promoted into the GM's personal library for
+  future campaigns.
+- Kid GM replays use whatever the campaign already contains, so they still need no AI.
+
+### Safety and consistency
+
+- Created content is data only: images in a fixed palette and size, numbers within limits, behaviours from
+  the fixed list. Nothing executes.
+- The GM confirm step also covers "is this picture OK for kids".
+
+## 6. Characters (deliberately tiny)
+
+- Name, look (body, hair, colour, from a sprite kit), class, hearts, **2 to 4 abilities at most**, inventory
+  of up to 4 items. Very little detail: no stats screens, no numbers a 5-year-old has to read.
+- Each ability is one big button. Simple classes have fewer buttons, so the youngest kids can pick those.
+- Starting classes:
+
+  | Class | Abilities | Good for |
+  |---|---|---|
+  | **Warrior** | Big sword swing, shield bash | Youngest players: two buttons, lots of hearts |
+  | **Ranger** | Bow shot, dash/roll | Kids who like moving around |
+  | **Healer** | Staff bonk, heal friend, bubble shield | Kids who like helping |
+  | **Wizard** | Magic missile, fireball, frost puff, blink | Older kids: four buttons, few hearts |
+
+  Four classes is enough to start; more later (rogue, bard...). Items can add one temporary button
+  (the lightning wand adds "Zap" with 3 charges).
+- Hearts, not hit points: 3 to 6 hearts. A downed character is "knocked out" and revived by a friend or at
+  the end of the fight. **No permanent death.**
+- Levels are simple: after a chapter, pick one upgrade (an extra heart, a stronger ability, a new ability).
+
+## 7. Play scenes on the kids' devices
+
+1. **Lobby:** enter the code the GM reads out, pick or make a character.
+2. **Story view (default):** the GM's current caption, party portraits, and travel vignettes as they come.
+3. **Room / battle:** top-down tile map, real-time. Virtual stick and 2 to 3 big action buttons on touch;
+   WASD/arrows and keys on a keyboard. Monsters use simple behaviours (chase, keep distance, guard, flee
+   when low). Fights are short: a few minutes.
+4. **Loot moment:** item card flies to the chosen kid's inventory.
+5. **Back to story view** when the room's goal is met or the GM ends the scene.
+
+The GM can pause, end the scene, drop in a creature, or hand out an item at any time.
+
+## 8. The GM build
+
+- **Prep mode (offline-capable for editing):** build a campaign by typing or talking ideas; the AI drafts
+  cards; the GM arranges them into chapters. Hand editing of every card without AI.
+- **Session mode:** host a room, show the join code, push-to-talk or always-listening mic, a live transcript,
+  the pending card queue, the prepared next cards, and the party's status.
+- **Pipeline:** mic → speech to text → short rolling transcript → AI with a strict card schema (structured
+  output) and the catalog list → pending card → GM confirm → broadcast and save.
+- **Mode buttons tell the AI what the GM is describing** (big buttons on the GM screen, tap then talk):
+  - **Narrate** → silly travel animations of whatever is described ("many days over streams and creeks,
+    fighting storms" → wading, hopping stones, umbrellas blowing inside out).
+  - **Encounter** → builds a room/battle ("that night kobolds jump out of the woods around your campfire"
+    → forest clearing at night, campfire in the middle, kobolds at the edges).
+  - **Item / Chest** → makes loot and who gets it.
+  - **Character** → builds or changes a kid's hero from what the GM relays ("she wants to be a cat wizard
+    who can turn invisible" → hero card with look and abilities, kept within the class limits).
+  - **Monster** → makes or changes a creature on its own (for the library, or dropped into the current room).
+  - **Setting / Map** → builds or changes a place without starting a fight (a town square, the world map).
+  - Possibly **NPC** (a talking shopkeeper, a grumpy troll) later. The list is open: add buttons as we
+    find needs.
+  Each button just sets the card type, so the AI never has to guess intent, and the same buttons drive the
+  no-AI wizard (tap Encounter → pick place, monsters, extras). Narration with no button pressed is only
+  captioned and logged.
+- The AI should **only act on clear moments** ("you open the door and see...", "she finds..."), not every
+  sentence. The prompt includes the current scene, party names and recent cards so "she" resolves to Evelyn.
+
+## 9. Network protocol (sketch)
+
+Host-authoritative over Meetpoint. `app=story-table`, `ver=dev` while developing.
+
+| Type byte | Direction | Payload |
+|---|---|---|
+| `HELLO` | kid → host | protocol version, character (or character id) |
+| `PARTY` | host → all | everyone's character summary |
+| `SCENE` | host → all | the confirmed card (story, travel, or room) plus a random seed |
+| `INPUT` | kid → host | stick direction, buttons, tick number (about 20 a second) |
+| `STATE` | host → all | positions, hearts, monster states (about 15 to 20 a second, batched) |
+| `EVENT` | host → all | item given, someone knocked out, room cleared, caption |
+| `SNAPSHOT` | host → one | full state for a kid who (re)joins mid-scene |
+
+Rooms are built on each device from the card and seed, so only small state updates travel.
+
+## 10. Campaign and storybook
+
+- **Campaign file** (`.json`, exportable): characters, catalog version, chapters → ordered cards (prepared
+  and live), plus the session log.
+- **Storybook:** each session is a chapter: date, who played, the GM's captions, a snapshot picture of each
+  room, loot found, bosses beaten. Kids can flip through it in the kids' build.
+- **Replay:** load a campaign and play its rooms again. A **kid GM** uses the same GM screen minus the AI:
+  pick the next card, tap go.
+- **Kid GM wizard (no AI, offline, built only from stored content).** Once the library and campaigns hold
+  enough rooms and monsters, a kid can run a game with a few big taps instead of narration:
+  1. **What's next?** New encounter · Journey · Treasure · Surprise me!
+  2. **Where?** Cave · Camp · Dungeon · Forest · Castle... (big picture buttons, from the tile themes)
+  3. **Who's there?** Monster picture buttons, then **how many** (1 to 6, or "a boss!")
+  4. **Anything else?** Chest · Trap · Friendly NPC · Nothing
+  5. **Go!** The room builder makes the room from those answers, exactly as it does from a GM card.
+  Every step has a "Surprise me" button and sensible defaults; difficulty scales to the party automatically
+  so a kid GM can't accidentally make an impossible fight. The wizard just makes the same cards as the AI,
+  so everything it builds goes into the storybook too. It is the same GM screen, with the mic and AI
+  hidden, so it works in the kids' build and on the site with no AI endpoint at all.
+- **Prompt pack: make campaigns in any Claude chat, play offline.** A set of ready-made prompts plus the
+  card/campaign schema. A GM pastes their ideas into a normal Claude chat (their own subscription is fine
+  here, since it's just them using Claude) or an API session, and gets back a campaign file: rooms,
+  monsters (paper-doll parts and new pixel sprites as data), items, travel scenes and captions. The GM
+  imports the file; the game validates it strictly (schema, limits, palette, sizes) and shows a preview of
+  every room and creature before use. Then it plays fully offline: no AI endpoint needed at the table.
+  This is the first way AI content reaches the game, ahead of the live AI endpoint.
+- **Moving a campaign** to another device: export file, or the GM sends it to a kid over the relay
+  (it fits in a 2 MB frame).
+
+## 11. Tech plan (proposal)
+
+- **TypeScript**, plain **HTML Canvas 2D**, no engine. Small, loads fast on phones, fits the site's rules.
+- Build with **esbuild** (or Vite) producing hashed file names; output folder zipped for `play.url`.
+- Shared code: card schema and validation, catalogs, room generator, simulation, protocol.
+- Kids' build = shared + client UI. GM build = shared + simulation host + GM UI + AI and speech module.
+- **Art: cute, retro pixel-art sprites**, top-down or isometric (see open questions), one consistent
+  original style, big readable silhouettes, bright colours, chunky outlines. Placeholder art first.
+  Recommendation: start **top-down (slightly tilted, Zelda-style 3/4 view)**; it is much simpler for tile
+  maps, collision and touch aiming than true isometric, and still looks great. Isometric could be a later
+  visual upgrade, since rooms are generated from cards either way.
+- Test locally with `relay/` and `tools/preview.mjs` from the julicher-games repo, several browser tabs
+  plus a real tablet.
+
+## 12. Open questions (need answers before or during milestone 1)
+
+1. **Name** of the game (and its permanent site id).
+2. ~~Where the GM build runs~~ **Decided:** on the site, through a same-origin AI endpoint (section 4).
+   AI paid by site key first, then bring-your-own-key, then Claude Linked billing (section 4).
+   Still open: does the brother's Anthropic account have API billing (Console credits), not just a
+   subscription? That's needed for the site key and for registering the OAuth app.
+3. **Which AI and speech services**, and who holds the API key: each GM brings their own, or the site's?
+   Browser speech recognition, or a speech-to-text service?
+4. **Real-time fights for all ages?** Or a turn-based option for the youngest players? (Leaning
+   real-time, with an "easy" toggle per kid: more hearts, auto-aim.)
+4a. **Top-down or isometric?** Recommendation above is top-down 3/4 view first.
+4b. **How new sprites get made:** AI drawing pixels directly, or an image model then pixelated? Try both in
+   a quick experiment before milestone 6a.
+5. **How many kids per session** to design for: 2 to 5?
+6. **Art:** who draws the sprites, or do we start with a free-to-use pack with a clear license?
+7. **Kids' downloads:** browser only at first, or Mac/Windows builds too?
+
+## 13. Milestones
+
+| # | Milestone | Done when |
+|---|---|---|
+| 0 | **Skeleton** | Build pipeline, kids' and GM builds load in the preview server; GM hosts, kids join by code, see each other's names |
+| 1 | **One room, hand-written** | A room card in JSON becomes a tile map; 2+ kids run around in it, host-authoritative |
+| 2 | **Fighting** | Sword, fireball, bow, heal; kobolds chase and attack; hearts, knock-outs, room cleared |
+| 2a | **Library foundations** | Paper-doll monster system (body types, parts, palettes, sizes), behaviour set, procedural room builder, first 3 tile themes and 10 monsters |
+| 3 | **GM console, no AI** | Card editor and library, confirm queue, push rooms, give items, pause/end scene |
+| 4 | **Campaign and storybook** | Save/load/export campaigns, characters persist, chapter log with room pictures |
+| 5 | **Travel vignettes** | 5 or 6 short animated scenes (river, mountains, forest, town, camp, cave mouth) |
+| 5a | **Prompt pack** | Prompts + schema doc; a campaign made in a Claude chat imports, validates, previews and plays offline |
+| 6 | **AI from typed narration** | GM types a sentence, gets a correct pending card; amend by typing |
+| 6a | **Making monsters and tiles** | AI creates a new monster/tile set as data with a preview; it plays in a room and saves into the campaign |
+| 7 | **Voice** | Live mic, transcript, voice amendments, sensible moments only |
+| 8 | **Kid GM and polish** | Kid GM wizard (encounter → place → monsters → extras → go, no AI), replay saved campaigns, phone and tablet testing, How to play, submit to the site |
+
+Milestones 0 to 4 make a complete game with no AI at all. That's on purpose: it proves the fun first, and the
+AI then only has to produce cards the game already understands.
+
+## 14. Risks
+
+- **Speech in a noisy room of excited kids.** Push-to-talk as the default may be safer than always-on.
+- **AI picks wrong or slowly.** The confirm card covers mistakes; prepared cards cover slowness.
+- **Host drops mid-fight.** Room closes; keep the scene state on the GM device so re-hosting resumes it.
+- **Scope.** Real-time multiplayer on touch screens is the hardest part; build it first (milestones 1 and 2).

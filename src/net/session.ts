@@ -1,0 +1,282 @@
+// The table's network sessions. The GM is the room's host (peer 0) and the source of truth;
+// kids send a Hello with their hero and show what the GM sends back.
+//
+// Stability measures (the relay has no reconnects and drops rooms when the host goes):
+// - Heroes are keyed by a hero id, not by peer id, so a kid who drops and rejoins gets their seat back.
+// - The GM accepts a Hello from any peer, so it doesn't matter whether the relay's "join" or the
+//   kid's Hello arrives first.
+// - The room's info carries a table id. If the GM's connection drops, the GM re-hosts with the same
+//   table id and the kids find it again in the room list and rejoin automatically.
+// - The GM sends a heartbeat so a quiet story moment never lets the relay close the room as idle.
+
+import { Meetpoint } from './meetpoint';
+import {
+  APP, PROTO_VER, HELLO_V, Msg, Hero, PartyMember, encode, decode, checkHero, checkParty, cleanText, newId,
+} from './protocol';
+
+type Fn = (...a: any[]) => void;
+class Emitter {
+  private h: Record<string, Fn[]> = {};
+  on(t: string, f: Fn) { (this.h[t] ||= []).push(f); return this; }
+  protected emit(t: string, ...a: any[]) { for (const f of this.h[t] || []) f(...a); }
+}
+
+export interface TableInfo { tid: string; gm: string; heroes: number; status: 'gathering' | 'playing'; }
+
+const HEARTBEAT_MS = 60_000;
+const sleep = (ms: number) => new Promise(r => setTimeout(r, ms));
+
+export function makeMeetpoint(url?: string) { return new Meetpoint({ app: APP, ver: PROTO_VER, url }); }
+
+// ---------------------------------------------------------------- GM
+
+export class GmSession extends Emitter {
+  mp: Meetpoint;
+  readonly tid = newId();
+  code = '';
+  party = new Map<string, PartyMember>();     // hero id -> member
+  caption = '';
+  open = true;
+  status: TableInfo['status'] = 'gathering';
+  private beat: any;
+  private stopped = false;
+  private relosting = false;
+
+  constructor(public opts: { table: string; gm: string; max: number; public: boolean; url?: string }) {
+    super();
+    this.mp = makeMeetpoint(opts.url);
+  }
+
+  async start() {
+    this.wire(this.mp);
+    await this.mp.connect();
+    await this.hostRoom();
+    this.beat = setInterval(() => this.broadcast(Msg.Heartbeat), HEARTBEAT_MS);
+  }
+
+  private async hostRoom() {
+    const h = await this.mp.host({ name: this.opts.table, max: this.opts.max + 1, public: this.opts.public, info: this.info() });
+    this.code = h.code;
+    if (!this.open) this.mp.lock(true);
+    this.emit('hosted', this.code);
+  }
+
+  private wire(mp: Meetpoint) {
+    const cur = () => mp === this.mp;      // ignore late events from a connection we've replaced
+    mp.on('data', (from: number, bytes: Uint8Array) => cur() && this.onData(from, bytes));
+    mp.on('leave', (m: any) => cur() && this.onLeave(m.id));
+    mp.on('closed', () => cur() && this.lost());
+    mp.on('disconnected', () => cur() && this.lost());
+  }
+
+  private info(): TableInfo {
+    return { tid: this.tid, gm: this.opts.gm.slice(0, 16), heroes: [...this.party.values()].filter(m => m.online).length, status: this.status };
+  }
+
+  private onData(from: number, bytes: Uint8Array) {
+    const m = decode(bytes);
+    if (!m || from === 0) return;
+    if (m.type === Msg.Hello) {
+      if (m.body.v !== HELLO_V) return this.mp.send(from, encode(Msg.Reject, { why: 'version' }));
+      const hero = checkHero(m.body.hero);
+      if (!hero) return this.mp.send(from, encode(Msg.Reject, { why: 'bad-hero' }));
+      const old = this.party.get(hero.id);
+      if (old && old.online && old.peer !== from) this.mp.kick(old.peer);     // same hero on a new connection
+      // Drop any other hero this peer had claimed.
+      for (const [id, p] of this.party) if (p.peer === from && id !== hero.id) this.party.delete(id);
+      this.party.set(hero.id, { ...hero, peer: from, online: true });
+      this.mp.send(from, encode(Msg.Welcome, { v: HELLO_V, table: this.opts.table, gm: this.opts.gm, scene: { caption: this.caption } }));
+      this.changed();
+    } else if (m.type === Msg.Bye) {
+      for (const [id, p] of this.party) if (p.peer === from) this.party.delete(id);
+      this.changed();
+    }
+  }
+
+  private onLeave(peer: number) {
+    let any = false;
+    for (const p of this.party.values()) if (p.peer === peer && p.online) { p.online = false; any = true; }
+    if (any) this.changed();
+  }
+
+  private changed() {
+    this.broadcast(Msg.Party, { heroes: [...this.party.values()] });
+    this.mp.setInfo(this.info());
+    this.emit('party', [...this.party.values()]);
+  }
+
+  private broadcast(type: Msg, body: unknown = {}) { this.mp.send(255, encode(type, body)); }
+
+  say(text: string) {
+    this.caption = cleanText(text);
+    this.broadcast(Msg.Caption, { text: this.caption });
+  }
+
+  setOpen(open: boolean) { this.open = open; this.mp.lock(!open); }
+
+  beginAdventure() { this.status = 'playing'; this.mp.setInfo(this.info()); }
+
+  remove(heroId: string) {
+    const p = this.party.get(heroId);
+    if (!p) return;
+    if (p.online) this.mp.kick(p.peer);
+    this.party.delete(heroId);
+    this.changed();
+  }
+
+  /** Connection or room lost: keep the party, open a new room with the same table id. */
+  private async lost() {
+    if (this.stopped || this.relosting) return;
+    this.relosting = true;
+    this.emit('reconnecting');
+    for (const p of this.party.values()) p.online = false;
+    for (let attempt = 0; !this.stopped; attempt++) {
+      await sleep(Math.min(1000 * 2 ** attempt, 10_000));
+      try {
+        this.mp.close();
+        this.mp = makeMeetpoint(this.opts.url);
+        this.wire(this.mp);
+        await this.mp.connect();
+        await this.hostRoom();
+        this.relosting = false;
+        this.changed();
+        return;
+      } catch { /* try again */ }
+    }
+  }
+
+  stop() {
+    this.stopped = true;
+    clearInterval(this.beat);
+    this.mp.leave();
+    this.mp.close();
+  }
+}
+
+// ---------------------------------------------------------------- Kid
+
+export class KidSession extends Emitter {
+  mp: Meetpoint;
+  party: PartyMember[] = [];
+  caption = '';
+  table = '';
+  gm = '';
+  private code = '';
+  private tid = '';
+  private stopped = false;
+  private rejoining = false;
+
+  constructor(public hero: Hero, private url?: string) {
+    super();
+    this.mp = makeMeetpoint(url);
+  }
+
+  /** Join by a room id from the list (with its info) or by a code. Resolves once the GM has welcomed us. */
+  async join(target: { room?: string; code?: string; tid?: string }) {
+    if (!this.mp.connected) { this.wire(this.mp); await this.mp.connect(); }
+    await this.enter(target);
+  }
+
+  private wire(mp: Meetpoint) {
+    const cur = () => mp === this.mp;      // ignore late events from a connection we've replaced
+    mp.on('data', (from: number, bytes: Uint8Array) => { if (cur() && from === 0) this.onData(bytes); });
+    mp.on('closed', (m: any) => {
+      if (!cur()) return;
+      if (m.why === 'kicked') { this.stopped = true; this.emit('kicked'); } else this.lost();
+    });
+    mp.on('disconnected', () => cur() && this.lost());
+  }
+
+  private async enter(target: { room?: string; code?: string; tid?: string }) {
+    const w = await this.mp.join({ room: target.room, code: target.room ? undefined : target.code, name: this.hero.name });
+    this.code = w.code || this.code;
+    this.tid = target.tid || w.info?.tid || this.tid;
+    const welcomed = new Promise<void>((resolve, reject) => {
+      const t = setTimeout(() => { off(); reject(new Error('The Game Master did not answer.')); }, 8000);
+      const ok = () => { off(); resolve(); };
+      const bad = (why: string) => { off(); reject(new Error(why === 'version'
+        ? 'This table is using a different version of the game. Reload the page.' : 'The Game Master could not seat your hero.')); };
+      const off = () => { clearTimeout(t); this.offWelcome = this.offReject = undefined; };
+      this.offWelcome = ok; this.offReject = bad;
+    });
+    // Say hello twice a moment apart, in case the first crossed the GM's own setup.
+    this.hello();
+    const again = setTimeout(() => this.hello(), 1500);
+    try { await welcomed; } finally { clearTimeout(again); }
+  }
+  private offWelcome?: () => void;
+  private offReject?: (why: string) => void;
+
+  private hello() { this.mp.send(0, encode(Msg.Hello, { v: HELLO_V, hero: this.hero })); }
+
+  private onData(bytes: Uint8Array) {
+    const m = decode(bytes);
+    if (!m) return;
+    switch (m.type) {
+      case Msg.Welcome:
+        this.table = cleanText(m.body.table, 32); this.gm = cleanText(m.body.gm, 16);
+        this.caption = cleanText(m.body.scene?.caption);
+        this.offWelcome?.();
+        this.emit('welcome'); this.emit('caption', this.caption);
+        break;
+      case Msg.Reject: this.offReject?.(String(m.body.why)); break;
+      case Msg.Party: {
+        const p = checkParty(m.body);
+        if (p) { this.party = p; this.emit('party', p); }
+        break;
+      }
+      case Msg.Caption: this.caption = cleanText(m.body.text); this.emit('caption', this.caption); break;
+    }
+  }
+
+  /** Lost the room or the connection: find the table again (same code, or same table id in the list). */
+  private async lost() {
+    if (this.stopped || this.rejoining) return;
+    this.rejoining = true;
+    this.emit('reconnecting');
+    const until = Date.now() + 3 * 60_000;
+    for (let attempt = 0; !this.stopped && Date.now() < until; attempt++) {
+      await sleep(Math.min(1000 * 2 ** attempt, 5000));
+      try {
+        if (!this.mp.connected) {
+          this.mp.close();
+          this.mp = makeMeetpoint(this.url);
+          this.wire(this.mp);
+          await this.mp.connect();
+        }
+        let target: { room?: string; code?: string; tid?: string } | null = null;
+        if (this.tid) {
+          const r = (await this.mp.list()).find(r => r.info?.tid === this.tid);
+          if (r) target = { room: r.room, tid: this.tid };
+        }
+        if (!target && this.code) target = { code: this.code };
+        if (!target) continue;
+        await this.enter(target);
+        this.rejoining = false;
+        this.emit('rejoined');
+        return;
+      } catch { /* keep trying */ }
+    }
+    this.rejoining = false;
+    if (!this.stopped) this.emit('gone');
+  }
+
+  leave() {
+    this.stopped = true;
+    this.mp.send(0, encode(Msg.Bye));
+    this.mp.leave();
+    this.mp.close();
+  }
+}
+
+// ---------------------------------------------------------------- Lobby
+
+export class Lobby {
+  mp = makeMeetpoint(this.url);
+  constructor(private url?: string) {}
+  async rooms() {
+    if (!this.mp.connected) { this.mp.close(); this.mp = makeMeetpoint(this.url); await this.mp.connect(); }
+    return this.mp.list();
+  }
+  close() { this.mp.close(); }
+}

@@ -1,0 +1,274 @@
+// Story Table: lobby, hero maker, GM table and kids' table (milestone 0).
+
+import { GmSession, KidSession, Lobby, TableInfo } from './net/session';
+import { CLASSES, COLORS, Hero, HeroClass, HeroColor, PartyMember, cleanName, newId } from './net/protocol';
+import type { RoomListing } from './net/meetpoint';
+import { heroPortrait, colorSwatch } from './gfx/sprites';
+import { CLASS_INFO, sillyHeroName, sillyTableName } from './game/classes';
+
+// ---------------------------------------------------------------- tiny DOM helpers
+
+type Kids = (Node | string | null | undefined | false)[];
+function h<K extends keyof HTMLElementTagNameMap>(tag: K, props: Record<string, any> = {}, ...kids: Kids): HTMLElementTagNameMap[K] {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(props)) {
+    if (k.startsWith('on')) el.addEventListener(k.slice(2), v);
+    else if (k === 'class') el.className = v;
+    else if (v !== undefined && v !== null && v !== false) (el as any)[k] = v;
+  }
+  for (const c of kids) if (c !== null && c !== undefined && c !== false) el.append(c as any);
+  return el;
+}
+const app = document.getElementById('app')!;
+let cleanup: (() => void)[] = [];
+function screen(...kids: Kids) {
+  for (const f of cleanup.splice(0)) f();
+  app.replaceChildren(h('div', { class: 'screen' }, ...kids));
+  window.scrollTo(0, 0);
+}
+function toast(msg: string) {
+  const t = h('div', { class: 'toast' }, msg);
+  document.body.append(t);
+  setTimeout(() => t.remove(), 3500);
+}
+const backToSite = () => h('a', { class: 'site-link', href: '../../' }, '← All games');
+
+// ---------------------------------------------------------------- saved heroes and settings
+
+const store = {
+  get<T>(k: string, d: T): T { try { const v = localStorage.getItem('st.' + k); return v ? JSON.parse(v) : d; } catch { return d; } },
+  set(k: string, v: unknown) { try { localStorage.setItem('st.' + k, JSON.stringify(v)); } catch {} },
+};
+const heroes = () => store.get<Hero[]>('heroes', []);
+function saveHero(hero: Hero) { store.set('heroes', [hero, ...heroes().filter(x => x.id !== hero.id)].slice(0, 12)); }
+function forgetHero(id: string) { store.set('heroes', heroes().filter(x => x.id !== id)); }
+
+// ---------------------------------------------------------------- lobby (browsable tables)
+
+function lobbyScreen() {
+  const list = h('div', { class: 'tables' }, h('p', { class: 'muted' }, 'Looking for tables…'));
+  const code = h('input', { class: 'code-input', placeholder: 'CODE', maxLength: 6, autocapitalize: 'characters', autocomplete: 'off', spellcheck: false });
+  const lobby = new Lobby();
+  let timer: any;
+
+  const refresh = async () => {
+    try {
+      const rooms = (await lobby.rooms()).sort((a, b) => a.age - b.age);
+      list.replaceChildren(...(rooms.length ? rooms.map(roomRow) : [h('p', { class: 'muted' },
+        'No open tables right now. Ask your Game Master for a code, or be the Game Master yourself!')]));
+    } catch {
+      list.replaceChildren(h('p', { class: 'muted' }, 'Can\'t reach the game server. Trying again…'));
+    }
+  };
+  const roomRow = (r: RoomListing) => {
+    const info: Partial<TableInfo> = r.info || {};
+    const heroes = Math.max(0, r.players - 1);
+    return h('button', { class: 'table-row', onclick: () => heroPicker({ room: r.room, tid: info.tid, table: r.name }) },
+      h('span', { class: 'table-name' }, r.name),
+      h('span', { class: 'table-meta' },
+        `GM ${info.gm || '?'} · ${heroes} hero${heroes === 1 ? '' : 'es'} · ${info.status === 'playing' ? 'adventuring' : 'gathering'}`));
+  };
+
+  screen(
+    backToSite(),
+    h('h1', { class: 'logo' }, 'Story Table'),
+    h('p', { class: 'tag' }, 'Your Game Master tells the story. You play it.'),
+    h('h2', {}, 'Join a table'),
+    list,
+    h('form', { class: 'code-row', onsubmit: (e: Event) => {
+      e.preventDefault();
+      const c = code.value.toUpperCase().replace(/[^A-Z0-9]/g, '');
+      if (c.length !== 6) return toast('A table code has 6 letters.');
+      heroPicker({ code: c, table: 'table ' + c });
+    } }, code, h('button', { class: 'btn' }, 'Join with code')),
+    h('div', { class: 'or' }, 'or'),
+    h('button', { class: 'btn big gm', onclick: gmSetupScreen }, '🎲 Be the Game Master'),
+  );
+  refresh();
+  timer = setInterval(refresh, 3000);
+  cleanup.push(() => { clearInterval(timer); lobby.close(); });
+}
+
+// ---------------------------------------------------------------- hero picker and maker
+
+type Target = { room?: string; code?: string; tid?: string; table: string };
+
+function heroPicker(target: Target) {
+  const saved = heroes();
+  if (!saved.length) return heroMaker(target);
+  screen(
+    h('button', { class: 'back', onclick: lobbyScreen }, '← Back'),
+    h('h1', {}, `Who's going to ${target.table}?`),
+    h('div', { class: 'hero-grid' }, ...saved.map(hero =>
+      h('div', { class: 'hero-card' },
+        h('button', { class: 'hero-pick', onclick: () => kidTable(hero, target) },
+          heroPortrait(hero.cls, hero.color, 5), h('b', {}, hero.name), h('small', {}, CLASS_INFO[hero.cls].name)),
+        h('button', { class: 'tiny', title: 'Forget this hero', onclick: () => { forgetHero(hero.id); heroPicker(target); } }, '✕')))),
+    h('button', { class: 'btn big', onclick: () => heroMaker(target) }, '✨ Make a new hero'),
+  );
+}
+
+function heroMaker(target: Target) {
+  let cls: HeroClass = 'warrior';
+  let color: HeroColor = COLORS[Math.floor(Math.random() * COLORS.length)];
+  const name = h('input', { class: 'name-input', maxLength: 16, value: sillyHeroName(), autocomplete: 'off' });
+  const preview = h('div', { class: 'preview' });
+  const classes = h('div', { class: 'class-grid' });
+  const swatches = h('div', { class: 'swatches' });
+
+  const render = () => {
+    preview.replaceChildren(heroPortrait(cls, color, 8, 0));
+    classes.replaceChildren(...CLASSES.map(c => {
+      const info = CLASS_INFO[c];
+      return h('button', { class: 'class-card' + (c === cls ? ' on' : ''), onclick: () => { cls = c; render(); } },
+        heroPortrait(c, color, 3), h('b', {}, info.name), h('small', {}, info.blurb),
+        h('span', { class: 'hearts' }, '♥'.repeat(info.hearts)),
+        h('span', { class: 'buttons' }, info.buttons.length + ' buttons'));
+    }));
+    swatches.replaceChildren(...COLORS.map(c =>
+      h('button', { class: 'swatch' + (c === color ? ' on' : ''), style: `background:${colorSwatch(c)}`, title: c,
+        onclick: () => { color = c; render(); } })));
+  };
+  render();
+
+  screen(
+    h('button', { class: 'back', onclick: () => heroes().length ? heroPicker(target) : lobbyScreen() }, '← Back'),
+    h('h1', {}, 'Make your hero'),
+    preview,
+    h('label', {}, 'Name ', name, h('button', { class: 'tiny dice', title: 'Silly name', onclick: () => { name.value = sillyHeroName(); } }, '🎲')),
+    classes,
+    swatches,
+    h('button', { class: 'btn big', onclick: () => {
+      const n = cleanName(name.value);
+      if (!n) return toast('Your hero needs a name!');
+      const hero: Hero = { id: newId(), name: n, cls, color };
+      saveHero(hero);
+      kidTable(hero, target);
+    } }, 'Go to the table →'),
+  );
+}
+
+// ---------------------------------------------------------------- party display
+
+function partyRow(party: PartyMember[]) {
+  if (!party.length) return h('p', { class: 'muted' }, 'No heroes yet.');
+  return h('div', { class: 'party' }, ...party.map(m =>
+    h('div', { class: 'member' + (m.online ? '' : ' away') },
+      heroPortrait(m.cls, m.color, 5), h('b', {}, m.name),
+      h('small', {}, m.online ? CLASS_INFO[m.cls].name : 'wandered off…'))));
+}
+
+// ---------------------------------------------------------------- kids' table
+
+async function kidTable(hero: Hero, target: Target) {
+  const status = h('div', { class: 'status' }, 'Walking to the table…');
+  const caption = h('div', { class: 'caption' });
+  const party = h('div', {});
+  const session = new KidSession(hero);
+  let left = false;
+  const leave = () => { left = true; session.leave(); lobbyScreen(); };
+
+  screen(
+    h('div', { class: 'topbar' }, status, h('button', { class: 'tiny', onclick: leave }, 'Leave')),
+    caption,
+    party,
+    h('p', { class: 'muted center' }, 'Listen to your Game Master! The adventure appears here.'),
+  );
+  cleanup.push(() => { if (!left) session.leave(); });
+
+  const showCaption = (t: string) => {
+    caption.replaceChildren(t ? h('div', { class: 'bubble' }, t) : h('div', { class: 'bubble quiet' }, 'The Game Master is getting ready…'));
+  };
+  showCaption('');
+  session.on('party', (p: PartyMember[]) => party.replaceChildren(partyRow(p)));
+  session.on('caption', showCaption);
+  session.on('reconnecting', () => { status.textContent = 'Lost the table, finding it again…'; status.className = 'status warn'; });
+  session.on('rejoined', () => { status.textContent = `At ${session.table} with GM ${session.gm}`; status.className = 'status'; });
+  session.on('gone', () => { toast('The table has closed.'); lobbyScreen(); });
+  session.on('kicked', () => { toast('The Game Master sent you back to the lobby.'); lobbyScreen(); });
+
+  try {
+    await session.join(target);
+    status.textContent = `At ${session.table} with GM ${session.gm}`;
+  } catch (e: any) {
+    if (left) return;
+    session.leave();
+    toast(e.code === 'no-room' ? 'No table with that code.' : e.code === 'full' ? 'That table is full.'
+      : e.code === 'locked' ? 'That table isn\'t letting new heroes in right now.' : (e.message || 'Could not join.'));
+    lobbyScreen();
+  }
+}
+
+// ---------------------------------------------------------------- GM
+
+function gmSetupScreen() {
+  const table = h('input', { class: 'name-input', maxLength: 32, value: sillyTableName() });
+  const gm = h('input', { class: 'name-input', maxLength: 16, value: store.get('gmName', '') , placeholder: 'Your name' });
+  const max = h('select', {}, ...[2, 3, 4, 5, 6, 8].map(n => h('option', { value: String(n), selected: n === 5 }, `${n} heroes`)));
+  const pub = h('input', { type: 'checkbox', checked: true });
+  screen(
+    h('button', { class: 'back', onclick: lobbyScreen }, '← Back'),
+    h('h1', {}, 'Open a table'),
+    h('label', {}, 'Table name ', table, h('button', { class: 'tiny dice', onclick: () => { table.value = sillyTableName(); } }, '🎲')),
+    h('label', {}, 'Your name ', gm),
+    h('label', {}, 'Up to ', max),
+    h('label', { class: 'check' }, pub, ' Show in the list of tables (otherwise heroes need the code)'),
+    h('button', { class: 'btn big gm', onclick: () => {
+      const t = cleanName(table.value, 32), g = cleanName(gm.value);
+      if (!t || !g) return toast('Give the table and yourself a name.');
+      store.set('gmName', g);
+      gmTable({ table: t, gm: g, max: Number(max.value), public: pub.checked });
+    } }, 'Open the table'),
+  );
+}
+
+async function gmTable(opts: { table: string; gm: string; max: number; public: boolean }) {
+  const session = new GmSession(opts);
+  const status = h('div', { class: 'status' }, 'Opening the table…');
+  const codeBox = h('div', { class: 'code-box' }, '······');
+  const party = h('div', { class: 'gm-party' });
+  const say = h('input', { class: 'say-input', placeholder: 'Say something to the table…', maxLength: 280 });
+  const open = h('input', { type: 'checkbox', checked: true, onchange: () => session.setOpen(open.checked) });
+  const begin = h('button', { class: 'btn', onclick: () => { session.beginAdventure(); begin.disabled = true; begin.textContent = 'Adventure under way!'; } }, 'Begin the adventure');
+  let stopped = false;
+  const close = () => { stopped = true; session.stop(); lobbyScreen(); };
+
+  const renderParty = (p: PartyMember[]) => {
+    party.replaceChildren(p.length ? h('div', { class: 'party' }, ...p.map(m =>
+      h('div', { class: 'member' + (m.online ? '' : ' away') },
+        heroPortrait(m.cls, m.color, 5), h('b', {}, m.name),
+        h('small', {}, m.online ? CLASS_INFO[m.cls].name : 'away'),
+        h('button', { class: 'tiny', title: 'Remove from the table', onclick: () => {
+          if (confirm(`Remove ${m.name} from the table?`)) session.remove(m.id);
+        } }, '✕'))))
+      : h('p', { class: 'muted' }, 'Waiting for heroes. Read out the code!'));
+  };
+  renderParty([]);
+
+  screen(
+    h('div', { class: 'topbar' }, status, h('button', { class: 'tiny', onclick: () => { if (confirm('Close the table for everyone?')) close(); } }, 'Close table')),
+    h('h1', {}, opts.table),
+    h('p', { class: 'muted center' }, 'Table code'),
+    codeBox,
+    party,
+    h('form', { class: 'say-row', onsubmit: (e: Event) => { e.preventDefault(); if (say.value.trim()) { session.say(say.value); say.value = ''; } } },
+      say, h('button', { class: 'btn' }, 'Say')),
+    h('div', { class: 'gm-controls' }, begin, h('label', { class: 'check' }, open, ' Let new heroes join')),
+  );
+  cleanup.push(() => { if (!stopped) session.stop(); });
+
+  session.on('hosted', (code: string) => { codeBox.textContent = code; status.textContent = 'Table open'; status.className = 'status'; });
+  session.on('party', renderParty);
+  session.on('reconnecting', () => { status.textContent = 'Connection lost, reopening the table…'; status.className = 'status warn'; codeBox.textContent = '······'; });
+  try { await session.start(); }
+  catch (e: any) {
+    if (stopped) return;
+    toast(e.code === 'too-many-rooms' ? 'Too many tables open from this network.' : 'Could not open the table. Try again.');
+    session.stop(); lobbyScreen();
+  }
+}
+
+// ---------------------------------------------------------------- start
+
+clearTimeout((window as any).__loadFail);
+lobbyScreen();

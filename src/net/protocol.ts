@@ -1,0 +1,81 @@
+// Game messages carried in Meetpoint binary frames: [type byte][UTF-8 JSON].
+// Everything received is checked before use: a peer can send anything.
+
+export const APP = 'story-table';
+/** Relay protocol version. 'dev' keeps test rooms away from real players; bump on any message change. */
+export const PROTO_VER: string = (globalThis as any).__STORY_TABLE_VER__ ?? 'dev';
+export const HELLO_V = 1;
+
+export const enum Msg {
+  Hello = 1,      // kid -> GM    { v, hero }
+  Welcome = 2,    // GM -> kid    { v, table, gm, scene }
+  Reject = 3,     // GM -> kid    { why }
+  Party = 4,      // GM -> all    { heroes: PartyMember[] }
+  Caption = 5,    // GM -> all    { text }
+  Heartbeat = 6,  // GM -> all    {}  keeps the room alive while the GM is just talking
+  Bye = 7,        // kid -> GM    {}  leaving on purpose
+}
+
+export const CLASSES = ['warrior', 'ranger', 'healer', 'wizard'] as const;
+export type HeroClass = typeof CLASSES[number];
+export const COLORS = ['red', 'orange', 'yellow', 'green', 'teal', 'blue', 'purple', 'pink'] as const;
+export type HeroColor = typeof COLORS[number];
+
+export interface Hero { id: string; name: string; cls: HeroClass; color: HeroColor; }
+export interface PartyMember extends Hero { peer: number; online: boolean; }
+
+const enc = new TextEncoder(), dec = new TextDecoder();
+
+export function encode(type: Msg, body: unknown = {}): Uint8Array {
+  const json = enc.encode(JSON.stringify(body));
+  const out = new Uint8Array(json.length + 1);
+  out[0] = type; out.set(json, 1);
+  return out;
+}
+
+export function decode(bytes: Uint8Array): { type: number; body: any } | null {
+  if (bytes.length < 1 || bytes.length > 256 * 1024) return null;
+  try {
+    const body = bytes.length > 1 ? JSON.parse(dec.decode(bytes.subarray(1))) : {};
+    if (body === null || typeof body !== 'object' || Array.isArray(body)) return null;
+    return { type: bytes[0], body };
+  } catch { return null; }
+}
+
+export function cleanName(s: unknown, max = 16): string {
+  if (typeof s !== 'string') return '';
+  // Letters, digits, spaces and a little punctuation; no control characters.
+  return s.replace(/[^\p{L}\p{N} '\-!.?]/gu, '').replace(/\s+/g, ' ').trim().slice(0, max);
+}
+
+export function cleanText(s: unknown, max = 280): string {
+  if (typeof s !== 'string') return '';
+  return s.replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, max);
+}
+
+/** Returns a safe Hero, or null if the input isn't one. */
+export function checkHero(h: any): Hero | null {
+  if (!h || typeof h !== 'object') return null;
+  const id = typeof h.id === 'string' && /^[a-z0-9]{6,24}$/.test(h.id) ? h.id : null;
+  const name = cleanName(h.name);
+  const cls = CLASSES.includes(h.cls) ? h.cls as HeroClass : null;
+  const color = COLORS.includes(h.color) ? h.color as HeroColor : null;
+  return id && name && cls && color ? { id, name, cls, color } : null;
+}
+
+export function checkParty(p: any): PartyMember[] | null {
+  if (!p || !Array.isArray(p.heroes) || p.heroes.length > 32) return null;
+  const out: PartyMember[] = [];
+  for (const m of p.heroes) {
+    const h = checkHero(m);
+    if (!h || !Number.isInteger(m.peer) || m.peer < 0 || m.peer > 254) return null;
+    out.push({ ...h, peer: m.peer, online: !!m.online });
+  }
+  return out;
+}
+
+export function newId(): string {
+  const a = new Uint8Array(9);
+  crypto.getRandomValues(a);
+  return Array.from(a, b => (b % 36).toString(36)).join('');
+}

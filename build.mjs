@@ -1,0 +1,30 @@
+// Builds the browser game into dist/ with a content hash in the script's name (the site's CDN caches JS
+// for hours, so every build needs a new file name). index.html is never cached and names the current file.
+//   node build.mjs               build (protocol version 'dev')
+//   VER=1 node build.mjs         build for release, relay protocol version 1
+//   node build.mjs --zip         also make dist.zip with index.html at the top
+import * as esbuild from 'esbuild';
+import fs from 'node:fs';
+import crypto from 'node:crypto';
+import { execFileSync } from 'node:child_process';
+
+const VER = process.env.VER || 'dev';
+fs.rmSync('dist', { recursive: true, force: true });
+fs.mkdirSync('dist');
+const out = await esbuild.build({
+  entryPoints: ['src/main.ts'], bundle: true, format: 'esm', target: 'es2020', minify: VER !== 'dev',
+  sourcemap: VER === 'dev' ? 'inline' : false, write: false,
+  define: { 'globalThis.__STORY_TABLE_VER__': JSON.stringify(VER) },
+});
+const js = out.outputFiles[0].contents;
+const hash = crypto.createHash('sha256').update(js).digest('hex').slice(0, 10);
+const name = `game.${hash}.js`;
+fs.writeFileSync(`dist/${name}`, js);
+fs.writeFileSync('dist/index.html', fs.readFileSync('web/index.html', 'utf8').replace('__MAIN__', name));
+if (fs.existsSync('web/How to play.txt')) fs.copyFileSync('web/How to play.txt', 'dist/How to play.txt');
+console.log(`dist/index.html + dist/${name} (${(js.length / 1024).toFixed(1)} KB, protocol ${VER})`);
+if (process.argv.includes('--zip')) {
+  fs.rmSync('story-table-web.zip', { force: true });
+  execFileSync('zip', ['-qr', '../story-table-web.zip', '.'], { cwd: 'dist' });
+  console.log('story-table-web.zip');
+}
