@@ -143,6 +143,42 @@
   .step.challenge { border-left: 5px solid var(--gold); }
   .step-btns { display: flex; gap: 8px; flex-wrap: wrap; }
   .option { display: flex; gap: 8px; align-items: flex-start; }
+  /* Story challenges and dice */
+  .story-overlay { position: fixed; inset: 0; pointer-events: none; z-index: 8; }
+  .story-overlay [hidden] { display: none !important; }
+  .challenge-card { position: absolute; left: 50%; top: 150px; transform: translateX(-50%); width: min(94vw, 520px);
+    background: rgba(27,20,40,.92); border: 3px solid var(--gold); border-radius: 16px; padding: 10px 14px; text-align: center;
+    display: flex; flex-direction: column; gap: 4px; animation: pop .3s; }
+  body.playing .challenge-card { top: 40px; }
+  .ch-title { font-size: 20px; color: var(--gold); }
+  .ch-goal { color: var(--muted); }
+  .ch-pips { font-size: 24px; display: flex; justify-content: center; gap: 4px; }
+  .pip { filter: grayscale(1); opacity: .35; transition: all .3s; }
+  .pip.on { filter: none; opacity: 1; transform: scale(1.2); }
+  .pip-gap { width: 14px; }
+  .ch-turn { display: flex; align-items: center; justify-content: center; gap: 8px; font-weight: 800; }
+  .ch-turn.mine { color: var(--gold); animation: glow 1s infinite alternate; }
+  @keyframes glow { to { text-shadow: 0 0 12px rgba(246,201,76,.9); } }
+  .ch-done { font-size: 22px; font-weight: 900; }
+  .ch-done.won { color: var(--green); } .ch-done.lost { color: #9fd3ff; }
+  .dice-stage { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); display: flex; flex-direction: column;
+    align-items: center; gap: 10px; background: rgba(27,20,40,.9); padding: 18px 26px; border-radius: 22px; border: 3px solid var(--gold);
+    max-width: 92vw; text-align: center; }
+  .dice-who { font-size: 20px; font-weight: 800; }
+  .die { width: 120px; height: 120px; display: grid; place-items: center; font-size: 54px; font-weight: 900; color: #3a2400;
+    background: var(--gold); clip-path: polygon(50% 0, 95% 25%, 95% 75%, 50% 100%, 5% 75%, 5% 25%); }
+  .die.rolling { animation: tumble .25s linear infinite; }
+  @keyframes tumble { 0% { transform: rotate(0) scale(1); } 50% { transform: rotate(180deg) scale(.85); } 100% { transform: rotate(360deg) scale(1); } }
+  .die.ok { background: #6fdc6a; animation: land .4s cubic-bezier(.3,1.8,.6,1); }
+  .die.nope { background: #9fb4d9; animation: land .4s cubic-bezier(.3,1.8,.6,1); }
+  .die.crit { background: linear-gradient(135deg, #ffe066, #ff8fd8, #7fe6ff); }
+  @keyframes land { from { transform: scale(1.6); } }
+  .dice-result { font-size: 20px; font-weight: 800; }
+  .dice-panel { background: var(--bg2); border-radius: var(--r); padding: 4px 12px 12px; display: flex; flex-direction: column; gap: 8px; }
+  .dice-panel h2 { margin-top: 8px; }
+  .chip { min-height: 44px; padding: 6px 14px; border-radius: 999px; border: 2px solid var(--card); background: var(--card); cursor: pointer; }
+  .chip.on { border-color: var(--gold); background: #5b4785; }
+  .ch-head { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 8px; }
   .topbar-btns { display: flex; gap: 6px; }
   .audio-panel { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 20; width: min(92vw, 420px);
     background: var(--bg2); border: 3px solid var(--gold); border-radius: 18px; padding: 16px; display: flex; flex-direction: column; gap: 12px;

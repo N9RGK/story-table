@@ -13,6 +13,7 @@ import { Meetpoint } from './meetpoint';
 import { Clock } from './clock';
 import { RoomCard, checkRoomCard } from '../game/cards';
 import { Room, buildRoom } from '../game/room';
+import { TableState, Challenge, Diff, Roll, rollD20, succeeds, MAX_MISSES, checkTable } from '../game/challenge';
 import { World, TICK_HZ, SimEvent, snapshot, checkSnapshot, checkEvent, Input, EMOTES } from '../game/sim';
 import {
   APP, PROTO_VER, HELLO_V, Msg, Hero, PartyMember, encode, decode, checkHero, checkParty, cleanText, newId,
@@ -47,6 +48,8 @@ export class GmSession extends Emitter {
   private relosting = false;
   scene: { card: RoomCard; seed: number } | null = null;
   world: World | null = null;
+  table: TableState = { challenge: null, roll: null };
+  private nextId = 1;
   private clock = new Clock(TICK_HZ, () => this.tick());
 
   constructor(public opts: { table: string; gm: string; max: number; public: boolean; shared?: boolean; url?: string }) {
@@ -93,7 +96,7 @@ export class GmSession extends Emitter {
       for (const [id, p] of this.party) if (p.peer === from && id !== hero.id) this.party.delete(id);
       this.party.set(hero.id, { ...hero, peer: from, online: true, gold: old?.gold ?? 0 });
       this.mp.send(from, encode(Msg.Welcome, { v: HELLO_V, table: this.opts.table, gm: this.opts.gm,
-        scene: { caption: this.caption, room: this.scene } }));
+        scene: { caption: this.caption, room: this.scene, table: this.table } }));
       if (this.world) { this.world.addHero(hero.id, hero.cls, old?.gold ?? 0); this.mp.send(from, encode(Msg.State, snapshot(this.world))); }
       this.changed();
     } else if (m.type === Msg.Input) {
@@ -152,6 +155,50 @@ export class GmSession extends Emitter {
   }
 
   reviveAll() { this.world?.reviveAll(); }
+
+  // ---------------------------------------------------------------- story challenges and dice
+
+  private sendTable() { this.broadcast(Msg.Table, this.table); this.emit('table', this.table); }
+  private onlineHeroes() { return [...this.party.values()].filter(p => p.online); }
+
+  startChallenge(o: { title: string; goal: string; need: number; win?: string; lose?: string }) {
+    const first = this.onlineHeroes()[0]?.id ?? null;
+    this.table = { challenge: { id: this.nextId++, title: cleanText(o.title, 60) || 'A challenge', goal: cleanText(o.goal, 120),
+      need: Math.max(1, Math.min(9, Math.round(o.need) || 3)), wins: 0, misses: 0, turn: first, done: '',
+      win: cleanText(o.win || '', 400), lose: cleanText(o.lose || '', 400) }, roll: null };
+    this.sendTable();
+  }
+
+  spotlight(heroId: string) {
+    const c = this.table.challenge;
+    if (!c || c.done || !this.party.has(heroId)) return;
+    c.turn = heroId;
+    this.sendTable();
+  }
+
+  /** Rolls for a hero. In a challenge it counts toward the goal and moves the spotlight on. */
+  roll(heroId: string, diff: Diff, bonus: number, what = '', kind: Roll['kind'] = 'challenge'): Roll | null {
+    if (!this.party.has(heroId)) return null;
+    const die = rollD20();
+    const ok = succeeds(die, diff, bonus);
+    const roll: Roll = { id: this.nextId++, hero: heroId, diff, bonus: Math.max(0, Math.min(10, bonus)), die, ok, what: cleanText(what, 120), kind };
+    this.table.roll = roll;
+    const c = this.table.challenge;
+    if (kind === 'challenge' && c && !c.done) {
+      if (ok) c.wins++; else c.misses++;
+      if (c.wins >= c.need) c.done = 'won';
+      else if (c.misses >= MAX_MISSES) c.done = 'lost';
+      else {                                   // pass the spotlight to the next hero
+        const hs = this.onlineHeroes();
+        const i = hs.findIndex(h => h.id === heroId);
+        c.turn = hs.length ? hs[(i + 1) % hs.length].id : null;
+      }
+    }
+    this.sendTable();
+    return roll;
+  }
+
+  endChallenge() { this.table = { challenge: null, roll: null }; this.sendTable(); }
 
   endScene() {
     this.bank();
@@ -234,6 +281,7 @@ export class KidSession extends Emitter {
   private stopped = false;
   private rejoining = false;
   room: Room | null = null;
+  story: TableState = { challenge: null, roll: null };     // the current challenge and latest roll
   private lastInput = '';
   private lastInputAt = 0;
 
@@ -289,10 +337,12 @@ export class KidSession extends Emitter {
         this.caption = cleanText(m.body.scene?.caption);
         this.offWelcome?.();
         this.emit('welcome'); this.emit('caption', this.caption);
+        { const t = checkTable(m.body.scene?.table); if (t) { this.story = t; this.emit('table', t, true); } }
         if (m.body.scene?.room) this.onScene(m.body.scene.room);
         else if (this.room) { this.room = null; this.emit('endscene'); }
         break;
       case Msg.Scene: this.onScene(m.body); break;
+      case Msg.Table: { const t = checkTable(m.body); if (t) { this.story = t; this.emit('table', t, false); } break; }
       case Msg.EndScene: if (this.room) { this.room = null; this.emit('endscene'); } break;
       case Msg.State: {
         const snap = this.room && checkSnapshot(m.body, this.room);

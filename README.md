@@ -3,7 +3,7 @@
 A silly tabletop adventure party game for games.julicher.net: the Game Master tells the story, the kids
 play it on their tablets. See [PLAN.md](PLAN.md) for the design and milestones.
 
-## Status: milestones 0, 1, 2 and voice/sound done
+## Status: milestones 0, 1, 2, voice/sound, and challenges/dice done
 
 - Browsable list of open tables (auto-refreshing), or join with a 6-letter code
 - Hero maker: name (with silly-name dice), 4 classes, 8 colours, saved on the device
@@ -32,6 +32,11 @@ play it on their tablets. See [PLAN.md](PLAN.md) for the design and milestones.
   its name), and every action has a synthesised sound effect (no sound files). The 🔊 button sets read
   aloud, sounds, voice, speed and volume per device; reading aloud is off by default on the GM's device.
 - The Missing Prince: a 10-chapter playtest campaign on the GM screen.
+- Story challenges and dice: the GM starts a challenge (or taps "Start this challenge" in the campaign),
+  passes the spotlight, picks easy (6+), tricky (10+) or wild (15+), adds +2 for a clever or funny idea, and
+  a big d20 tumbles on every screen and is read aloud. Stars for successes, splashes for misses; 3 misses
+  and something silly happens. "Try anything" is a single roll for any wild idea. A 20 always works, a 1
+  always goes silly.
 
 ## Build and run
 

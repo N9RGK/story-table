@@ -6,6 +6,8 @@ import type { RoomListing } from './net/meetpoint';
 import { heroPortrait, colorSwatch } from './gfx/sprites';
 import { CLASS_INFO, sillyHeroName, sillyTableName } from './game/classes';
 import { RoomView } from './play/view';
+import { StoryOverlay } from './play/story-overlay';
+import { DIFFS, Diff, TableState } from './game/challenge';
 import { PRESET_ROOMS, RoomCard } from './game/cards';
 import { CAMPAIGNS, Step } from './game/campaigns';
 import { say as speak, Pri, settings as audio, saveSettings, englishVoices, setGmMode, gmMode, sfx, stopSpeaking } from './audio/audio';
@@ -226,7 +228,9 @@ async function kidTable(hero: Hero, target: Target) {
   );
   let view: RoomView | null = null;
   const endView = () => { view?.dispose(); view = null; story.hidden = false; document.body.classList.remove('playing'); };
-  cleanup.push(() => { endView(); if (!left) session.leave(); });
+  const overlay = new StoryOverlay(() => session.party, hero.id);
+  session.on('table', (t: TableState, initial: boolean) => overlay.update(t, initial));
+  cleanup.push(() => { endView(); overlay.dispose(); if (!left) session.leave(); });
   session.on('scene', (_card: RoomCard, _seed: number, room: Room) => {
     endView();
     story.hidden = true;
@@ -328,6 +332,63 @@ async function gmTable(opts: { table: string; gm: string; max: number; public: b
         startRoom(card);
       } }, 'Start this room')),
   );
+  // Story challenges and "try anything" rolls.
+  const gmOverlay = new StoryOverlay(() => [...session.party.values()], undefined, false);   // the GM has the panel; just show the dice
+  const dicePanel = h('div', { class: 'dice-panel' });
+  let diff: Diff = 'tricky', bonus = false, pickHero = '';
+  const diffBtns = () => h('div', { class: 'step-btns' }, ...(Object.keys(DIFFS) as Diff[]).map(d =>
+    h('button', { class: 'chip' + (d === diff ? ' on' : ''), onclick: () => { diff = d; renderDice(); } },
+      `${d === 'easy' ? '🙂 Easy' : d === 'tricky' ? '😬 Tricky' : '🤪 Wild'} (${DIFFS[d]}+)`)),
+    h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: bonus, onchange: (e: Event) => { bonus = (e.target as HTMLInputElement).checked; } }), ' +2 for a clever or funny idea'));
+  const heroBtns = (sel: string, on: (id: string) => void) => h('div', { class: 'step-btns' }, ...[...session.party.values()].filter(p => p.online).map(p =>
+    h('button', { class: 'chip' + (p.id === sel ? ' on' : ''), onclick: () => on(p.id) }, p.name)));
+  let mode: '' | 'new' | 'try' = '';
+  const renderDice = () => {
+    const c = session.table.challenge;
+    dicePanel.replaceChildren(h('h2', {}, '🎲 Challenges and dice'));
+    if (c) {
+      dicePanel.append(
+        h('div', { class: 'ch-head' }, h('b', {}, `🎯 ${c.title}`), h('span', {}, ` ⭐ ${c.wins}/${c.need} · 💦 ${c.misses}/3`)),
+        ...(c.goal ? [h('p', { class: 'muted' }, c.goal)] : []));
+      if (!c.done) {
+        dicePanel.append(h('p', {}, 'Whose turn (spotlight):'), heroBtns(c.turn || '', id => { session.spotlight(id); }), diffBtns(),
+          h('button', { class: 'btn big', disabled: !c.turn, onclick: () => { if (c.turn) session.roll(c.turn, diff, bonus ? 2 : 0); bonus = false; } },
+            `🎲 Roll for ${[...session.party.values()].find(p => p.id === c.turn)?.name || '...'}!`));
+      } else {
+        dicePanel.append(h('p', {}, c.done === 'won' ? '🎉 They did it!' : '😅 They didn\'t make it.'),
+          h('p', { class: 'muted' }, (c.done === 'won' ? c.win : c.lose) || 'Narrate what happens!'));
+      }
+      dicePanel.append(h('button', { class: 'btn ghostly', onclick: () => session.endChallenge() }, 'End challenge'));
+      return;
+    }
+    if (mode === 'new') {
+      const title = h('input', { class: 'name-input', placeholder: 'Cross the wobbly bridge', maxLength: 60 });
+      const goal = h('input', { class: 'name-input', placeholder: 'Get everyone across', maxLength: 120 });
+      const need = h('select', {}, ...[2, 3, 4, 5].map(n => h('option', { value: String(n), selected: n === 3 }, `${n} successes`)));
+      dicePanel.append(h('label', {}, 'Challenge ', title), h('label', {}, 'Goal ', goal), h('label', {}, 'Needs ', need, ' before 3 misses'),
+        h('div', { class: 'step-btns' },
+          h('button', { class: 'btn', onclick: () => { mode = ''; session.startChallenge({ title: title.value || 'A challenge', goal: goal.value, need: Number(need.value) }); } }, '🎯 Start'),
+          h('button', { class: 'tiny', onclick: () => { mode = ''; renderDice(); } }, 'Cancel')));
+      return;
+    }
+    if (mode === 'try') {
+      const what = h('input', { class: 'name-input', placeholder: 'lasso the Goblin King with a belt', maxLength: 120 });
+      if (!pickHero) pickHero = [...session.party.values()].find(p => p.online)?.id || '';
+      dicePanel.append(h('p', {}, 'Who\'s trying?'), heroBtns(pickHero, id => { pickHero = id; renderDice(); }),
+        h('label', {}, 'Tries to ', what), diffBtns(),
+        h('div', { class: 'step-btns' },
+          h('button', { class: 'btn big', disabled: !pickHero, onclick: () => { session.roll(pickHero, diff, bonus ? 2 : 0, what.value, 'try'); bonus = false; } }, '🎲 Roll!'),
+          h('button', { class: 'tiny', onclick: () => { mode = ''; renderDice(); } }, 'Close')));
+      return;
+    }
+    dicePanel.append(h('div', { class: 'step-btns' },
+      h('button', { class: 'btn', onclick: () => { mode = 'new'; renderDice(); } }, '🎯 New challenge'),
+      h('button', { class: 'btn', onclick: () => { mode = 'try'; renderDice(); } }, '🎲 Try anything')));
+  };
+  renderDice();
+  session.on('table', (t: TableState) => { gmOverlay.update(t); renderDice(); });
+  session.on('party', () => renderDice());
+
   // The built-in campaign: chapters to read, rooms to play, challenges to run.
   const sayIt = (text: string) => { session.say(text); toast('Shown on every screen'); };
   const stepEl = (st: Step) => {
@@ -337,12 +398,12 @@ async function gmTable(opts: { table: string; gm: string; max: number; public: b
       case 'room': return h('div', { class: 'step room' }, h('b', {}, '⚔️ ' + st.card.title), st.gm ? h('p', {}, st.gm) : null,
         h('button', { class: 'btn', onclick: () => startRoom(st.card) }, 'Play this room'));
       case 'challenge': return h('div', { class: 'step challenge' },
-        h('b', {}, `🎯 Challenge: ${st.title}`), h('p', {}, `${st.goal}. ${st.need} successes before 3 misses. Each kid says what their hero does; you decide easy, tricky or wild and they roll (a real dice for now).`),
+        h('b', {}, `🎯 Challenge: ${st.title}`), h('p', {}, `${st.goal}. ${st.need} successes before 3 misses. Each kid says what their hero does; you pick easy, tricky or wild, and the dice rolls on every screen.`),
         h('p', { class: 'muted' }, 'Ideas: ' + st.ideas.join(' · ')),
         h('div', { class: 'step-btns' },
-          h('button', { class: 'btn', onclick: () => sayIt(`Challenge: ${st.title}! ${st.goal}.`) }, '📢 Announce'),
-          h('button', { class: 'btn', onclick: () => sayIt(st.win) }, '🎉 They did it'),
-          h('button', { class: 'btn ghostly', onclick: () => sayIt(st.lose) }, '💦 Oops')));
+          h('button', { class: 'btn', onclick: () => { session.startChallenge({ title: st.title, goal: st.goal, need: st.need, win: st.win, lose: st.lose }); dicePanel.scrollIntoView({ behavior: 'smooth' }); } }, '🎯 Start this challenge'),
+          h('button', { class: 'tiny', title: 'Show the happy ending on every screen', onclick: () => sayIt(st.win) }, '🎉'),
+          h('button', { class: 'tiny', title: 'Show the silly ending on every screen', onclick: () => sayIt(st.lose) }, '💦')));
       case 'choice': return h('div', { class: 'step choice' }, h('b', {}, '🤔 ' + st.prompt),
         ...st.options.map(o => h('div', { class: 'option' }, h('p', {}, h('b', {}, o.label + ': '), o.then),
           h('button', { class: 'tiny', title: 'Show on every screen', onclick: () => sayIt(o.then) }, '📢'))));
@@ -382,12 +443,13 @@ async function gmTable(opts: { table: string; gm: string; max: number; public: b
     party,
     h('form', { class: 'say-row', onsubmit: (e: Event) => { e.preventDefault(); if (say.value.trim()) { session.say(say.value); say.value = ''; } } },
       say, h('button', { class: 'btn' }, 'Say')),
+    dicePanel,
     sceneBar,
     stage,
     rooms,
     h('div', { class: 'gm-controls' }, begin, h('label', { class: 'check' }, open, ' Let new heroes join')),
   );
-  cleanup.push(() => { endView(); if (!stopped) session.stop(); });
+  cleanup.push(() => { endView(); gmOverlay.dispose(); if (!stopped) session.stop(); });
   setGmMode(true);
 
   session.on('hosted', (code: string) => { codeBox.textContent = code; status.textContent = 'Table open'; status.className = 'status'; });
