@@ -253,8 +253,11 @@ Same few buttons for little kids; more to discover for older ones.
   head (hats), shoulders, cape, weapon, feet. Paper-doll parts, same system as the monsters.
 - **Emotes.** Kids' buttons for **wave, cheer, dance, jump up and down**, and maybe a silly pose. Work
   anywhere: in rooms, in the story view, after beating the boss.
-- **Levels with a big shiny level-up.** Confetti, a fanfare, a glow, the hero does a little spin, everyone's
-  screen shows it. Experience is **automatic** (defeating monsters, finishing rooms, smashing, opening
+- **Levels with a big shiny level-up.** Lots of flash: confetti, a fanfare, a glow, the hero does a little
+  spin, and everyone's screen shows it. Each class (and pet) gets its own flourish: the Wizard's fireworks
+  spell out the new level, the Ranger's hawk does victory loops around them, the Warrior lifts their sword
+  to a thunderclap and grows huge for a second, the Healer bursts into hearts and flowers. Gear and hats
+  join in (a cape that flaps dramatically). Experience is **automatic** (defeating monsters, finishing rooms, smashing, opening
   chests, a good "try anything") **plus GM control**: the GM can give one hero bonus experience, give
   the whole party some, or just say "level up!" for someone. Each level: pick one upgrade from 2 or 3
   big picture cards (another heart, a stronger ability, a new ability up to the class's limit, a pet trick).
