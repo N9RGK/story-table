@@ -40,7 +40,7 @@ let aState: Snapshot | null = null, aScene = false, events: any[] = [];
 a.on('scene', () => aScene = true); a.on('state', (s: Snapshot) => aState = s); a.on('event', (e: any) => events.push(e));
 let bEnded = false; b.on('endscene', () => bEnded = true);
 
-gm.startScene(PRESET_ROOMS[2]);    // Slimy cellar, has a chest
+gm.startScene({ ...PRESET_ROOMS[2], clutter: 'none' });    // Slimy cellar without extra clutter, so its chest always fits
 ok(await until(() => aScene && !!a.room && a.room.w === 10), 'kids got the room and built it locally');
 ok(await until(() => !!aState && aState.h.length === 2 && aState.m.length >= 9), 'kids get state with both heroes and the monsters');
 const t0 = aState!.t; await wait(1000);
@@ -49,6 +49,7 @@ ok(JSON.stringify(a.room!.tiles) === JSON.stringify(gm.world!.room.tiles), 'kid 
 
 // Walk Evelyn toward the chest and check she moves and opens it.
 const w = gm.world!;
+for (const m of w.monsters) m.hp = 0;         // monsters fight back now: send them home so the walk test is calm
 const chest = w.room.props.findIndex(p => p.kind === 'chest');
 const start = { ...w.heroes.get(evelyn.id)! };
 for (let i = 0; i < 300 && !events.some(e => e.k === 'chest'); i++) {
@@ -62,8 +63,10 @@ for (let i = 0; i < 300 && !events.some(e => e.k === 'chest'); i++) {
 const end = w.heroes.get(evelyn.id)!;
 ok(Math.hypot(end.x - start.x, end.y - start.y) > 1, 'Evelyn moved with her inputs');
 ok(events.some(e => e.k === 'chest' && e.by === evelyn.id), 'walking into the chest opened it, and everyone heard');
+await wait(80);
 a.sendInput({ mx: 0, my: 0, a: [0, 0, 0, 0], e: [2, 1] });
 ok(await until(() => events.some(e => e.k === 'emote' && e.id === evelyn.id && e.e === 2)), 'dancing (an emote) works over the network');
+await wait(80);                                 // the game sends inputs every frame; a test has to wait out the 20-a-second limit
 a.sendInput({ mx: 0, my: 0, a: [1, 0, 0, 0], e: [2, 1] });
 ok(await until(() => events.some(e => e.k === 'atk' && e.id === evelyn.id && e.ab === 'missile')), 'pressing a button casts a magic missile over the network');
 

@@ -11,6 +11,7 @@ import {
 import type { PartyMember } from '../net/protocol';
 import { floorTile, wallTile, doorTile, propSprite, monsterSprite } from '../gfx/art';
 import { heroSprite } from '../gfx/sprites';
+import { sfx, say as speak, Pri } from '../audio/audio';
 
 const TILE = 16;
 const INTERP_MS = 110;
@@ -119,8 +120,14 @@ export class RoomView {
       }
     };
     const hp = (id: string) => this.drawn.get(id);
+    const mine = (id: string) => id === this.opts.myHeroId;
+    const SOUND: Record<string, [Parameters<typeof sfx>[0], number]> = {
+      sword: ['swing', 1], bonk: ['swing', 1.3], bash: ['whoosh', 0.8], dash: ['whoosh', 1.2], bow: ['arrow', 1], missile: ['zap', 1],
+      fireball: ['whoosh', 0.6], frost: ['frost', 1], heal: ['heal', 1], bubble: ['pop', 0.8], blink: ['zap', 0.6],
+    };
     switch (e.k) {
       case 'atk': {
+        const snd = SOUND[e.ab]; if (snd) sfx(snd[0], mine(e.id) ? 1 : 0.6, snd[1]);
         const h = hp(e.id); if (!h) return;
         const ax = Number(e.ax) || 0, ay = Number(e.ay) || 0;
         if (e.ab === 'sword') this.add({ kind: 'arc', x: h.x, y: h.y - 0.3, ax, ay, t: 0, life: 0.18, r: 1.3, spread: 1.3, color: '#ffffff' });
@@ -137,6 +144,7 @@ export class RoomView {
         return;
       }
       case 'hit': {
+        sfx('bonk', 0.8, e.i < 0 ? 0.7 : 0.9 + Math.random() * 0.3);
         if (e.i < 0) {                                   // a prop got whacked but didn't break yet
           const p = this.room.props[-1 - e.i]; if (p) sparks(p.x, p.y - 0.3, 5, ['#c48a4a', '#f2d29a'], 2.5);
           return;
@@ -147,18 +155,25 @@ export class RoomView {
         if (m.boss) this.shake = Math.max(this.shake, 0.15);
         return;
       }
-      case 'hurt': { const h = hp(e.id); if (h) { say(h.x, h.y - 1.2, 'Ouch!', '#ff8a8a', 1.2, 0.8); sparks(h.x, h.y - 0.4, 6, ['#ff6b6b', '#ffffff'], 2.5); }
+      case 'hurt': { sfx('hurt', mine(e.id) ? 1 : 0.5); const h = hp(e.id); if (h) { say(h.x, h.y - 1.2, 'Ouch!', '#ff8a8a', 1.2, 0.8); sparks(h.x, h.y - 0.4, 6, ['#ff6b6b', '#ffffff'], 2.5); }
         if (e.id === this.opts.myHeroId) { this.shake = Math.max(this.shake, 0.2); this.flashHurt(); } return; }
-      case 'ko': { const h = hp(e.id); if (h) { say(h.x, h.y - 1.3, 'Oopsie!', '#cfe4ff', 1.5, 1.5); sparks(h.x, h.y - 0.4, 14, ['#ffffff', '#cfe4ff'], 2, -1, 1.3); } return; }
-      case 'rev': { const h = hp(e.id); if (h) { say(h.x, h.y - 1.3, 'I\'m back!', '#a8ffb0', 1.4, 1.2); sparks(h.x, h.y - 0.4, 16, ['#ffe066', '#a8ffb0', '#ffffff'], 3); } return; }
-      case 'heal': { const h = hp(e.id); if (h) { say(h.x, h.y - 1.2, '+♥♥', '#ff8fc8', 1.2, 0.9); sparks(h.x, h.y - 0.4, 6, ['#ff8fc8'], 1.5, -2, 1.3); } return; }
+      case 'ko': { sfx('ko'); if (mine(e.id)) speak('Oopsie! You\'re a ghost. Find a friend to bring you back!', Pri.Important);
+        else speak(`${this.member(e.id)?.name || 'Someone'} is a ghost! Go and stand next to them!`, Pri.Normal);
+        const h = hp(e.id); if (h) { say(h.x, h.y - 1.3, 'Oopsie!', '#cfe4ff', 1.5, 1.5); sparks(h.x, h.y - 0.4, 14, ['#ffffff', '#cfe4ff'], 2, -1, 1.3); } return; }
+      case 'rev': { sfx('revive'); if (mine(e.id)) speak('You\'re back!', Pri.Normal); const h = hp(e.id); if (h) { say(h.x, h.y - 1.3, 'I\'m back!', '#a8ffb0', 1.4, 1.2); sparks(h.x, h.y - 0.4, 16, ['#ffe066', '#a8ffb0', '#ffffff'], 3); } return; }
+      case 'heal': { if (mine(e.id)) sfx('heal', 0.6, 1.2); const h = hp(e.id); if (h) { say(h.x, h.y - 1.2, '+♥♥', '#ff8fc8', 1.2, 0.9); sparks(h.x, h.y - 0.4, 6, ['#ff8fc8'], 1.5, -2, 1.3); } return; }
       case 'defeat':
+        sfx('pop'); sfx('babble', 0.6, 1.3);
         sparks(e.x, e.y - 0.3, 16, ['#ffffff', '#d8d0e8', '#b9aecf'], 2.5, -1, 1.6);
         say(e.x, e.y - 1, String(e.say || 'Ow!').slice(0, 20), '#ffffff', 1.3, 1.3);
         coins(e.x, e.y, Number(e.coins) || 0, Array.isArray(e.to) ? e.to : []);
         return;
       case 'smash': {
         const p = this.room.props[e.p]; if (!p) return;
+        sfx('smash', 1, p.kind === 'pot' ? 1.3 : 1);
+        if (e.surprise === 'goblin') { sfx('babble', 0.9, 1.8); speak('A goblin! Catch it!', Pri.Chatter); }
+        else if (e.surprise === 'chicken') sfx('bawk');
+        else if (e.surprise === 'shower') { sfx('fanfare', 0.6, 1.5); speak('Jackpot!', Pri.Chatter); }
         const debris = p.kind === 'pot' ? ['#d9774a', '#a84e2e'] : p.kind === 'bush' ? ['#3f9446', '#5fbf5f'] : ['#c48a4a', '#9a6436', '#f2d29a'];
         sparks(p.x, p.y - 0.3, 14, debris, 3.5, 8, 1.4);
         coins(p.x, p.y, Number(e.coins) || 0, Array.isArray(e.to) ? e.to : []);
@@ -170,6 +185,7 @@ export class RoomView {
       case 'chest': {
         const p = this.room.props[e.p]; if (!p) return;
         const who = this.member(e.by)?.name || 'Someone';
+        sfx('burp'); speak(`${who} found treasure!`, Pri.Normal);
         say(p.x, p.y - 1.1, ['BURP!', 'Ta-daa!', 'Ooh, shiny!', '*chest sneezes*', 'Hello, gold!'][e.p % 5], '#ffe066', 1.6, 1.8);
         say(p.x, p.y - 0.5, `${who} found treasure!`, '#ffffff', 1.1, 1.8);
         sparks(p.x, p.y - 0.3, 14, ['#f2c14e', '#ffffff'], 3);
@@ -177,20 +193,22 @@ export class RoomView {
         return;
       }
       case 'boom':
+        sfx('boom');
         this.add({ kind: 'ring', x: e.x, y: e.y, t: 0, life: 0.35, r: 1.8, color: '#ffb347' });
         sparks(e.x, e.y, 26, ['#ffd34d', '#ff7a2f', '#ff4040', '#ffffff'], 5, 2, 1.8);
         say(e.x, e.y - 0.8, 'KABOOM!', '#ffb347', 1.8, 0.9);
         this.shake = Math.max(this.shake, 0.3);
         return;
-      case 'bawk': { const m = this.monsterPos(e.i); if (m) { say(m.x, m.y - 1, 'BAWK!!', '#ffffff', 1.5, 1); sparks(m.x, m.y - 0.4, 8, ['#ffffff'], 2, 1, 1.2); } return; }
-      case 'escape': { const m = this.monsterPos(e.i); if (m) { say(m.x, m.y - 1, 'Byeee!', '#a8ff8a', 1.3, 1.2); sparks(m.x, m.y - 0.3, 10, ['#ffffff', '#d8d0e8'], 2, -1, 1.4); } return; }
+      case 'bawk': { sfx('bawk'); const m = this.monsterPos(e.i); if (m) { say(m.x, m.y - 1, 'BAWK!!', '#ffffff', 1.5, 1); sparks(m.x, m.y - 0.4, 8, ['#ffffff'], 2, 1, 1.2); } return; }
+      case 'escape': { sfx('babble', 0.8, 1.8); const m = this.monsterPos(e.i); if (m) { say(m.x, m.y - 1, 'Byeee!', '#a8ff8a', 1.3, 1.2); sparks(m.x, m.y - 0.3, 10, ['#ffffff', '#d8d0e8'], 2, -1, 1.4); } return; }
       case 'emote': {
+        sfx((['pop', 'cheer', 'pop', 'boing'] as const)[e.e] || 'pop', mine(e.id) ? 1 : 0.6, e.e === 2 ? 1.5 : 1);
         const h = hp(e.id); if (!h) return;
         if (e.e === 1) sparks(h.x, h.y - 1, 16, ['#ff6b8a', '#ffe066', '#6fdc6a', '#4a8cf0', '#b48cff'], 3.5, 5, 1.2);
         return;
       }
-      case 'bounce': this.showBanner('Everyone bounces back!', 'Phew! Try again!', 2200); return;
-      case 'cleared': this.showTally(Array.isArray(e.tally) ? e.tally : []); return;
+      case 'bounce': sfx('revive'); speak('Everyone bounces back! Try again!', Pri.Important); this.showBanner('Everyone bounces back!', 'Phew! Try again!', 2200); return;
+      case 'cleared': sfx('fanfare'); this.showTally(Array.isArray(e.tally) ? e.tally : []); return;
     }
   }
   private add(f: Fx) { this.fx.push(f); if (this.fx.length > 400) this.fx.shift(); }
@@ -225,6 +243,7 @@ export class RoomView {
     const rows = tally.map(([id, gold, smashes, bonks]) => ({ name: this.member(id)?.name || '?', gold, smashes, bonks }))
       .sort((a, b) => b.smashes + b.bonks - (a.smashes + a.bonks));
     const top = rows[0];
+    speak(rows.length > 1 && top ? `Room cleared! ${top.name} smashed the most!` : 'Room cleared! Well done!', Pri.Important);
     for (const r of rows) {
       const row = document.createElement('div');
       row.className = 'tally-row';
@@ -300,9 +319,14 @@ export class RoomView {
     abilities.forEach((a, i) => {
       const b = document.createElement('button');
       b.className = 'act-btn a' + i; b.innerHTML = `<span>${a.icon}</span><i></i>`; b.title = `${a.name} (${['Space', 'K', 'L', 'I'][i]})`;
-      b.addEventListener('pointerdown', e => { e.stopPropagation(); e.preventDefault(); this.press(i); b.classList.add('pressed'); });
-      b.addEventListener('pointerup', () => b.classList.remove('pressed'));
-      b.addEventListener('pointerleave', () => b.classList.remove('pressed'));
+      let hold: any;
+      b.addEventListener('pointerdown', e => {
+        e.stopPropagation(); e.preventDefault(); this.press(i); b.classList.add('pressed');
+        hold = setTimeout(() => speak(a.name, Pri.Normal), 500);           // hold a button to hear what it is
+      });
+      const release = () => { b.classList.remove('pressed'); clearTimeout(hold); };
+      b.addEventListener('pointerup', release);
+      b.addEventListener('pointerleave', release);
       pad.append(b);
       this.abilityBtns.push(b);
     });
@@ -312,7 +336,7 @@ export class RoomView {
     const menu = document.createElement('div'); menu.className = 'emote-menu'; menu.hidden = true;
     EMOTES.forEach((name, i) => {
       const b = document.createElement('button'); b.textContent = EMOTE_ICONS[i]; b.title = name;
-      b.addEventListener('pointerdown', e => { e.stopPropagation(); e.preventDefault(); this.emote(i); menu.hidden = true; });
+      b.addEventListener('pointerdown', e => { e.stopPropagation(); e.preventDefault(); this.emote(i); menu.hidden = true; speak(name, Pri.Chatter); });
       menu.append(b);
     });
     toggle.addEventListener('pointerdown', e => { e.stopPropagation(); e.preventDefault(); menu.hidden = !menu.hidden; });
@@ -565,7 +589,7 @@ export class RoomView {
             const tx = target.x, ty = target.y - 0.5, d = Math.hypot(tx - e.x, ty - e.y);
             const sp = Math.min(d, (6 + e.t * 10) * dt);
             e.x += (tx - e.x) / (d || 1) * sp; e.y += (ty - e.y) / (d || 1) * sp;
-            if (d < 0.15) e.done = true;
+            if (d < 0.15) { e.done = true; if (e.to === this.opts.myHeroId) sfx('coin', 0.5, 0.95 + Math.random() * 0.15); }
           }
           if (!target && e.t > 1.2) e.done = true;
           const spin = Math.abs(Math.sin(e.t * 12));

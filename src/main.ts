@@ -8,6 +8,7 @@ import { CLASS_INFO, sillyHeroName, sillyTableName } from './game/classes';
 import { RoomView } from './play/view';
 import { PRESET_ROOMS, RoomCard } from './game/cards';
 import { CAMPAIGNS, Step } from './game/campaigns';
+import { say as speak, Pri, settings as audio, saveSettings, englishVoices, setGmMode, gmMode, sfx, stopSpeaking } from './audio/audio';
 import type { Room } from './game/room';
 import type { Snapshot, SimEvent } from './game/sim';
 
@@ -29,6 +30,7 @@ let cleanup: (() => void)[] = [];
 function screen(...kids: Kids) {
   for (const f of cleanup.splice(0)) f();
   document.body.classList.remove('playing');
+  setGmMode(false);
   app.replaceChildren(h('div', { class: 'screen' }, ...kids));
   window.scrollTo(0, 0);
 }
@@ -38,6 +40,39 @@ function toast(msg: string) {
   setTimeout(() => t.remove(), 3500);
 }
 const backToSite = () => h('a', { class: 'site-link', href: '../../' }, '← All games');
+
+// ---------------------------------------------------------------- sound and voice settings (per device)
+
+function audioButton() {
+  return h('button', { class: 'tiny audio-btn', title: 'Sound and voice', onclick: audioPanel }, audio.sounds || audio.speak ? '🔊' : '🔇');
+}
+function audioPanel() {
+  document.querySelector('.audio-panel')?.remove();
+  const voices = englishVoices();
+  const check = (label: string, get: () => boolean, set: (v: boolean) => void) => {
+    const c = h('input', { type: 'checkbox', checked: get(), onchange: () => { set(c.checked); saveSettings(); } });
+    return h('label', { class: 'check' }, c, ' ' + label);
+  };
+  const voice = h('select', { onchange: () => { audio.voice = voice.value; saveSettings(); speak('Hello! This is my voice.', Pri.Important); } },
+    h('option', { value: '' }, 'Default voice'), ...voices.map(v => h('option', { value: v.voiceURI, selected: v.voiceURI === audio.voice }, v.name)));
+  const range = (label: string, min: number, max: number, step: number, get: () => number, set: (v: number) => void) => {
+    const r = h('input', { type: 'range', min, max, step, value: String(get()), oninput: () => { set(Number(r.value)); saveSettings(); } });
+    return h('label', {}, label + ' ', r);
+  };
+  const panel = h('div', { class: 'audio-panel' },
+    h('h2', {}, '🔊 Sound and voice'),
+    gmMode ? check('Read things aloud on this device (you\'re the GM, so it\'s usually off)', () => audio.gmSpeak, v => { audio.gmSpeak = v; if (!v) stopSpeaking(); })
+      : check('Read things aloud', () => audio.speak, v => { audio.speak = v; if (!v) stopSpeaking(); }),
+    check('Sound effects', () => audio.sounds, v => { audio.sounds = v; }),
+    voices.length ? h('label', {}, 'Voice ', voice) : h('p', { class: 'muted' }, 'This device has no built-in voices.'),
+    range('Speed', 0.6, 1.4, 0.1, () => audio.rate, v => { audio.rate = v; }),
+    range('Volume', 0, 1, 0.1, () => audio.volume, v => { audio.volume = v; }),
+    h('div', { class: 'step-btns' },
+      h('button', { class: 'btn', onclick: () => { sfx('coin'); setTimeout(() => sfx('bonk'), 200); speak('Ready for adventure!', Pri.Important); } }, 'Test'),
+      h('button', { class: 'btn', onclick: () => { panel.remove(); document.querySelectorAll('.audio-btn').forEach(b => b.textContent = audio.sounds || audio.speak ? '🔊' : '🔇'); } }, 'Done')),
+  );
+  document.body.append(panel);
+}
 
 // ---------------------------------------------------------------- saved heroes and settings
 
@@ -76,7 +111,7 @@ function lobbyScreen() {
   };
 
   screen(
-    backToSite(),
+    h('div', { class: 'topbar' }, backToSite(), audioButton()),
     h('h1', { class: 'logo' }, 'Story Table'),
     h('p', { class: 'tag' }, 'Your Game Master tells the story. You play it.'),
     h('h2', {}, 'Join a table'),
@@ -102,12 +137,13 @@ type Target = { room?: string; code?: string; tid?: string; table: string };
 function heroPicker(target: Target) {
   const saved = heroes();
   if (!saved.length) return heroMaker(target);
+  speak(`Who's going? Tap your hero, or make a new one.`, Pri.Normal);
   screen(
     h('button', { class: 'back', onclick: lobbyScreen }, '← Back'),
     h('h1', {}, `Who's going to ${target.table}?`),
     h('div', { class: 'hero-grid' }, ...saved.map(hero =>
       h('div', { class: 'hero-card' },
-        h('button', { class: 'hero-pick', onclick: () => kidTable(hero, target) },
+        h('button', { class: 'hero-pick', onclick: () => { speak(hero.name, Pri.Chatter); kidTable(hero, target); } },
           heroPortrait(hero.cls, hero.color, 5), h('b', {}, hero.name), h('small', {}, CLASS_INFO[hero.cls].name)),
         h('button', { class: 'tiny', title: 'Forget this hero', onclick: () => { forgetHero(hero.id); heroPicker(target); } }, '✕')))),
     h('button', { class: 'btn big', onclick: () => heroMaker(target) }, '✨ Make a new hero'),
@@ -126,19 +162,24 @@ function heroMaker(target: Target) {
     preview.replaceChildren(heroPortrait(cls, color, 8, 0));
     classes.replaceChildren(...CLASSES.map(c => {
       const info = CLASS_INFO[c];
-      return h('button', { class: 'class-card' + (c === cls ? ' on' : ''), onclick: () => { cls = c; render(); } },
+      return h('button', { class: 'class-card' + (c === cls ? ' on' : ''), onclick: () => {
+          cls = c; render(); sfx('pop');
+          speak(`${info.name}. ${info.blurb} ${info.buttons.length} buttons: ${info.buttons.join(', ')}.`, Pri.Important);
+        } },
         heroPortrait(c, color, 3), h('b', {}, info.name), h('small', {}, info.blurb),
         h('span', { class: 'hearts' }, '♥'.repeat(info.hearts)),
         h('span', { class: 'buttons' }, info.buttons.length + ' buttons'));
     }));
     swatches.replaceChildren(...COLORS.map(c =>
       h('button', { class: 'swatch' + (c === color ? ' on' : ''), style: `background:${colorSwatch(c)}`, title: c,
-        onclick: () => { color = c; render(); } })));
+        onclick: () => { color = c; render(); sfx('pop', 0.7, 1.4); speak(c, Pri.Important); } })));
   };
   render();
+  speak('Make your hero! Pick a kind of hero, and a colour.', Pri.Normal);
 
   screen(
     h('button', { class: 'back', onclick: () => heroes().length ? heroPicker(target) : lobbyScreen() }, '← Back'),
+    h('div', { class: 'topbar' }, h('span', {}), audioButton()),
     h('h1', {}, 'Make your hero'),
     preview,
     h('label', {}, 'Name ', name, h('button', { class: 'tiny dice', title: 'Silly name', onclick: () => { name.value = sillyHeroName(); } }, '🎲')),
@@ -178,7 +219,7 @@ async function kidTable(hero: Hero, target: Target) {
     h('p', { class: 'muted center' }, 'Listen to your Game Master! The adventure appears here.'));
   const stage = h('div', { class: 'stage' });
   screen(
-    h('div', { class: 'topbar' }, status, h('button', { class: 'tiny', onclick: leave }, 'Leave')),
+    h('div', { class: 'topbar' }, status, h('span', { class: 'topbar-btns' }, audioButton(), h('button', { class: 'tiny', onclick: leave }, 'Leave'))),
     caption,
     story,
     stage,
@@ -202,7 +243,7 @@ async function kidTable(hero: Hero, target: Target) {
   };
   showCaption('');
   session.on('party', (p: PartyMember[]) => party.replaceChildren(partyRow(p)));
-  session.on('caption', showCaption);
+  session.on('caption', (t: string) => { showCaption(t); if (t) { sfx('pop', 0.5); speak(t, Pri.Important); } });
   session.on('reconnecting', () => { status.textContent = 'Lost the table, finding it again…'; status.className = 'status warn'; });
   session.on('rejoined', () => { status.textContent = `At ${session.table} with GM ${session.gm}`; status.className = 'status'; });
   session.on('gone', () => { toast('The table has closed.'); lobbyScreen(); });
@@ -211,6 +252,7 @@ async function kidTable(hero: Hero, target: Target) {
   try {
     await session.join(target);
     status.textContent = `At ${session.table} with GM ${session.gm}`;
+    if (!session.caption) speak(`Welcome to ${session.table}! Your Game Master is ${session.gm}.`, Pri.Normal);
   } catch (e: any) {
     if (left) return;
     session.leave();
@@ -332,7 +374,8 @@ async function gmTable(opts: { table: string; gm: string; max: number; public: b
   session.on('endscene', endView);
 
   screen(
-    h('div', { class: 'topbar' }, status, h('button', { class: 'tiny', onclick: () => { if (confirm('Close the table for everyone?')) close(); } }, 'Close table')),
+    h('div', { class: 'topbar' }, status, h('span', { class: 'topbar-btns' }, audioButton(),
+      h('button', { class: 'tiny', onclick: () => { if (confirm('Close the table for everyone?')) close(); } }, 'Close table'))),
     h('h1', {}, opts.table),
     h('p', { class: 'muted center' }, 'Table code'),
     codeBox,
@@ -345,6 +388,7 @@ async function gmTable(opts: { table: string; gm: string; max: number; public: b
     h('div', { class: 'gm-controls' }, begin, h('label', { class: 'check' }, open, ' Let new heroes join')),
   );
   cleanup.push(() => { endView(); if (!stopped) session.stop(); });
+  setGmMode(true);
 
   session.on('hosted', (code: string) => { codeBox.textContent = code; status.textContent = 'Table open'; status.className = 'status'; });
   session.on('party', renderParty);

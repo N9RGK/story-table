@@ -3,7 +3,7 @@
 A silly tabletop adventure party game for games.julicher.net: the Game Master tells the story, the kids
 play it on their tablets. See [PLAN.md](PLAN.md) for the design and milestones.
 
-## Status: milestones 0, 1 and 2 done
+## Status: milestones 0, 1, 2 and voice/sound done
 
 - Browsable list of open tables (auto-refreshing), or join with a 6-letter code
 - Hero maker: name (with silly-name dice), 4 classes, 8 colours, saved on the device
@@ -27,6 +27,11 @@ play it on their tablets. See [PLAN.md](PLAN.md) for the design and milestones.
   (set when opening a table) splits gold between everyone; smash and bonk counts are kept for bragging
   in the "Room cleared!" tally. Emotes: wave, cheer, dance, jump (1-4 or the 😀 button). The GM can
   revive everyone. Keys: arrows/WASD move, Space/J first button, K, L, I the others.
+- Voice and sound: the game reads its words aloud with the browser's built-in speech (GM captions,
+  welcomes, hero choices, ghosts, treasure, "Room cleared!" and who smashed most; hold any button to hear
+  its name), and every action has a synthesised sound effect (no sound files). The 🔊 button sets read
+  aloud, sounds, voice, speed and volume per device; reading aloud is off by default on the GM's device.
+- The Missing Prince: a 10-chapter playtest campaign on the GM screen.
 
 ## Build and run
 
