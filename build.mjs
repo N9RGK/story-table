@@ -9,8 +9,9 @@ import crypto from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 
 const VER = process.env.VER || 'dev';
-fs.rmSync('dist', { recursive: true, force: true });
-fs.mkdirSync('dist');
+fs.mkdirSync('dist', { recursive: true });
+// Clear out old hashed files (ignore folders where deleting isn't allowed; new names never clash).
+for (const f of fs.readdirSync('dist')) { try { fs.rmSync(`dist/${f}`, { recursive: true }); } catch {} }
 const worker = fs.readFileSync('web/tick-worker.js');
 const workerName = `tick-worker.${crypto.createHash('sha256').update(worker).digest('hex').slice(0, 10)}.js`;
 fs.writeFileSync(`dist/${workerName}`, worker);
