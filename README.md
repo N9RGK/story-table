@@ -3,7 +3,7 @@
 A silly tabletop adventure party game for games.julicher.net: the Game Master tells the story, the kids
 play it on their tablets. See [PLAN.md](PLAN.md) for the design and milestones.
 
-## Status: milestones 0 and 1 done
+## Status: milestones 0, 1 and 2 done
 
 - Browsable list of open tables (auto-refreshing), or join with a 6-letter code
 - Hero maker: name (with silly-name dice), 4 classes, 8 colours, saved on the device
@@ -18,7 +18,15 @@ play it on their tablets. See [PLAN.md](PLAN.md) for the design and milestones.
   worker clock that keeps going in a background tab) and sends positions to the kids. Kids move with the
   keyboard (WASD/arrows, space to wave) or a touch joystick, see their own hero move instantly, and see
   everyone else smoothly. Bump a chest to open it (it burps). Kids who rejoin mid-room land straight in it.
-  Monsters only wander for now: fighting is milestone 2.
+- Fighting and smashing (milestone 2): every class has its 2 to 4 big buttons (Warrior: sword, shield bash;
+  Ranger: bow, dash; Healer: bonk, heal friends, bubble; Wizard: magic missile, fireball, frost puff, blink),
+  with kid-friendly auto-aim and cooldown dials. Monsters chase, wind up (a red flash and a "!"), and hit;
+  bosses are tougher and splash. Hearts; at zero you become a little ghost until a friend stands next to
+  you (or everyone bounces back if the whole party is ghosts). Barrels, crates, pots and bushes smash into
+  coin fountains that fly to you; sometimes a tiny goblin runs out, a chicken, or a jackpot. Shared loot
+  (set when opening a table) splits gold between everyone; smash and bonk counts are kept for bragging
+  in the "Room cleared!" tally. Emotes: wave, cheer, dance, jump (1-4 or the 😀 button). The GM can
+  revive everyone. Keys: arrows/WASD move, Space/J first button, K, L, I the others.
 
 ## Build and run
 

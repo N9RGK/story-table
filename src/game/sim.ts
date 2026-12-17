@@ -1,39 +1,126 @@
 // The room simulation. The GM's device runs it for real; kids run the same movement code to predict
 // their own hero so it feels instant, and are corrected by the GM's state updates.
+//
+// Milestone 2: abilities, monsters that fight back, hearts, ghost knock-outs, breakables and coins.
 
 import { Room, rng, solidAt } from './room';
 import type { MonsterKind } from './cards';
+import type { HeroClass } from '../net/protocol';
 
 export const TICK_HZ = 20;
 export const DT = 1 / TICK_HZ;
 export const HERO_SPEED = 4.2;     // tiles per second
 export const HERO_R = 0.3;         // collision half-size in tiles
 
-export interface Input { mx: number; my: number; wave: boolean; }
-export const NO_INPUT: Input = { mx: 0, my: 0, wave: false };
+// ------------------------------------------------------------------ inputs
 
-export interface HeroState { id: string; x: number; y: number; face: number; moving: boolean; wave: number; }
-export interface MonsterState { i: number; kind: MonsterKind; boss: boolean; name?: string; x: number; y: number; face: number; tx: number; ty: number; wait: number; }
-export interface ChestState { i: number; open: boolean; }
+/** a: press counters per ability button (a press = the counter going up), e: [emote, counter]. */
+export interface Input { mx: number; my: number; a: number[]; e: [number, number]; }
+export const NO_INPUT: Input = { mx: 0, my: 0, a: [0, 0, 0, 0], e: [0, 0] };
+
+export const EMOTES = ['wave', 'cheer', 'dance', 'jump'] as const;
+
+// ------------------------------------------------------------------ classes and abilities
+
+export type AbilityId = 'sword' | 'bash' | 'bow' | 'dash' | 'bonk' | 'heal' | 'bubble' | 'missile' | 'fireball' | 'frost' | 'blink';
+export interface Ability { id: AbilityId; name: string; icon: string; cd: number; }
+const A = (id: AbilityId, name: string, icon: string, cd: number): Ability => ({ id, name, icon, cd });
+export const ABILITIES: Record<HeroClass, Ability[]> = {
+  warrior: [A('sword', 'Sword swing', '⚔️', 0.4), A('bash', 'Shield bash', '🛡️', 2.5)],
+  ranger:  [A('bow', 'Bow shot', '🏹', 0.4), A('dash', 'Dash', '💨', 1.8)],
+  healer:  [A('bonk', 'Staff bonk', '🪄', 0.5), A('heal', 'Heal friends', '💖', 6), A('bubble', 'Bubble', '🫧', 10)],
+  wizard:  [A('missile', 'Magic missile', '✨', 0.45), A('fireball', 'Fireball', '🔥', 2.5), A('frost', 'Frost puff', '❄️', 3), A('blink', 'Blink', '🌀', 3)],
+};
+export const MAX_HP: Record<HeroClass, number> = { warrior: 6, ranger: 4, healer: 4, wizard: 3 };
+
+// ------------------------------------------------------------------ monsters
+
+export const SIM_KINDS = ['kobold', 'slime', 'skeleton', 'goblin', 'rat', 'bat', 'chicken'] as const;
+export type SimKind = typeof SIM_KINDS[number];
+interface MStats { hp: number; speed: number; range: number; windup: number; coins: number; }
+const STATS: Record<SimKind, MStats> = {
+  kobold:   { hp: 3, speed: 1.8, range: 0.85, windup: 0.5, coins: 3 },
+  slime:    { hp: 2, speed: 1.1, range: 0.75, windup: 0.6, coins: 2 },
+  skeleton: { hp: 4, speed: 1.5, range: 0.9, windup: 0.55, coins: 4 },
+  goblin:   { hp: 3, speed: 2.1, range: 0.85, windup: 0.45, coins: 4 },
+  rat:      { hp: 1, speed: 2.6, range: 0.65, windup: 0.4, coins: 1 },
+  bat:      { hp: 1, speed: 2.8, range: 0.7, windup: 0.4, coins: 1 },
+  chicken:  { hp: 99, speed: 2.4, range: 0, windup: 0, coins: 0 },
+};
+const SILLY_DEFEAT = ['Ow!', 'Nooo!', 'I\'ll be back!', 'Not fair!', 'Mommy!', 'Bleh!', '*poof*', 'Oof!'];
+
+// ------------------------------------------------------------------ state
+
+export interface HeroState {
+  id: string; cls: HeroClass; x: number; y: number; face: number; ax: number; ay: number; moving: boolean;
+  hp: number; maxHp: number; inv: number; shield: number; ghost: boolean; revive: number;
+  cd: number[]; seen: number[]; seenE: number; emote: number; emoteT: number;
+  dash: { t: number; vx: number; vy: number } | null;
+  gold: number; smashes: number; bonks: number;
+}
+export interface MonsterState {
+  i: number; kind: SimKind; boss: boolean; tiny: boolean; name?: string; x: number; y: number; face: number;
+  hp: number; maxHp: number; state: 'wander' | 'chase' | 'windup' | 'recover' | 'flee';
+  t: number; tx: number; ty: number; hitT: number; frozen: number; kx: number; ky: number; life: number;
+}
+export interface Projectile { id: number; kind: 'arrow' | 'missile' | 'fireball'; x: number; y: number; vx: number; vy: number; owner: string; life: number; }
+export const PROJ_KINDS = ['arrow', 'missile', 'fireball'] as const;
+
+export type SimEvent =
+  | { k: 'atk'; id: string; ab: AbilityId; ax: number; ay: number }
+  | { k: 'hit'; i: number; d: number }
+  | { k: 'hurt'; id: string }
+  | { k: 'ko'; id: string }
+  | { k: 'rev'; id: string }
+  | { k: 'defeat'; i: number; x: number; y: number; coins: number; to: string[]; by: string; say: string }
+  | { k: 'smash'; p: number; coins: number; to: string[]; by: string; surprise: string }
+  | { k: 'chest'; p: number; coins: number; to: string[]; by: string }
+  | { k: 'boom'; x: number; y: number }
+  | { k: 'heal'; id: string }
+  | { k: 'bawk'; i: number }
+  | { k: 'escape'; i: number }
+  | { k: 'emote'; id: string; e: number }
+  | { k: 'bounce' }
+  | { k: 'cleared'; tally: [string, number, number, number][] };
+
+export const EVENT_KINDS = new Set(['atk', 'hit', 'hurt', 'ko', 'rev', 'defeat', 'smash', 'chest', 'boom', 'heal', 'bawk', 'escape', 'emote', 'bounce', 'cleared']);
+
+// ------------------------------------------------------------------ movement (shared with prediction)
 
 function blocked(room: Room, x: number, y: number, r: number) {
   return solidAt(room, x - r, y - r) || solidAt(room, x + r, y - r) || solidAt(room, x - r, y + r) || solidAt(room, x + r, y + r);
 }
 
-/** Moves a body with collision, sliding along walls. Shared by the GM and the kids' prediction. */
+/** Moves a body with collision, sliding along walls. */
 export function moveBody(room: Room, b: { x: number; y: number }, dx: number, dy: number, r: number) {
-  if (dx && !blocked(room, b.x + dx, b.y, r)) b.x += dx;
-  if (dy && !blocked(room, b.x, b.y + dy, r)) b.y += dy;
+  // Split big moves so fast things can't pass through walls.
+  const steps = Math.max(1, Math.ceil(Math.max(Math.abs(dx), Math.abs(dy)) / 0.25));
+  let hit = false;
+  for (let s = 0; s < steps; s++) {
+    const sx = dx / steps, sy = dy / steps;
+    if (sx) { if (!blocked(room, b.x + sx, b.y, r)) b.x += sx; else hit = true; }
+    if (sy) { if (!blocked(room, b.x, b.y + sy, r)) b.y += sy; else hit = true; }
+  }
+  return hit;
 }
 
-export function stepHero(room: Room, h: { x: number; y: number; face: number; moving: boolean }, inp: Input, dt: number) {
+export function stepHero(room: Room, h: { x: number; y: number; face: number; moving: boolean; dash?: HeroState['dash']; ghost?: boolean },
+  inp: { mx: number; my: number }, dt: number) {
+  if (h.dash) {
+    moveBody(room, h, h.dash.vx * dt, h.dash.vy * dt, HERO_R);
+    h.dash.t -= dt;
+    if (h.dash.t <= 0) h.dash = null;
+    h.moving = true;
+    return;
+  }
   let { mx, my } = inp;
   const len = Math.hypot(mx, my);
   if (len > 1) { mx /= len; my /= len; }
   h.moving = len > 0.15;
   if (!h.moving) return;
   if (Math.abs(mx) > 0.2) h.face = mx < 0 ? -1 : 1;
-  moveBody(room, h, mx * HERO_SPEED * dt, my * HERO_SPEED * dt, HERO_R);
+  const sp = HERO_SPEED * (h.ghost ? 0.8 : 1);
+  moveBody(room, h, mx * sp * dt, my * sp * dt, HERO_R);
 }
 
 /** Finds the nearest free spot to (x, y) for a body of half-size r. */
@@ -47,91 +134,440 @@ export function freeSpot(room: Room, x: number, y: number, r = HERO_R) {
   return { x, y };
 }
 
-export type SimEvent =
-  | { kind: 'chest'; i: number; by: string }
-  | { kind: 'wave'; by: string };
+// ------------------------------------------------------------------ the world
+
+const BREAKABLE = new Set(['barrel', 'crate', 'pot', 'bush']);
 
 export class World {
   heroes = new Map<string, HeroState>();
   inputs = new Map<string, Input>();
-  monsters: MonsterState[];
-  chests: ChestState[];
+  monsters: MonsterState[] = [];
+  projectiles: Projectile[] = [];
+  propHp: number[];
+  opened = new Set<number>();       // chests
   tick = 0;
+  cleared = false;
+  private nextProj = 1;
+  private allGhostT = 0;
   private r: () => number;
+  private ev: SimEvent[] = [];
 
-  constructor(public room: Room, seed: number) {
+  constructor(public room: Room, seed: number, public opts: { shared: boolean } = { shared: true }) {
     this.r = rng(seed ^ 0x5eed);
-    this.monsters = room.monsters.map((m, i) => ({ i, kind: m.kind, boss: m.boss, name: m.name, x: m.x, y: m.y, face: 1, tx: m.x, ty: m.y, wait: 0 }));
-    this.chests = room.props.map((p, i) => ({ i, open: false })).filter(c => room.props[c.i].kind === 'chest');
+    room.gone = new Set();
+    room.monsters.forEach(m => this.spawn(m.kind, m.x, m.y, { boss: m.boss, name: m.name }));
+    this.propHp = room.props.map(p => (BREAKABLE.has(p.kind) ? (p.kind === 'barrel' ? 2 : 1) : 0));
+    this.cleared = !this.hostiles().length;
   }
 
-  addHero(id: string) {
+  private spawn(kind: SimKind, x: number, y: number, o: { boss?: boolean; name?: string; tiny?: boolean; flee?: boolean } = {}) {
+    const st = STATS[kind];
+    const hp = o.boss ? st.hp * 4 + 2 : o.tiny ? 1 : st.hp;
+    const m: MonsterState = {
+      i: this.monsters.length, kind, boss: !!o.boss, tiny: !!o.tiny, name: o.name, x, y, face: 1, hp, maxHp: hp,
+      state: o.flee ? 'flee' : 'wander', t: this.r() * 1.5, tx: x, ty: y, hitT: 0, frozen: 0, kx: 0, ky: 0, life: o.flee ? 7 : 1e9,
+    };
+    this.monsters.push(m);
+    return m;
+  }
+
+  private hostiles() { return this.monsters.filter(m => m.hp > 0 && m.kind !== 'chicken' && !m.tiny); }
+
+  addHero(id: string, cls: HeroClass, gold = 0) {
     if (this.heroes.has(id)) return;
     const s = this.room.spawns[this.heroes.size % this.room.spawns.length];
     const p = freeSpot(this.room, s.x, s.y);
-    this.heroes.set(id, { id, x: p.x, y: p.y, face: 1, moving: false, wave: 0 });
+    this.heroes.set(id, {
+      id, cls, x: p.x, y: p.y, face: 1, ax: 1, ay: 0, moving: false, hp: MAX_HP[cls], maxHp: MAX_HP[cls], inv: 1.5, shield: 0,
+      ghost: false, revive: 0, cd: [0, 0, 0, 0], seen: [-1, -1, -1, -1], seenE: -1, emote: 0, emoteT: 0, dash: null,
+      gold, smashes: 0, bonks: 0,
+    });
   }
   removeHero(id: string) { this.heroes.delete(id); this.inputs.delete(id); }
 
+  // ---------------------------------------------------------------- GM powers
+  reviveAll() { for (const h of this.heroes.values()) { if (h.ghost) this.ev.push({ k: 'rev', id: h.id }); h.ghost = false; h.hp = h.maxHp; h.inv = 1.5; } }
+
+  // ---------------------------------------------------------------- one tick
   step(): SimEvent[] {
-    const ev: SimEvent[] = [];
     this.tick++;
-    for (const h of this.heroes.values()) {
-      const inp = this.inputs.get(h.id) || NO_INPUT;
-      stepHero(this.room, h, inp, DT);
-      if (h.wave > 0) h.wave = Math.max(0, h.wave - DT);
-      if (inp.wave && h.wave === 0) { h.wave = 1.2; ev.push({ kind: 'wave', by: h.id }); }
-      // Bump into a closed chest to open it.
-      for (const c of this.chests) {
-        const p = this.room.props[c.i];
-        if (!c.open && Math.abs(p.x - h.x) < 0.95 && Math.abs(p.y - h.y) < 0.95) { c.open = true; ev.push({ kind: 'chest', i: c.i, by: h.id }); }
-      }
-    }
-    // Monsters just mill about for now (fighting comes in milestone 2).
-    for (const m of this.monsters) {
-      if (m.wait > 0) { m.wait -= DT; continue; }
-      const dx = m.tx - m.x, dy = m.ty - m.y, d = Math.hypot(dx, dy);
-      if (d < 0.1) {
-        m.wait = 0.5 + this.r() * 2;
-        const a = this.r() * Math.PI * 2, dist = 0.5 + this.r() * 2;
-        m.tx = m.x + Math.cos(a) * dist; m.ty = m.y + Math.sin(a) * dist;
-        continue;
-      }
-      const sp = (m.kind === 'bat' ? 2.5 : m.kind === 'slime' ? 0.9 : 1.4) * DT;
-      const ox = m.x, oy = m.y;
-      moveBody(this.room, m, (dx / d) * Math.min(sp, d), (dy / d) * Math.min(sp, d), m.boss ? 0.45 : 0.3);
-      if (Math.abs(dx) > 0.05) m.face = dx < 0 ? -1 : 1;
-      if (m.x === ox && m.y === oy) { m.tx = m.x; m.ty = m.y; }     // bumped into something: pick another spot
+    const ev = this.ev;
+    this.ev = [];
+    for (const h of this.heroes.values()) this.stepHero(h, ev);
+    this.stepProjectiles(ev);
+    for (const m of this.monsters) if (m.hp > 0) this.stepMonster(m, ev);
+    this.separate();
+    this.revives(ev);
+    if (!this.cleared && this.monsters.length && !this.hostiles().length) {
+      this.cleared = true;
+      for (const h of this.heroes.values()) { if (h.ghost) ev.push({ k: 'rev', id: h.id }); h.ghost = false; h.hp = h.maxHp; }
+      ev.push({ k: 'cleared', tally: [...this.heroes.values()].map(h => [h.id, h.gold, h.smashes, h.bonks]) });
     }
     return ev;
   }
+
+  private stepHero(h: HeroState, ev: SimEvent[]) {
+    const inp = this.inputs.get(h.id) || NO_INPUT;
+    h.inv = Math.max(0, h.inv - DT); h.shield = Math.max(0, h.shield - DT);
+    h.emoteT = Math.max(0, h.emoteT - DT);
+    for (let i = 0; i < 4; i++) h.cd[i] = Math.max(0, h.cd[i] - DT);
+    if (Math.hypot(inp.mx, inp.my) > 0.3) { const l = Math.hypot(inp.mx, inp.my); h.ax = inp.mx / l; h.ay = inp.my / l; }
+    stepHero(this.room, h, inp, DT);
+
+    // Emotes: work any time, even as a ghost.
+    if (h.seenE < 0) h.seenE = inp.e[1];
+    else if (inp.e[1] !== h.seenE) {
+      h.seenE = inp.e[1];
+      if (inp.e[0] >= 0 && inp.e[0] < EMOTES.length) { h.emote = inp.e[0]; h.emoteT = 1.6; ev.push({ k: 'emote', id: h.id, e: inp.e[0] }); }
+    }
+    // Abilities: a press is the counter going up. The first input just sets the baseline.
+    const abilities = ABILITIES[h.cls];
+    for (let i = 0; i < abilities.length; i++) {
+      const c = inp.a[i] ?? 0;
+      if (h.seen[i] < 0) { h.seen[i] = c; continue; }
+      if (c === h.seen[i]) continue;
+      h.seen[i] = c;
+      if (h.ghost || h.cd[i] > 0) continue;
+      h.cd[i] = abilities[i].cd;
+      h.emoteT = 0;
+      this.use(h, abilities[i].id, ev);
+    }
+    // Bump a closed chest to open it.
+    if (!h.ghost) this.room.props.forEach((p, i) => {
+      if (p.kind === 'chest' && !this.opened.has(i) && Math.abs(p.x - h.x) < 0.95 && Math.abs(p.y - h.y) < 0.95) this.openChest(i, h, ev);
+    });
+  }
+
+  private aimAt(h: HeroState, range: number) {
+    // Kid-friendly auto-aim: the nearest monster in range, otherwise the way you're facing or moving.
+    let best: MonsterState | null = null, bd = range;
+    for (const m of this.monsters) {
+      if (m.hp <= 0 || m.kind === 'chicken') continue;
+      const d = Math.hypot(m.x - h.x, m.y - h.y);
+      if (d < bd) { bd = d; best = m; }
+    }
+    if (best) { const d = Math.hypot(best.x - h.x, best.y - h.y) || 1; return { ax: (best.x - h.x) / d, ay: (best.y - h.y) / d }; }
+    return { ax: h.ax, ay: h.ay };
+  }
+
+  private use(h: HeroState, id: AbilityId, ev: SimEvent[]) {
+    const melee = id === 'sword' || id === 'bonk' || id === 'bash' || id === 'frost';
+    const { ax, ay } = this.aimAt(h, melee ? 2.2 : 7);
+    if (Math.abs(ax) > 0.2) h.face = ax < 0 ? -1 : 1;
+    ev.push({ k: 'atk', id: h.id, ab: id, ax: Math.round(ax * 100) / 100, ay: Math.round(ay * 100) / 100 });
+    switch (id) {
+      case 'sword': this.arc(h, ax, ay, 1.35, 70, 2, 0.7, 0, ev); break;
+      case 'bonk': this.arc(h, ax, ay, 1.15, 60, 1, 0.5, 0, ev); break;
+      case 'frost': this.arc(h, ax, ay, 2.6, 45, 1, 0.2, 2.2, ev); break;
+      case 'bash':
+        h.dash = { t: 0.2, vx: ax * 9, vy: ay * 9 }; h.inv = Math.max(h.inv, 0.3);
+        this.arc(h, ax, ay, 2.0, 35, 1, 1.4, 0.8, ev);
+        break;
+      case 'dash': h.dash = { t: 0.2, vx: ax * 12, vy: ay * 12 }; h.inv = Math.max(h.inv, 0.35); break;
+      case 'bow': this.shoot(h, 'arrow', ax, ay, 11, 0.8); break;
+      case 'missile': this.shoot(h, 'missile', ax, ay, 8, 0.9); break;
+      case 'fireball': this.shoot(h, 'fireball', ax, ay, 6, 1.1); break;
+      case 'blink': {
+        let best = { x: h.x, y: h.y };
+        for (let d = 0.5; d <= 3; d += 0.25) {
+          const x = h.x + ax * d, y = h.y + ay * d;
+          if (!blocked(this.room, x, y, HERO_R)) best = { x, y };
+        }
+        h.x = best.x; h.y = best.y; h.inv = Math.max(h.inv, 0.4);
+        break;
+      }
+      case 'heal':
+        for (const o of this.heroes.values()) if (Math.hypot(o.x - h.x, o.y - h.y) < 3) {
+          if (o.ghost) { o.ghost = false; o.hp = 2; o.inv = 1; ev.push({ k: 'rev', id: o.id }); }
+          else o.hp = Math.min(o.maxHp, o.hp + 2);
+          ev.push({ k: 'heal', id: o.id });
+        }
+        break;
+      case 'bubble':
+        for (const o of this.heroes.values()) if (!o.ghost && Math.hypot(o.x - h.x, o.y - h.y) < 2.6) o.shield = 3;
+        break;
+    }
+  }
+
+  /** Hits monsters and breakables in a cone in front of a hero. */
+  private arc(h: HeroState, ax: number, ay: number, reach: number, halfAngle: number, dmg: number, push: number, freeze: number, ev: SimEvent[]) {
+    const cos = Math.cos(halfAngle * Math.PI / 180);
+    const inCone = (x: number, y: number, extra = 0) => {
+      const dx = x - h.x, dy = y - h.y, d = Math.hypot(dx, dy);
+      return d < reach + extra && (d < 0.45 || (dx * ax + dy * ay) / d >= cos);
+    };
+    for (const m of this.monsters) if (m.hp > 0 && inCone(m.x, m.y, m.boss ? 0.4 : 0.15)) this.damage(m, dmg, h, ax * push, ay * push, freeze, ev);
+    this.room.props.forEach((p, i) => { if (inCone(p.x, p.y, 0.2)) this.hitProp(i, h, ev); });
+  }
+
+  private shoot(h: HeroState, kind: Projectile['kind'], ax: number, ay: number, speed: number, life: number) {
+    this.projectiles.push({ id: this.nextProj++ & 0xffff, kind, x: h.x + ax * 0.4, y: h.y - 0.2 + ay * 0.4, vx: ax * speed, vy: ay * speed, owner: h.id, life });
+  }
+
+  private stepProjectiles(ev: SimEvent[]) {
+    const keep: Projectile[] = [];
+    for (const p of this.projectiles) {
+      p.life -= DT;
+      if (p.kind === 'missile') {      // a gentle homing curve
+        let best: MonsterState | null = null, bd = 4;
+        for (const m of this.monsters) if (m.hp > 0 && m.kind !== 'chicken') { const d = Math.hypot(m.x - p.x, m.y - p.y); if (d < bd) { bd = d; best = m; } }
+        if (best) {
+          const sp = Math.hypot(p.vx, p.vy), d = Math.hypot(best.x - p.x, best.y - p.y) || 1;
+          p.vx += ((best.x - p.x) / d * sp - p.vx) * 0.25; p.vy += ((best.y - p.y) / d * sp - p.vy) * 0.25;
+        }
+      }
+      const owner = this.heroes.get(p.owner);
+      const hitWall = moveBody(this.room, p, p.vx * DT, p.vy * DT, 0.08);
+      let hit = hitWall || p.life <= 0;
+      if (!hit) for (const m of this.monsters) {
+        if (m.hp > 0 && Math.hypot(m.x - p.x, m.y - 0.2 - p.y) < (m.boss ? 0.75 : 0.5)) {
+          if (p.kind !== 'fireball' && owner) this.damage(m, 1, owner, p.vx * 0.05, p.vy * 0.05, 0, ev);
+          hit = true; break;
+        }
+      }
+      if (!hit && owner) this.room.props.forEach((pr, i) => {
+        if (!hit && this.propHp[i] > 0 && !this.room.gone!.has(i) && Math.abs(pr.x - p.x) < 0.5 && Math.abs(pr.y - p.y) < 0.5) {
+          if (p.kind !== 'fireball') this.hitProp(i, owner, ev); hit = true;
+        }
+      });
+      if (hit && p.kind === 'fireball' && owner) {
+        ev.push({ k: 'boom', x: Math.round(p.x * 100) / 100, y: Math.round(p.y * 100) / 100 });
+        for (const m of this.monsters) if (m.hp > 0 && Math.hypot(m.x - p.x, m.y - p.y) < 1.7) {
+          const d = Math.hypot(m.x - p.x, m.y - p.y) || 1;
+          this.damage(m, 3, owner, (m.x - p.x) / d, (m.y - p.y) / d, 0, ev);
+        }
+        this.room.props.forEach((pr, i) => { if (Math.hypot(pr.x - p.x, pr.y - p.y) < 1.7) this.hitProp(i, owner, ev); });
+      }
+      if (!hit) keep.push(p);
+    }
+    this.projectiles = keep;
+  }
+
+  private damage(m: MonsterState, dmg: number, by: HeroState, kx: number, ky: number, freeze: number, ev: SimEvent[]) {
+    if (m.kind === 'chicken') {
+      if (m.state !== 'flee') { m.state = 'flee'; m.life = 3; ev.push({ k: 'bawk', i: m.i }); }
+      m.kx += kx; m.ky += ky;
+      return;
+    }
+    m.hp -= dmg; m.hitT = 0.2;
+    const heavy = m.boss ? 0.35 : 1;
+    m.kx += kx * 4 * heavy; m.ky += ky * 4 * heavy;
+    if (freeze) m.frozen = Math.max(m.frozen, freeze * (m.boss ? 0.5 : 1));
+    if (m.state === 'wander') m.state = 'chase';
+    if (m.state === 'windup' && !m.boss) { m.state = 'recover'; m.t = 0.3; }      // a good hit interrupts
+    ev.push({ k: 'hit', i: m.i, d: dmg });
+    if (m.hp <= 0) {
+      by.bonks++;
+      const coins = m.tiny ? 6 : STATS[m.kind].coins * (m.boss ? 8 : 1);
+      ev.push({ k: 'defeat', i: m.i, x: Math.round(m.x * 100) / 100, y: Math.round(m.y * 100) / 100, coins, to: this.give(coins, by), by: by.id,
+        say: SILLY_DEFEAT[Math.floor(this.r() * SILLY_DEFEAT.length)] });
+    }
+  }
+
+  /** Hands out coins: shared between everyone, or to the hero who earned them. Returns who got some. */
+  private give(coins: number, by: HeroState): string[] {
+    const hs = [...this.heroes.values()];
+    if (!this.opts.shared || hs.length < 2) { by.gold += coins; return [by.id]; }
+    const each = Math.floor(coins / hs.length);
+    let rest = coins - each * hs.length;
+    for (const h of hs) h.gold += each;
+    by.gold += rest; rest = 0;
+    return hs.map(h => h.id);
+  }
+
+  private hitProp(i: number, h: HeroState, ev: SimEvent[]) {
+    const p = this.room.props[i];
+    if (p.kind === 'chest') { if (!this.opened.has(i)) this.openChest(i, h, ev); return; }
+    if (this.propHp[i] <= 0 || this.room.gone!.has(i)) return;
+    if (--this.propHp[i] > 0) { ev.push({ k: 'hit', i: -1 - i, d: 1 }); return; }
+    this.room.gone!.add(i);
+    h.smashes++;
+    const roll = this.r();
+    let surprise = '', coins = 1 + Math.floor(this.r() * 3);
+    if (roll < 0.08) { surprise = 'goblin'; const g = this.spawn('goblin', p.x, p.y, { tiny: true, flee: true }); g.t = 0; }
+    else if (roll < 0.14) { surprise = 'chicken'; this.spawn('chicken', p.x, p.y); }
+    else if (roll < 0.19) { surprise = 'shower'; coins = 15; }
+    ev.push({ k: 'smash', p: i, coins, to: this.give(coins, h), by: h.id, surprise });
+  }
+
+  private openChest(i: number, h: HeroState, ev: SimEvent[]) {
+    this.opened.add(i);
+    const coins = 10 + Math.floor(this.r() * 11);
+    ev.push({ k: 'chest', p: i, coins, to: this.give(coins, h), by: h.id });
+  }
+
+  private stepMonster(m: MonsterState, ev: SimEvent[]) {
+    const st = STATS[m.kind];
+    m.hitT = Math.max(0, m.hitT - DT);
+    const R = m.boss ? 0.45 : 0.3;
+    if (m.kx || m.ky) {
+      moveBody(this.room, m, m.kx * DT, m.ky * DT, R);
+      m.kx *= 0.75; m.ky *= 0.75;
+      if (Math.abs(m.kx) + Math.abs(m.ky) < 0.05) m.kx = m.ky = 0;
+    }
+    if (m.frozen > 0) { m.frozen -= DT; return; }
+
+    // Runaways (tiny goblins) and startled chickens.
+    if (m.state === 'flee') {
+      m.life -= DT;
+      const near = this.nearestHero(m, 99);
+      let dx = this.r() - 0.5, dy = this.r() - 0.5;
+      if (near) { const d = Math.hypot(m.x - near.x, m.y - near.y) || 1; dx = (m.x - near.x) / d + dx * 0.6; dy = (m.y - near.y) / d + dy * 0.6; }
+      const l = Math.hypot(dx, dy) || 1;
+      moveBody(this.room, m, dx / l * st.speed * 1.2 * DT, dy / l * st.speed * 1.2 * DT, R);
+      if (Math.abs(dx) > 0.1) m.face = dx < 0 ? -1 : 1;
+      if (m.life <= 0) {
+        if (m.kind === 'chicken') { m.state = 'wander'; m.life = 1e9; }
+        else { m.hp = 0; ev.push({ k: 'escape', i: m.i }); }
+      }
+      return;
+    }
+
+    const target = m.kind === 'chicken' ? null : this.nearestHero(m, m.state === 'wander' ? 6.5 : 11);
+    if (m.state === 'wander') {
+      if (target) { m.state = 'chase'; return; }
+      if (m.t > 0) { m.t -= DT; return; }
+      const dx = m.tx - m.x, dy = m.ty - m.y, d = Math.hypot(dx, dy);
+      if (d < 0.1) {
+        m.t = 0.5 + this.r() * 2;
+        const a = this.r() * Math.PI * 2, dist = 0.5 + this.r() * 2;
+        m.tx = m.x + Math.cos(a) * dist; m.ty = m.y + Math.sin(a) * dist;
+        return;
+      }
+      const sp = st.speed * 0.6 * DT;
+      if (moveBody(this.room, m, (dx / d) * Math.min(sp, d), (dy / d) * Math.min(sp, d), R)) { m.tx = m.x; m.ty = m.y; }
+      if (Math.abs(dx) > 0.05) m.face = dx < 0 ? -1 : 1;
+      return;
+    }
+    if (!target) { m.state = 'wander'; m.t = 1; m.tx = m.x; m.ty = m.y; return; }
+    const dx = target.x - m.x, dy = target.y - m.y, d = Math.hypot(dx, dy) || 1;
+    if (Math.abs(dx) > 0.05) m.face = dx < 0 ? -1 : 1;
+    const range = st.range + (m.boss ? 0.35 : 0);
+    if (m.state === 'chase') {
+      if (d < range) { m.state = 'windup'; m.t = st.windup * (m.boss ? 1.4 : 1); return; }
+      let sp = st.speed * (m.boss ? 0.8 : 1);
+      if (m.kind === 'slime') sp *= (Math.sin(this.tick * 0.5 + m.i) > 0 ? 1.8 : 0.1);   // hop, hop
+      let vx = dx / d, vy = dy / d;
+      if (m.kind === 'bat') { vx += Math.sin(this.tick * 0.7 + m.i * 3) * 0.9; vy += Math.cos(this.tick * 0.6 + m.i) * 0.9; }
+      const l = Math.hypot(vx, vy) || 1;
+      if (moveBody(this.room, m, vx / l * sp * DT, vy / l * sp * DT, R)) {
+        // Bumped a wall: sidestep.
+        moveBody(this.room, m, -vy / l * sp * DT * (m.i % 2 ? 1 : -1), vx / l * sp * DT * (m.i % 2 ? 1 : -1), R);
+      }
+    } else if (m.state === 'windup') {
+      m.t -= DT;
+      if (m.t <= 0) {
+        if (d < range + 0.35) this.hurt(target, m.boss ? 2 : 1, dx / d, dy / d, ev);
+        if (m.boss) for (const h of this.heroes.values()) if (h !== target && Math.hypot(h.x - m.x, h.y - m.y) < range + 0.35) this.hurt(h, 1, (h.x - m.x), (h.y - m.y), ev);
+        m.state = 'recover'; m.t = 0.9;
+      }
+    } else if (m.state === 'recover') {
+      m.t -= DT;
+      if (m.t <= 0) m.state = 'chase';
+    }
+  }
+
+  private nearestHero(m: MonsterState, within: number) {
+    let best: HeroState | null = null, bd = within;
+    for (const h of this.heroes.values()) {
+      if (h.ghost) continue;
+      const d = Math.hypot(h.x - m.x, h.y - m.y);
+      if (d < bd) { bd = d; best = h; }
+    }
+    return best;
+  }
+
+  private hurt(h: HeroState, dmg: number, kx: number, ky: number, ev: SimEvent[]) {
+    if (h.ghost || h.inv > 0 || h.dash) return;
+    if (h.shield > 0) { h.shield = Math.max(0, h.shield - 1); return; }
+    h.hp = Math.max(0, h.hp - dmg); h.inv = 1.1;
+    const l = Math.hypot(kx, ky) || 1;
+    moveBody(this.room, h, kx / l * 0.5, ky / l * 0.5, HERO_R);
+    ev.push({ k: 'hurt', id: h.id });
+    if (h.hp <= 0) { h.ghost = true; h.revive = 0; ev.push({ k: 'ko', id: h.id }); }
+  }
+
+  private separate() {
+    const ms = this.monsters.filter(m => m.hp > 0);
+    for (let a = 0; a < ms.length; a++) for (let b = a + 1; b < ms.length; b++) {
+      const p = ms[a], q = ms[b], dx = q.x - p.x, dy = q.y - p.y, d = Math.hypot(dx, dy);
+      const want = (p.boss || q.boss) ? 0.9 : 0.6;
+      if (d > 0 && d < want) {
+        const push = (want - d) / 2 * 0.5;
+        moveBody(this.room, p, -dx / d * push, -dy / d * push, 0.3);
+        moveBody(this.room, q, dx / d * push, dy / d * push, 0.3);
+      }
+    }
+  }
+
+  private revives(ev: SimEvent[]) {
+    const hs = [...this.heroes.values()];
+    const ghosts = hs.filter(h => h.ghost);
+    if (!ghosts.length) { this.allGhostT = 0; return; }
+    // A friend standing next to a ghost brings them back.
+    for (const g of ghosts) {
+      const friend = hs.some(h => !h.ghost && Math.hypot(h.x - g.x, h.y - g.y) < 1.3);
+      g.revive = friend ? g.revive + DT : Math.max(0, g.revive - DT * 0.5);
+      if (g.revive >= 1.5) { g.ghost = false; g.hp = Math.ceil(g.maxHp / 2); g.inv = 1.5; g.revive = 0; ev.push({ k: 'rev', id: g.id }); }
+    }
+    // Everyone's a ghost: after a moment the whole party bounces back.
+    if (ghosts.length === hs.length) {
+      this.allGhostT += DT;
+      if (this.allGhostT > 3) {
+        this.allGhostT = 0;
+        for (const h of hs) { h.ghost = false; h.hp = h.maxHp; h.inv = 2; const s = freeSpot(this.room, this.room.spawns[0].x, this.room.spawns[0].y); h.x = s.x; h.y = s.y; }
+        ev.push({ k: 'bounce' });
+      }
+    } else this.allGhostT = 0;
+  }
 }
 
-// ---- compact state snapshots sent GM -> kids (positions in 1/100 tile)
+// ------------------------------------------------------------------ snapshots GM -> kids (positions in 1/100 tile)
 
 export interface Snapshot {
   t: number;
-  h: [string, number, number, number, number, number][];   // id, x, y, face, moving, wave*10
-  m: [number, number, number, number][];                    // index, x, y, face
-  c: number[];                                              // indexes of open chests
+  // id, x, y, face, flags, hp, maxHp, emote, emoteT*10, revive*10, gold, cd0..cd3 (tenths)
+  h: [string, number, number, number, number, number, number, number, number, number, number, number[]][];
+  // index, kind, x, y, face, flags, hp, maxHp
+  m: [number, number, number, number, number, number, number, number][];
+  p: [number, number, number, number][];     // projectile id, kind, x, y
+  g: number[];                               // gone (smashed) prop indexes
+  c: number[];                               // open chests
 }
+export const HF = { moving: 1, ghost: 2, inv: 4, shield: 8, dash: 16 };
+export const MF = { hit: 1, windup: 2, frozen: 4, boss: 8, tiny: 16, flee: 32 };
 const q = (v: number) => Math.round(v * 100);
 
 export function snapshot(w: World): Snapshot {
   return {
     t: w.tick,
-    h: [...w.heroes.values()].map(h => [h.id, q(h.x), q(h.y), h.face, h.moving ? 1 : 0, Math.round(h.wave * 10)]),
-    m: w.monsters.map(m => [m.i, q(m.x), q(m.y), m.face]),
-    c: w.chests.filter(c => c.open).map(c => c.i),
+    h: [...w.heroes.values()].map(h => [h.id, q(h.x), q(h.y), h.face,
+      (h.moving ? HF.moving : 0) | (h.ghost ? HF.ghost : 0) | (h.inv > 0 ? HF.inv : 0) | (h.shield > 0 ? HF.shield : 0) | (h.dash ? HF.dash : 0),
+      h.hp, h.maxHp, h.emote, Math.round(h.emoteT * 10), Math.round(h.revive * 10), h.gold, h.cd.map(c => Math.ceil(c * 10))]),
+    m: w.monsters.filter(m => m.hp > 0).map(m => [m.i, SIM_KINDS.indexOf(m.kind), q(m.x), q(m.y), m.face,
+      (m.hitT > 0 ? MF.hit : 0) | (m.state === 'windup' ? MF.windup : 0) | (m.frozen > 0 ? MF.frozen : 0) | (m.boss ? MF.boss : 0)
+      | (m.tiny ? MF.tiny : 0) | (m.state === 'flee' ? MF.flee : 0), Math.max(0, m.hp), m.maxHp]),
+    p: w.projectiles.map(p => [p.id, PROJ_KINDS.indexOf(p.kind), q(p.x), q(p.y)]),
+    g: [...w.room.gone!],
+    c: [...w.opened],
   };
 }
 
 /** Validates a snapshot from the network. */
-export function checkSnapshot(s: any, room: Room): Snapshot | null {
-  if (!s || !Number.isInteger(s.t) || !Array.isArray(s.h) || !Array.isArray(s.m) || !Array.isArray(s.c)) return null;
-  const inRoom = (x: any, y: any) => Number.isFinite(x) && Number.isFinite(y) && x >= 0 && y >= 0 && x <= room.w * 100 && y <= room.h * 100;
-  if (s.h.length > 32 || s.m.length > 64 || s.c.length > 64) return null;
-  for (const h of s.h) if (!Array.isArray(h) || typeof h[0] !== 'string' || !inRoom(h[1], h[2])) return null;
-  for (const m of s.m) if (!Array.isArray(m) || !Number.isInteger(m[0]) || !inRoom(m[1], m[2])) return null;
+export function checkSnapshot(s: any, room: { w: number; h: number; props: unknown[] }): Snapshot | null {
+  if (!s || !Number.isInteger(s.t) || !Array.isArray(s.h) || !Array.isArray(s.m) || !Array.isArray(s.p) || !Array.isArray(s.g) || !Array.isArray(s.c)) return null;
+  const inRoom = (x: any, y: any) => Number.isFinite(x) && Number.isFinite(y) && x >= -100 && y >= -100 && x <= room.w * 100 + 100 && y <= room.h * 100 + 100;
+  if (s.h.length > 32 || s.m.length > 96 || s.p.length > 200 || s.g.length > 200 || s.c.length > 64) return null;
+  for (const h of s.h) if (!Array.isArray(h) || h.length < 12 || typeof h[0] !== 'string' || !inRoom(h[1], h[2]) || !Array.isArray(h[11])
+    || !h.slice(3, 11).every((v: any) => Number.isFinite(v))) return null;
+  for (const m of s.m) if (!Array.isArray(m) || !Number.isInteger(m[0]) || !Number.isInteger(m[1]) || m[1] < 0 || m[1] >= SIM_KINDS.length || !inRoom(m[2], m[3])) return null;
+  for (const p of s.p) if (!Array.isArray(p) || !Number.isInteger(p[1]) || p[1] < 0 || p[1] >= PROJ_KINDS.length || !inRoom(p[2], p[3])) return null;
+  if (!s.g.every((i: any) => Number.isInteger(i) && i >= 0 && i < room.props.length)) return null;
+  if (!s.c.every((i: any) => Number.isInteger(i) && i >= 0 && i < room.props.length)) return null;
   return s as Snapshot;
+}
+
+/** Light check of an event from the network: known kind, and an object. The view treats fields defensively. */
+export function checkEvent(e: any): SimEvent | null {
+  return e && typeof e === 'object' && typeof e.k === 'string' && EVENT_KINDS.has(e.k) ? e as SimEvent : null;
 }

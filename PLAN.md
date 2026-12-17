@@ -3,7 +3,7 @@
 *Working title. A kids' tabletop adventure game for games.julicher.net, where the GM narrates and the world
 builds itself.*
 
-Status: milestones 0 and 1 built, depth features planned · Last updated 2026-12-17
+Status: milestones 0, 1 and 2 built · Last updated 2026-12-17 · Last updated 2026-12-17
 
 ---
 
@@ -270,6 +270,48 @@ Same few buttons for little kids; more to discover for older ones.
   becomes a playable hero right away: look from paper-doll parts (or a new sprite), and abilities picked
   from the ability list, kept to 2 to 4 buttons and the usual limits.
 
+## 6b. Quests, puzzles, traps, atmosphere and the monster list
+
+- **Quests (session objectives).** The GM sets a quest with a **Quest** button ("Find the Glimmer Jewel",
+  "Search for the Moon Orb", "Rescue the prince"), optionally with steps ("get the key", "open the tower").
+  Kids see it as a little scroll at the top of the screen they can tap any time; a gentle reminder pops up
+  now and then ("Psst... the orb!"). Kids can wander off and do other things; nothing forces them back.
+  Finishing it sets off a big party celebration and a storybook entry. The AI and the kid GM wizard can
+  suggest quests that fit the setting.
+- **Puzzle rooms.** Played like the fight rooms (run around together), but about figuring things out:
+  pressure plates that open gates while someone stands on them (teamwork: one holds, others go through),
+  levers and switches, push-the-block-onto-the-plate, light all the torches, hit the gongs in the order
+  painted on the wall, a key hidden in a pot that opens a locked door, a bridge that appears when every
+  hero stands on a coloured tile. Built from a small set of parts (plate, lever, gate, block, key, door,
+  torch, gong) the room builder, the AI and the wizard can combine.
+- **Traps: silly, never instantly deadly.** A plate goes *click*, everyone freezes, and an "uh-oh" 😬
+  pops up over whoever stepped on it. Then: spikes pop up (lose a heart, comic hop), an ice blast freezes
+  them in a block for a couple of seconds (friends can whack them free), a net drops, a bucket of slime
+  tips over them, or a **lightning bolt**: a cartoon zap, a skeleton x-ray flash, they collapse into a
+  little pile of ash... and climb back out coughing and dusting themselves off. Plus **mimics**: a treasure
+  chest that sprouts teeth and legs and chases you (it drops extra treasure when beaten). Traps can be
+  spotted by a sharp-eyed kid (a slightly odd floor tile) and disarmed or avoided.
+- **Atmosphere (ambient critters and gags).** Little things that make kids point and yell "did you see
+  that?": a puddle where an eye stalk pops up, blinks and ducks back in; a rat that peeks out of a hole
+  and scurries off; a torch that sneezes; a skull on a shelf that turns to watch you; a ghost that waves
+  and vanishes; mushrooms that wiggle when you walk past; bats that flap away when you get close. They
+  don't fight; they just make rooms feel alive. Each theme gets its own set.
+- **The monster list** (each built from paper-doll parts, all our own cute take):
+  - **Kobolds** (have them), **slimes**, **bats**, **goblins**.
+  - **Rats**, plus **giant rats** that are the size of a pony and very proud of it.
+  - **Skeletons** in kinds: sword, axe, **archer** (shoots from range), **sorcerer** (slow magic bolts,
+    raises a skeleton now and then).
+  - **Orcs**: our own hunched, scrappy, sneaky kind with crooked teeth and mismatched armour (not the big
+    muscly heroic type).
+  - **Ogres** (big, slow, smash the floor), **giants** (huge, step carefully).
+  - **Dragons**: small ones to fight (tiny wings, hiccup fire). And one **really big dragon** that isn't a
+    fight: it poses a riddle or a puzzle; get it wrong and it goes *FOOM*, leaving the party sooty,
+    smoking and blinking (no harm done), and they can try again.
+  - **People**: city guards (blow a whistle, chase you, give up when out of breath), bandits, a grumpy
+    wizard, pirates for ship rooms. Guards and other people don't have to be fought: they can be talked
+    to, sneaked past, or bribed with gold.
+  - **Mimics** (chests and barrels that bite).
+
 ## 7. Play scenes on the kids' devices
 
 1. **Lobby:** enter the code the GM reads out, pick or make a character.
@@ -407,8 +449,9 @@ Rooms are built on each device from the card and seed, so only small state updat
 |---|---|---|
 | 0 ✅ | **Skeleton** | Build pipeline, kids' and GM builds load in the preview server; GM hosts, kids join by code, see each other's names |
 | 1 ✅ | **One room, hand-written** | A room card in JSON becomes a tile map; 2+ kids run around in it, host-authoritative |
-| 2 | **Fighting and smashing** | Sword, fireball, bow, heal; kobolds chase and attack; hearts, knock-outs (cheering ghosts), room cleared; breakable barrels and crates with coin fountains (auto-collect, shared loot option, smash points); emotes (wave, cheer, dance, jump) |
+| 2 ✅ | **Fighting and smashing** | Sword, fireball, bow, heal; kobolds chase and attack; hearts, knock-outs (cheering ghosts), room cleared; breakable barrels and crates with coin fountains (auto-collect, shared loot option, smash points); emotes (wave, cheer, dance, jump) |
 | 2b | **Levels, gear, hats, pets** | Automatic experience plus GM awards, shiny level-up and upgrade picks; visible gear slots (capes, shoulder pads...), silly hats with small effects; the Ranger's hawk and a few pets |
+| 2d | **Quests, puzzles and traps** | Quest scroll and reminders; plates, levers, gates, blocks, keys; click-uh-oh traps (spikes, ice, lightning to ash pile), mimics; ambient critters |
 | 2c | **Combos and try anything** | Puddles, oil, ice and their reactions with fire and frost; the GM's "Try anything" dice roll |
 | 2a | **Library foundations** | Paper-doll monster system (body types, parts, palettes, sizes), behaviour set, procedural room builder, first 3 tile themes and 10 monsters |
 | 3 | **GM console, no AI** | Card editor and library, confirm queue, push rooms, give items, pause/end scene |

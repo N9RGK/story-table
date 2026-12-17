@@ -1,0 +1,113 @@
+// Milestone 2: the simulation on its own (no network): fighting, smashing, coins, ghosts, clearing.
+import { World, ABILITIES, Input, SimEvent } from '../src/game/sim';
+import { buildRoom } from '../src/game/room';
+import { checkRoomCard } from '../src/game/cards';
+
+let fails = 0;
+const ok = (c: any, m: string) => { console.log((c ? 'ok   ' : 'FAIL ') + m); if (!c) fails++; };
+const card = (o: any) => checkRoomCard({ size: [12, 10], theme: 'dungeon', exits: ['S'], clutter: 'none', ...o });
+const presses = new Map<string, Input>();
+const press = (w: World, id: string, i: number, mx = 0, my = 0) => {
+  const p = presses.get(id) || { mx: 0, my: 0, a: [0, 0, 0, 0], e: [0, 0] as [number, number] };
+  p.a = [...p.a]; p.a[i]++; p.mx = mx; p.my = my; presses.set(id, p); w.inputs.set(id, { ...p });
+};
+const run = (w: World, ticks: number) => { const ev: SimEvent[] = []; for (let i = 0; i < ticks; i++) ev.push(...w.step()); return ev; };
+
+// --- a warrior bonks a kobold to bits
+{
+  const w = new World(buildRoom(card({ creatures: [{ kind: 'kobold', count: 1 }] }), 7), 7, { shared: true });
+  w.addHero('sam', 'warrior'); w.addHero('evy', 'wizard');
+  const sam = w.heroes.get('sam')!, k = w.monsters[0];
+  k.x = sam.x + 0.9; k.y = sam.y; k.state = 'recover'; k.t = 99;
+  run(w, 1);                                  // baseline inputs
+  let ev: SimEvent[] = [];
+  for (let n = 0; n < 6 && k.hp > 0; n++) { press(w, 'sam', 0); ev.push(...run(w, 10)); k.x = sam.x + 0.9; k.y = sam.y; k.kx = k.ky = 0; }
+  ok(k.hp <= 0, 'the sword defeats a kobold in a couple of swings');
+  const d = ev.find(e => e.k === 'defeat') as any;
+  ok(d && d.coins === 3 && d.to.length === 2, 'defeat drops coins, shared to both heroes');
+  ok(ev.some(e => e.k === 'cleared'), 'beating the last monster clears the room');
+  ok(sam.bonks === 1, 'bonks are counted for bragging');
+}
+
+// --- smashing: barrels take two hits, crates one, coins fountain and are shared or not
+for (const shared of [true, false]) {
+  const room = buildRoom(card({ objects: [{ kind: 'crate', count: 3 }] }), 3);
+  const w = new World(room, 3, { shared });
+  w.addHero('sam', 'warrior'); w.addHero('evy', 'wizard');
+  const sam = w.heroes.get('sam')!;
+  run(w, 1);
+  let smashed = 0;
+  room.props.forEach((p, i) => {
+    if (p.kind !== 'crate') return;
+    sam.x = p.x - 0.8; sam.y = p.y; sam.ax = 1; sam.ay = 0;
+    w.monsters.length = 0;
+    press(w, 'sam', 0); const ev = run(w, 10);
+    if (ev.some(e => e.k === 'smash' && e.p === i)) smashed++;
+  });
+  const evy = w.heroes.get('evy')!;
+  const crates = room.props.filter(p => p.kind === 'crate').length;
+  ok(crates >= 2 && smashed === crates && sam.smashes === crates, `smashed all ${crates} crates (${shared ? 'shared' : 'finders keepers'})`);
+  ok(shared ? evy.gold > 0 || sam.gold > 0 : evy.gold === 0 && sam.gold > 0, shared ? 'shared loot: gold goes round' : 'finders keepers: the smasher keeps the gold');
+  ok(room.gone!.size === crates, 'smashed props are gone and stop blocking');
+}
+
+// --- every class's buttons work and respect cooldowns
+for (const cls of ['warrior', 'ranger', 'healer', 'wizard'] as const) {
+  const w = new World(buildRoom(card({ creatures: [{ kind: 'skeleton', count: 2 }] }), 11), 11);
+  w.addHero(cls, cls);
+  run(w, 1);
+  let used = 0;
+  ABILITIES[cls].forEach((a, i) => { press(w, cls, i); const ev = run(w, 1); if (ev.some(e => e.k === 'atk' && e.ab === a.id)) used++; });
+  press(w, cls, ABILITIES[cls].length - 1); const again = run(w, 1).some(e => e.k === 'atk');
+  ok(used === ABILITIES[cls].length, `${cls}: all ${ABILITIES[cls].length} buttons fire`);
+  ok(!again, `${cls}: pressing again too soon does nothing (cooldown)`);
+}
+
+// --- monsters fight back: hurt, ghost, revive by a friend, everyone bounces back
+{
+  const w = new World(buildRoom(card({ creatures: [{ kind: 'goblin', count: 1 }] }), 5), 5);
+  w.addHero('a', 'wizard'); w.addHero('b', 'warrior');
+  const a = w.heroes.get('a')!, b = w.heroes.get('b')!, g = w.monsters[0];
+  b.x = 10.5; b.y = 1.5; b.inv = 0; a.inv = 0;
+  let ev: SimEvent[] = [];
+  for (let i = 0; i < 400 && !a.ghost; i++) { g.x = a.x + 0.6; g.y = a.y; ev.push(...w.step()); }
+  ok(ev.some(e => e.k === 'hurt' && e.id === 'a') && a.ghost, 'the goblin chases, winds up, hits, and knocks out the wizard (a ghost)');
+  g.hp = 0;    // goblin goes home
+  b.x = a.x + 0.8; b.y = a.y;
+  ev = run(w, 40);
+  ok(!a.ghost && ev.some(e => e.k === 'rev' && e.id === 'a'), 'a friend standing next to a ghost brings them back');
+  a.ghost = true; b.ghost = true;
+  ev = run(w, 80);
+  ok(!a.ghost && !b.ghost && ev.some(e => e.k === 'bounce'), 'if everyone is a ghost, the whole party bounces back');
+}
+
+// --- a fireball blows up a crowd and props
+{
+  const room = buildRoom(card({ creatures: [{ kind: 'rat', count: 4 }], objects: [{ kind: 'pot', count: 2 }] }), 9);
+  const w = new World(room, 9);
+  w.addHero('z', 'wizard');
+  const z = w.heroes.get('z')!;
+  run(w, 1);
+  z.x = 3.5; z.y = 5.5;
+  for (const m of w.monsters) { m.x = 6.5 + Math.random() * 0.4; m.y = 5.5 + Math.random() * 0.4; m.state = 'recover'; m.t = 99; }
+  press(w, 'z', 1, 0, 0);
+  const ev = run(w, 30);
+  ok(ev.some(e => e.k === 'boom'), 'fireball goes KABOOM');
+  ok(ev.filter(e => e.k === 'defeat').length >= 3, `the blast defeats a crowd of rats (${ev.filter(e => e.k === 'defeat').length})`);
+}
+
+// --- surprises from barrels: roll lots of smashes and see goblins, chickens and showers
+{
+  const seen = new Set<string>();
+  for (let seed = 1; seed < 120; seed++) {
+    const room = buildRoom(card({ objects: [{ kind: 'pot', count: 4 }] }), seed);
+    const w = new World(room, seed);
+    w.addHero('s', 'warrior'); run(w, 1);
+    const s = w.heroes.get('s')!;
+    room.props.forEach((p, i) => { if (p.kind !== 'pot') return; s.x = p.x - 0.8; s.y = p.y; s.ax = 1; s.ay = 0; press(w, 's', 0); for (const e of run(w, 10)) if (e.k === 'smash' && e.surprise) seen.add(e.surprise); });
+  }
+  ok(seen.has('goblin') && seen.has('chicken') && seen.has('shower'), `barrels sometimes hide surprises (${[...seen].join(', ')})`);
+}
+
+console.log(fails ? `${fails} FAILED` : 'all passed');
+process.exit(fails ? 1 : 0);

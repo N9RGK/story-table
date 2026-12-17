@@ -42,7 +42,7 @@ let bEnded = false; b.on('endscene', () => bEnded = true);
 
 gm.startScene(PRESET_ROOMS[2]);    // Slimy cellar, has a chest
 ok(await until(() => aScene && !!a.room && a.room.w === 10), 'kids got the room and built it locally');
-ok(await until(() => !!aState && aState.h.length === 2 && aState.m.length === 9), 'kids get state with both heroes and 9 monsters');
+ok(await until(() => !!aState && aState.h.length === 2 && aState.m.length >= 9), 'kids get state with both heroes and the monsters');
 const t0 = aState!.t; await wait(1000);
 ok(aState!.t - t0 >= 15 && aState!.t - t0 <= 25, `state arrives about 20 times a second (${aState!.t - t0} ticks in 1 s)`);
 ok(JSON.stringify(a.room!.tiles) === JSON.stringify(gm.world!.room.tiles), 'kid room matches the GM room exactly');
@@ -51,19 +51,21 @@ ok(JSON.stringify(a.room!.tiles) === JSON.stringify(gm.world!.room.tiles), 'kid 
 const w = gm.world!;
 const chest = w.room.props.findIndex(p => p.kind === 'chest');
 const start = { ...w.heroes.get(evelyn.id)! };
-for (let i = 0; i < 300 && !events.some(e => e.kind === 'chest'); i++) {
+for (let i = 0; i < 300 && !events.some(e => e.k === 'chest'); i++) {
   const h = w.heroes.get(evelyn.id)!, p = w.room.props[chest];
   let mx = Math.sign(p.x - h.x), my = Math.sign(p.y - h.y);
   // wiggle around obstacles
   if (i % 40 > 30) { mx = (i % 80 > 40 ? 1 : -1); my = 0; }
-  a.sendInput({ mx, my, wave: false });
+  a.sendInput({ mx, my, a: [0, 0, 0, 0], e: [0, 0] });
   await wait(50);
 }
 const end = w.heroes.get(evelyn.id)!;
 ok(Math.hypot(end.x - start.x, end.y - start.y) > 1, 'Evelyn moved with her inputs');
-ok(events.some(e => e.kind === 'chest' && e.by === evelyn.id), 'walking into the chest opened it, and everyone heard');
-a.sendInput({ mx: 0, my: 0, wave: true });
-ok(await until(() => events.some(e => e.kind === 'wave' && e.by === evelyn.id)), 'waving works');
+ok(events.some(e => e.k === 'chest' && e.by === evelyn.id), 'walking into the chest opened it, and everyone heard');
+a.sendInput({ mx: 0, my: 0, a: [0, 0, 0, 0], e: [2, 1] });
+ok(await until(() => events.some(e => e.k === 'emote' && e.id === evelyn.id && e.e === 2)), 'dancing (an emote) works over the network');
+a.sendInput({ mx: 0, my: 0, a: [1, 0, 0, 0], e: [2, 1] });
+ok(await until(() => events.some(e => e.k === 'atk' && e.id === evelyn.id && e.ab === 'missile')), 'pressing a button casts a magic missile over the network');
 
 // Rejoin mid-scene: drop Sam's connection; he comes back into the same room.
 let bScene = 0; b.on('scene', () => bScene++);

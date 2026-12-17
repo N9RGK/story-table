@@ -4,7 +4,7 @@
 export const APP = 'story-table';
 /** Relay protocol version. 'dev' keeps test rooms away from real players; bump on any message change. */
 export const PROTO_VER: string = (globalThis as any).__STORY_TABLE_VER__ ?? 'dev';
-export const HELLO_V = 2;
+export const HELLO_V = 3;
 
 export const enum Msg {
   Hello = 1,      // kid -> GM    { v, hero }
@@ -18,7 +18,7 @@ export const enum Msg {
   EndScene = 9,   // GM -> all    {}
   Input = 10,     // kid -> GM    { mx, my, wave }
   State = 11,     // GM -> all    Snapshot, 20 times a second during a scene
-  Event = 12,     // GM -> all    { kind, ... } something fun happened (chest opened, wave)
+  Event = 12,     // GM -> all    { e: SimEvent[] }  everything fun that happened this tick
 }
 
 export const CLASSES = ['warrior', 'ranger', 'healer', 'wizard'] as const;
@@ -27,7 +27,7 @@ export const COLORS = ['red', 'orange', 'yellow', 'green', 'teal', 'blue', 'purp
 export type HeroColor = typeof COLORS[number];
 
 export interface Hero { id: string; name: string; cls: HeroClass; color: HeroColor; }
-export interface PartyMember extends Hero { peer: number; online: boolean; }
+export interface PartyMember extends Hero { peer: number; online: boolean; gold: number; }
 
 const enc = new TextEncoder(), dec = new TextDecoder();
 
@@ -74,7 +74,8 @@ export function checkParty(p: any): PartyMember[] | null {
   for (const m of p.heroes) {
     const h = checkHero(m);
     if (!h || !Number.isInteger(m.peer) || m.peer < 0 || m.peer > 254) return null;
-    out.push({ ...h, peer: m.peer, online: !!m.online });
+    const gold = Number.isInteger(m.gold) && m.gold >= 0 && m.gold < 1e9 ? m.gold : 0;
+    out.push({ ...h, peer: m.peer, online: !!m.online, gold });
   }
   return out;
 }

@@ -13,7 +13,7 @@ import { Meetpoint } from './meetpoint';
 import { Clock } from './clock';
 import { RoomCard, checkRoomCard } from '../game/cards';
 import { Room, buildRoom } from '../game/room';
-import { World, TICK_HZ, Snapshot, SimEvent, snapshot, checkSnapshot, Input } from '../game/sim';
+import { World, TICK_HZ, SimEvent, snapshot, checkSnapshot, checkEvent, Input, EMOTES } from '../game/sim';
 import {
   APP, PROTO_VER, HELLO_V, Msg, Hero, PartyMember, encode, decode, checkHero, checkParty, cleanText, newId,
 } from './protocol';
@@ -49,7 +49,7 @@ export class GmSession extends Emitter {
   world: World | null = null;
   private clock = new Clock(TICK_HZ, () => this.tick());
 
-  constructor(public opts: { table: string; gm: string; max: number; public: boolean; url?: string }) {
+  constructor(public opts: { table: string; gm: string; max: number; public: boolean; shared?: boolean; url?: string }) {
     super();
     this.mp = makeMeetpoint(opts.url);
   }
@@ -91,15 +91,21 @@ export class GmSession extends Emitter {
       if (old && old.online && old.peer !== from) this.mp.kick(old.peer);     // same hero on a new connection
       // Drop any other hero this peer had claimed.
       for (const [id, p] of this.party) if (p.peer === from && id !== hero.id) this.party.delete(id);
-      this.party.set(hero.id, { ...hero, peer: from, online: true });
+      this.party.set(hero.id, { ...hero, peer: from, online: true, gold: old?.gold ?? 0 });
       this.mp.send(from, encode(Msg.Welcome, { v: HELLO_V, table: this.opts.table, gm: this.opts.gm,
         scene: { caption: this.caption, room: this.scene } }));
-      if (this.world) { this.world.addHero(hero.id); this.mp.send(from, encode(Msg.State, snapshot(this.world))); }
+      if (this.world) { this.world.addHero(hero.id, hero.cls, old?.gold ?? 0); this.mp.send(from, encode(Msg.State, snapshot(this.world))); }
       this.changed();
     } else if (m.type === Msg.Input) {
       const hero = [...this.party.values()].find(p => p.peer === from && p.online);
       const num = (v: any) => (typeof v === 'number' && Number.isFinite(v) ? Math.max(-1, Math.min(1, v)) : 0);
-      if (hero && this.world) this.world.inputs.set(hero.id, { mx: num(m.body.mx), my: num(m.body.my), wave: !!m.body.wave });
+      const int = (v: any) => (Number.isInteger(v) && v >= 0 && v < 1e9 ? v : 0);
+      const a = Array.isArray(m.body.a) ? m.body.a : [];
+      const e = Array.isArray(m.body.e) ? m.body.e : [];
+      if (hero && this.world) this.world.inputs.set(hero.id, {
+        mx: num(m.body.mx), my: num(m.body.my), a: [int(a[0]), int(a[1]), int(a[2]), int(a[3])],
+        e: [Math.min(EMOTES.length - 1, int(e[0])), int(e[1])],
+      });
     } else if (m.type === Msg.Bye) {
       for (const [id, p] of this.party) if (p.peer === from) { this.party.delete(id); this.world?.removeHero(id); }
       this.changed();
@@ -130,15 +136,25 @@ export class GmSession extends Emitter {
     const card = checkRoomCard(cardIn);
     const seed = Math.floor(Math.random() * 2 ** 31);
     this.scene = { card, seed };
-    this.world = new World(buildRoom(card, seed), seed);
-    for (const p of this.party.values()) if (p.online) this.world.addHero(p.id);
+    this.world = new World(buildRoom(card, seed), seed, { shared: this.opts.shared ?? true });
+    for (const p of this.party.values()) if (p.online) this.world.addHero(p.id, p.cls, p.gold);
     this.broadcast(Msg.Scene, { card, seed });
     this.emit('scene', card, seed, this.world.room);
     this.sendState();
     this.clock.stop(); this.clock.start();
   }
 
+  /** Copies gold earned in the room back to the party (and tells everyone). */
+  private bank() {
+    if (!this.world) return;
+    for (const h of this.world.heroes.values()) { const p = this.party.get(h.id); if (p) p.gold = h.gold; }
+    this.changed();
+  }
+
+  reviveAll() { this.world?.reviveAll(); }
+
   endScene() {
+    this.bank();
     this.clock.stop();
     this.scene = null; this.world = null;
     this.broadcast(Msg.EndScene);
@@ -148,7 +164,11 @@ export class GmSession extends Emitter {
   private tick() {
     if (!this.world) return;
     const events = this.world.step();
-    for (const e of events) { this.broadcast(Msg.Event, e); this.emit('event', e); }
+    if (events.length) {
+      this.broadcast(Msg.Event, { e: events });                  // one message per tick, however busy
+      for (const e of events) this.emit('event', e);
+      if (events.some(e => e.k === 'cleared')) this.bank();
+    }
     this.sendState();
   }
   private sendState() {
@@ -280,8 +300,10 @@ export class KidSession extends Emitter {
         break;
       }
       case Msg.Event:
-        if (m.body.kind === 'chest' && Number.isInteger(m.body.i) && typeof m.body.by === 'string') this.emit('event', m.body as SimEvent);
-        if (m.body.kind === 'wave' && typeof m.body.by === 'string') this.emit('event', m.body as SimEvent);
+        if (this.room && Array.isArray(m.body.e)) for (const raw of m.body.e.slice(0, 100)) {
+          const e = checkEvent(raw);
+          if (e) this.emit('event', e as SimEvent);
+        }
         break;
       case Msg.Reject: this.offReject?.(String(m.body.why)); break;
       case Msg.Party: {
@@ -305,12 +327,12 @@ export class KidSession extends Emitter {
   /** Sends our controls to the GM: on change (at most 20 a second), and every 250 ms as a keep-alive. */
   sendInput(inp: Input) {
     const r = (v: number) => Math.round(v * 100) / 100;
-    const key = `${r(inp.mx)},${r(inp.my)},${inp.wave ? 1 : 0}`;
+    const key = `${r(inp.mx)},${r(inp.my)},${inp.a.join('.')},${inp.e.join('.')}`;
     const now = Date.now();
     const since = now - this.lastInputAt;
     if (key === this.lastInput ? since < 250 : since < 50) return;     // at most 20 a second
     this.lastInput = key; this.lastInputAt = now;
-    this.mp.send(0, encode(Msg.Input, { mx: r(inp.mx), my: r(inp.my), wave: inp.wave }));
+    this.mp.send(0, encode(Msg.Input, { mx: r(inp.mx), my: r(inp.my), a: inp.a, e: inp.e }));
   }
 
   /** Lost the room or the connection: find the table again (same code, or same table id in the list). */

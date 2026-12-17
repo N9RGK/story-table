@@ -160,7 +160,7 @@ function partyRow(party: PartyMember[]) {
   return h('div', { class: 'party' }, ...party.map(m =>
     h('div', { class: 'member' + (m.online ? '' : ' away') },
       heroPortrait(m.cls, m.color, 5), h('b', {}, m.name),
-      h('small', {}, m.online ? CLASS_INFO[m.cls].name : 'wandered off…'))));
+      h('small', {}, m.online ? `${CLASS_INFO[m.cls].name} · 🪙 ${m.gold}` : 'wandered off…'))));
 }
 
 // ---------------------------------------------------------------- kids' table
@@ -226,6 +226,7 @@ function gmSetupScreen() {
   const gm = h('input', { class: 'name-input', maxLength: 16, value: store.get('gmName', '') , placeholder: 'Your name' });
   const max = h('select', {}, ...[2, 3, 4, 5, 6, 8].map(n => h('option', { value: String(n), selected: n === 5 }, `${n} heroes`)));
   const pub = h('input', { type: 'checkbox', checked: true });
+  const shared = h('input', { type: 'checkbox', checked: store.get('shared', true) });
   screen(
     h('button', { class: 'back', onclick: lobbyScreen }, '← Back'),
     h('h1', {}, 'Open a table'),
@@ -233,16 +234,17 @@ function gmSetupScreen() {
     h('label', {}, 'Your name ', gm),
     h('label', {}, 'Up to ', max),
     h('label', { class: 'check' }, pub, ' Show in the list of tables (otherwise heroes need the code)'),
+    h('label', { class: 'check' }, shared, ' Shared loot: split all gold between everyone (the fastest smashers still get the bragging points)'),
     h('button', { class: 'btn big gm', onclick: () => {
       const t = cleanName(table.value, 32), g = cleanName(gm.value);
       if (!t || !g) return toast('Give the table and yourself a name.');
-      store.set('gmName', g);
-      gmTable({ table: t, gm: g, max: Number(max.value), public: pub.checked });
+      store.set('gmName', g); store.set('shared', shared.checked);
+      gmTable({ table: t, gm: g, max: Number(max.value), public: pub.checked, shared: shared.checked });
     } }, 'Open the table'),
   );
 }
 
-async function gmTable(opts: { table: string; gm: string; max: number; public: boolean }) {
+async function gmTable(opts: { table: string; gm: string; max: number; public: boolean; shared: boolean }) {
   const session = new GmSession(opts);
   const status = h('div', { class: 'status' }, 'Opening the table…');
   const codeBox = h('div', { class: 'code-box' }, '······');
@@ -257,7 +259,7 @@ async function gmTable(opts: { table: string; gm: string; max: number; public: b
     party.replaceChildren(p.length ? h('div', { class: 'party' }, ...p.map(m =>
       h('div', { class: 'member' + (m.online ? '' : ' away') },
         heroPortrait(m.cls, m.color, 5), h('b', {}, m.name),
-        h('small', {}, m.online ? CLASS_INFO[m.cls].name : 'away'),
+        h('small', {}, m.online ? `${CLASS_INFO[m.cls].name} · 🪙 ${m.gold}` : 'away'),
         h('button', { class: 'tiny', title: 'Remove from the table', onclick: () => {
           if (confirm(`Remove ${m.name} from the table?`)) session.remove(m.id);
         } }, '✕'))))
@@ -290,7 +292,10 @@ async function gmTable(opts: { table: string; gm: string; max: number; public: b
   session.on('scene', (card: RoomCard, _seed: number, room: Room) => {
     endView();
     rooms.hidden = true;
-    sceneBar.replaceChildren(h('b', {}, card.title), h('button', { class: 'btn', onclick: () => session.endScene() }, 'End scene'));
+    sceneBar.replaceChildren(h('b', {}, card.title),
+      h('span', { class: 'scene-btns' },
+        h('button', { class: 'btn ghostly', onclick: () => session.reviveAll() }, '💖 Revive everyone'),
+        h('button', { class: 'btn', onclick: () => session.endScene() }, 'End scene')));
     view = new RoomView(room, { party: () => [...session.party.values()] });
     stage.append(view.el);
   });

@@ -1,10 +1,13 @@
-// Draws a room and everyone in it, and (for kids) reads the controls: keyboard, or a touch joystick.
+// Draws a room and everyone in it, and (for kids) reads the controls: keyboard, or touch joystick and buttons.
 // Other bodies are drawn a little in the past, smoothly between the GM's updates; your own hero moves
 // instantly on your screen (predicted with the same movement code) and is nudged to the GM's truth.
+// All the juice lives here: coin fountains, poofs, BONK!s, ghosts, banners and the end-of-room tally.
 
 import type { Room } from '../game/room';
 import { T } from '../game/room';
-import { Input, NO_INPUT, Snapshot, SimEvent, stepHero } from '../game/sim';
+import {
+  Input, Snapshot, SimEvent, stepHero, ABILITIES, EMOTES, SIM_KINDS, PROJ_KINDS, HF, MF, HeroState,
+} from '../game/sim';
 import type { PartyMember } from '../net/protocol';
 import { floorTile, wallTile, doorTile, propSprite, monsterSprite } from '../gfx/art';
 import { heroSprite } from '../gfx/sprites';
@@ -12,37 +15,59 @@ import { heroSprite } from '../gfx/sprites';
 const TILE = 16;
 const INTERP_MS = 110;
 const MAX_PIXELS = 1920 * 1080;
+const EMOTE_ICONS = ['👋', '🙌', '💃', '🦘'];
+const EMOTE_WORDS = [['Hi!', 'Hello!', 'Yoo-hoo!'], ['Yay!', 'Woo!', 'Hooray!'], ['♪', '♫', '♪♫'], ['Boing!', 'Wheee!', 'Hup!']];
+const HIT_WORDS = ['BONK!', 'POW!', 'WHACK!', 'BOP!', 'THWACK!', 'ZAP!'];
 
-interface Effect { kind: 'text' | 'spark'; x: number; y: number; vx: number; vy: number; t: number; life: number; text?: string; color: string; }
+// Press counters live outside any one view, so a new room (or a rejoin) never re-sends an old press.
+const counters = new Map<string, { a: number[]; e: [number, number] }>();
+
+type Fx =
+  | { kind: 'text'; x: number; y: number; vy: number; t: number; life: number; text: string; color: string; size: number }
+  | { kind: 'spark'; x: number; y: number; vx: number; vy: number; t: number; life: number; color: string; size: number; grav: number }
+  | { kind: 'coin'; x: number; y: number; vx: number; vy: number; t: number; to: string; done: boolean }
+  | { kind: 'ring'; x: number; y: number; t: number; life: number; r: number; color: string }
+  | { kind: 'arc'; x: number; y: number; ax: number; ay: number; t: number; life: number; r: number; spread: number; color: string };
+
+interface HeroDraw { id: string; x: number; y: number; face: number; flags: number; hp: number; maxHp: number; emote: number; emoteT: number; revive: number; gold: number; cd: number[]; }
 
 export class RoomView {
   readonly el: HTMLDivElement;
   private cv: HTMLCanvasElement;
   private ctx: CanvasRenderingContext2D;
   private snaps: { at: number; s: Snapshot }[] = [];
-  private me?: { x: number; y: number; face: number; moving: boolean };
-  private input: Input = { ...NO_INPUT };
+  private me?: { x: number; y: number; face: number; moving: boolean; dash: HeroState['dash']; ghost: boolean };
+  private myState?: HeroDraw;
   private keys = new Set<string>();
   private stick: { id: number; ox: number; oy: number; x: number; y: number } | null = null;
-  private effects: Effect[] = [];
+  private fx: Fx[] = [];
   private raf = 0;
   private last = performance.now();
   private disposers: (() => void)[] = [];
   private stickEl?: HTMLDivElement;
   private knobEl?: HTMLDivElement;
-  private waveUntil = 0;
+  private abilityBtns: HTMLButtonElement[] = [];
+  private hud?: HTMLDivElement;
+  private shake = 0;
+  private drawn = new Map<string, { x: number; y: number }>();     // where heroes were drawn this frame (for coins)
+  private banner?: HTMLDivElement;
 
   constructor(private room: Room, private opts: {
     party: () => PartyMember[];
     myHeroId?: string;                       // set for kids: enables controls and prediction
     onInput?: (inp: Input) => void;
+    shared?: boolean;
   }) {
     this.el = document.createElement('div');
     this.el.className = 'room-view';
     this.cv = document.createElement('canvas');
     this.ctx = this.cv.getContext('2d')!;
     this.el.append(this.cv);
-    if (opts.myHeroId) this.controls();
+    room.gone = room.gone || new Set();
+    if (opts.myHeroId) {
+      if (!counters.has(opts.myHeroId)) counters.set(opts.myHeroId, { a: [0, 0, 0, 0], e: [0, 0] });
+      this.controls();
+    }
     const ro = new ResizeObserver(() => this.resize());
     ro.observe(this.el);
     this.disposers.push(() => ro.disconnect());
@@ -51,69 +76,201 @@ export class RoomView {
 
   dispose() { cancelAnimationFrame(this.raf); for (const d of this.disposers) d(); this.el.remove(); }
 
+  private get counter() { return counters.get(this.opts.myHeroId!)!; }
+  private member(id: string) { return this.opts.party().find(m => m.id === id); }
+
   pushState(s: Snapshot) {
     this.snaps.push({ at: performance.now(), s });
     if (this.snaps.length > 30) this.snaps.shift();
-    if (this.opts.myHeroId) {
-      const h = s.h.find(h => h[0] === this.opts.myHeroId);
-      if (h) {
-        const sx = h[1] / 100, sy = h[2] / 100;
-        if (!this.me) this.me = { x: sx, y: sy, face: h[3], moving: false };
-        else {
-          const err = Math.hypot(sx - this.me.x, sy - this.me.y);
-          if (err > 1.5) { this.me.x = sx; this.me.y = sy; }                     // way off: snap
-          else if (err > 0.05 && !this.me.moving) { this.me.x += (sx - this.me.x) * 0.3; this.me.y += (sy - this.me.y) * 0.3; }
-          else if (err > 0.6) { this.me.x += (sx - this.me.x) * 0.1; this.me.y += (sy - this.me.y) * 0.1; }
-        }
+    if (this.opts.myHeroId) this.room.gone = new Set(s.g);   // kids: keep collision in step for prediction (the GM's room is the real one)
+    const mine = this.opts.myHeroId ? s.h.find(h => h[0] === this.opts.myHeroId) : undefined;
+    if (mine) {
+      const sx = mine[1] / 100, sy = mine[2] / 100, flags = mine[4];
+      this.myState = { id: mine[0], x: sx, y: sy, face: mine[3], flags, hp: mine[5], maxHp: mine[6], emote: mine[7], emoteT: mine[8] / 10, revive: mine[9] / 10, gold: mine[10], cd: mine[11] };
+      if (!this.me) this.me = { x: sx, y: sy, face: mine[3], moving: false, dash: null, ghost: false };
+      else {
+        this.me.ghost = !!(flags & HF.ghost);
+        const err = Math.hypot(sx - this.me.x, sy - this.me.y);
+        if (err > 1.4 || flags & HF.dash) { this.me.x = sx; this.me.y = sy; }           // way off, or dashing: trust the GM
+        else if (err > 0.05 && !this.me.moving) { this.me.x += (sx - this.me.x) * 0.3; this.me.y += (sy - this.me.y) * 0.3; }
+        else if (err > 0.5) { this.me.x += (sx - this.me.x) * 0.12; this.me.y += (sy - this.me.y) * 0.12; }
       }
+      this.updateHud();
     }
   }
 
+  // ------------------------------------------------------------ events -> effects
+
   event(e: SimEvent) {
-    if (e.kind === 'chest') {
-      const p = this.room.props[e.i];
-      if (!p) return;
-      const who = this.opts.party().find(m => m.id === e.by)?.name || 'Someone';
-      const silly = ['BURP!', 'Ta-daa!', 'Ooh, shiny!', '*chest sneezes*', 'Hello, gold!'][e.i % 5];
-      this.fx({ kind: 'text', x: p.x, y: p.y - 0.8, vx: 0, vy: -0.6, t: 0, life: 1.8, text: silly, color: '#ffe066' });
-      this.fx({ kind: 'text', x: p.x, y: p.y - 0.2, vx: 0, vy: -0.4, t: 0, life: 1.8, text: `${who} found treasure`, color: '#ffffff' });
-      for (let i = 0; i < 14; i++) {
-        const a = Math.random() * Math.PI * 2, s = 1.5 + Math.random() * 2.5;
-        this.fx({ kind: 'spark', x: p.x, y: p.y - 0.3, vx: Math.cos(a) * s, vy: Math.sin(a) * s - 2, t: 0, life: 0.9, color: i % 3 ? '#f2c14e' : '#ffffff' });
+    const say = (x: number, y: number, text: string, color = '#ffffff', size = 1.4, life = 1.2) =>
+      this.add({ kind: 'text', x, y, vy: -0.7, t: 0, life, text, color, size });
+    const sparks = (x: number, y: number, n: number, colors: string[], speed = 3, grav = 6, size = 1) => {
+      for (let i = 0; i < n; i++) {
+        const a = Math.random() * Math.PI * 2, s = speed * (0.4 + Math.random() * 0.8);
+        this.add({ kind: 'spark', x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s - speed * 0.4, t: 0, life: 0.5 + Math.random() * 0.5,
+          color: colors[i % colors.length], size, grav });
       }
+    };
+    const coins = (x: number, y: number, n: number, to: string[]) => {
+      const show = Math.min(18, Math.max(1, n));
+      for (let i = 0; i < show; i++) {
+        const a = -Math.PI / 2 + (Math.random() - 0.5) * 2.2, s = 3 + Math.random() * 3;
+        this.add({ kind: 'coin', x, y: y - 0.3, vx: Math.cos(a) * s, vy: Math.sin(a) * s, t: -i * 0.02, to: to[i % to.length] || '', done: false });
+      }
+    };
+    const hp = (id: string) => this.drawn.get(id);
+    switch (e.k) {
+      case 'atk': {
+        const h = hp(e.id); if (!h) return;
+        const ax = Number(e.ax) || 0, ay = Number(e.ay) || 0;
+        if (e.ab === 'sword') this.add({ kind: 'arc', x: h.x, y: h.y - 0.3, ax, ay, t: 0, life: 0.18, r: 1.3, spread: 1.3, color: '#ffffff' });
+        else if (e.ab === 'bonk') this.add({ kind: 'arc', x: h.x, y: h.y - 0.3, ax, ay, t: 0, life: 0.15, r: 1.0, spread: 1.0, color: '#ffd6f0' });
+        else if (e.ab === 'bash') sparks(h.x, h.y, 8, ['#d8cfbd', '#a99f8e'], 2.5, 2);
+        else if (e.ab === 'frost') for (let i = 0; i < 16; i++) {
+          const a = Math.atan2(ay, ax) + (Math.random() - 0.5) * 1.4, s = 3 + Math.random() * 3;
+          this.add({ kind: 'spark', x: h.x, y: h.y - 0.3, vx: Math.cos(a) * s, vy: Math.sin(a) * s, t: 0, life: 0.5, color: i % 2 ? '#bff3ff' : '#ffffff', size: 1.4, grav: 0 });
+        }
+        else if (e.ab === 'heal') this.add({ kind: 'ring', x: h.x, y: h.y - 0.2, t: 0, life: 0.6, r: 3, color: '#ff8fc8' });
+        else if (e.ab === 'bubble') this.add({ kind: 'ring', x: h.x, y: h.y - 0.2, t: 0, life: 0.6, r: 2.6, color: '#9fe7ff' });
+        else if (e.ab === 'blink') sparks(h.x, h.y - 0.3, 12, ['#b48cff', '#ffffff'], 2, 0, 1.2);
+        else if (e.ab === 'dash') sparks(h.x, h.y, 6, ['#ffffff', '#d8cfbd'], 1.5, 0);
+        return;
+      }
+      case 'hit': {
+        if (e.i < 0) {                                   // a prop got whacked but didn't break yet
+          const p = this.room.props[-1 - e.i]; if (p) sparks(p.x, p.y - 0.3, 5, ['#c48a4a', '#f2d29a'], 2.5);
+          return;
+        }
+        const m = this.monsterPos(e.i); if (!m) return;
+        if (Math.random() < 0.45) say(m.x + (Math.random() - 0.5) * 0.6, m.y - 1, HIT_WORDS[Math.floor(Math.random() * HIT_WORDS.length)], '#ffe066', 1.2, 0.7);
+        sparks(m.x, m.y - 0.4, 6, ['#ffffff', '#ffe066'], 3);
+        if (m.boss) this.shake = Math.max(this.shake, 0.15);
+        return;
+      }
+      case 'hurt': { const h = hp(e.id); if (h) { say(h.x, h.y - 1.2, 'Ouch!', '#ff8a8a', 1.2, 0.8); sparks(h.x, h.y - 0.4, 6, ['#ff6b6b', '#ffffff'], 2.5); }
+        if (e.id === this.opts.myHeroId) { this.shake = Math.max(this.shake, 0.2); this.flashHurt(); } return; }
+      case 'ko': { const h = hp(e.id); if (h) { say(h.x, h.y - 1.3, 'Oopsie!', '#cfe4ff', 1.5, 1.5); sparks(h.x, h.y - 0.4, 14, ['#ffffff', '#cfe4ff'], 2, -1, 1.3); } return; }
+      case 'rev': { const h = hp(e.id); if (h) { say(h.x, h.y - 1.3, 'I\'m back!', '#a8ffb0', 1.4, 1.2); sparks(h.x, h.y - 0.4, 16, ['#ffe066', '#a8ffb0', '#ffffff'], 3); } return; }
+      case 'heal': { const h = hp(e.id); if (h) { say(h.x, h.y - 1.2, '+♥♥', '#ff8fc8', 1.2, 0.9); sparks(h.x, h.y - 0.4, 6, ['#ff8fc8'], 1.5, -2, 1.3); } return; }
+      case 'defeat':
+        sparks(e.x, e.y - 0.3, 16, ['#ffffff', '#d8d0e8', '#b9aecf'], 2.5, -1, 1.6);
+        say(e.x, e.y - 1, String(e.say || 'Ow!').slice(0, 20), '#ffffff', 1.3, 1.3);
+        coins(e.x, e.y, Number(e.coins) || 0, Array.isArray(e.to) ? e.to : []);
+        return;
+      case 'smash': {
+        const p = this.room.props[e.p]; if (!p) return;
+        const debris = p.kind === 'pot' ? ['#d9774a', '#a84e2e'] : p.kind === 'bush' ? ['#3f9446', '#5fbf5f'] : ['#c48a4a', '#9a6436', '#f2d29a'];
+        sparks(p.x, p.y - 0.3, 14, debris, 3.5, 8, 1.4);
+        coins(p.x, p.y, Number(e.coins) || 0, Array.isArray(e.to) ? e.to : []);
+        if (e.surprise === 'goblin') say(p.x, p.y - 1.2, 'EEK! A goblin!', '#a8ff8a', 1.5, 1.6);
+        else if (e.surprise === 'chicken') say(p.x, p.y - 1.2, 'Bawk?', '#ffffff', 1.5, 1.4);
+        else if (e.surprise === 'shower') { say(p.x, p.y - 1.2, 'JACKPOT!', '#ffe066', 1.9, 1.6); this.shake = 0.15; }
+        return;
+      }
+      case 'chest': {
+        const p = this.room.props[e.p]; if (!p) return;
+        const who = this.member(e.by)?.name || 'Someone';
+        say(p.x, p.y - 1.1, ['BURP!', 'Ta-daa!', 'Ooh, shiny!', '*chest sneezes*', 'Hello, gold!'][e.p % 5], '#ffe066', 1.6, 1.8);
+        say(p.x, p.y - 0.5, `${who} found treasure!`, '#ffffff', 1.1, 1.8);
+        sparks(p.x, p.y - 0.3, 14, ['#f2c14e', '#ffffff'], 3);
+        coins(p.x, p.y, Number(e.coins) || 0, Array.isArray(e.to) ? e.to : []);
+        return;
+      }
+      case 'boom':
+        this.add({ kind: 'ring', x: e.x, y: e.y, t: 0, life: 0.35, r: 1.8, color: '#ffb347' });
+        sparks(e.x, e.y, 26, ['#ffd34d', '#ff7a2f', '#ff4040', '#ffffff'], 5, 2, 1.8);
+        say(e.x, e.y - 0.8, 'KABOOM!', '#ffb347', 1.8, 0.9);
+        this.shake = Math.max(this.shake, 0.3);
+        return;
+      case 'bawk': { const m = this.monsterPos(e.i); if (m) { say(m.x, m.y - 1, 'BAWK!!', '#ffffff', 1.5, 1); sparks(m.x, m.y - 0.4, 8, ['#ffffff'], 2, 1, 1.2); } return; }
+      case 'escape': { const m = this.monsterPos(e.i); if (m) { say(m.x, m.y - 1, 'Byeee!', '#a8ff8a', 1.3, 1.2); sparks(m.x, m.y - 0.3, 10, ['#ffffff', '#d8d0e8'], 2, -1, 1.4); } return; }
+      case 'emote': {
+        const h = hp(e.id); if (!h) return;
+        if (e.e === 1) sparks(h.x, h.y - 1, 16, ['#ff6b8a', '#ffe066', '#6fdc6a', '#4a8cf0', '#b48cff'], 3.5, 5, 1.2);
+        return;
+      }
+      case 'bounce': this.showBanner('Everyone bounces back!', 'Phew! Try again!', 2200); return;
+      case 'cleared': this.showTally(Array.isArray(e.tally) ? e.tally : []); return;
     }
   }
-  private fx(e: Effect) { this.effects.push(e); if (this.effects.length > 200) this.effects.shift(); }
+  private add(f: Fx) { this.fx.push(f); if (this.fx.length > 400) this.fx.shift(); }
+
+  private monsterPos(i: number) {
+    const s = this.snaps[this.snaps.length - 1]?.s;
+    const m = s?.m.find(m => m[0] === i);
+    return m ? { x: m[2] / 100, y: m[3] / 100, boss: !!(m[5] & MF.boss) } : null;
+  }
+
+  private flashHurt() {
+    this.el.classList.remove('hurt'); void this.el.offsetWidth; this.el.classList.add('hurt');
+  }
+
+  private showBanner(title: string, sub: string, ms: number) {
+    this.banner?.remove();
+    const b = document.createElement('div');
+    b.className = 'banner';
+    b.innerHTML = `<b></b><small></small>`;
+    (b.firstChild as HTMLElement).textContent = title; (b.lastChild as HTMLElement).textContent = sub;
+    this.el.append(b);
+    this.banner = b;
+    setTimeout(() => b.remove(), ms);
+  }
+
+  private showTally(tally: [string, number, number, number][]) {
+    this.banner?.remove();
+    const b = document.createElement('div');
+    b.className = 'banner tally';
+    const t = document.createElement('b'); t.textContent = 'ROOM CLEARED!';
+    b.append(t);
+    const rows = tally.map(([id, gold, smashes, bonks]) => ({ name: this.member(id)?.name || '?', gold, smashes, bonks }))
+      .sort((a, b) => b.smashes + b.bonks - (a.smashes + a.bonks));
+    const top = rows[0];
+    for (const r of rows) {
+      const row = document.createElement('div');
+      row.className = 'tally-row';
+      const silly = r === top && rows.length > 1 ? ' 👑' : '';
+      row.textContent = `${r.name}${silly}: 💥 ${r.smashes} smashed · 👊 ${r.bonks} bonked · 🪙 ${r.gold}`;
+      b.append(row);
+    }
+    const tap = document.createElement('small'); tap.textContent = 'Tap to close';
+    b.append(tap);
+    b.addEventListener('pointerdown', e => { e.stopPropagation(); b.remove(); });
+    this.el.append(b);
+    this.banner = b;
+    setTimeout(() => b.remove(), 9000);
+  }
 
   // ------------------------------------------------------------ controls
 
   private controls() {
+    const KEY_ABILITY: Record<string, number> = { ' ': 0, j: 0, k: 1, l: 2, i: 3 };
+    const KEY_EMOTE: Record<string, number> = { '1': 0, '2': 1, '3': 2, '4': 3 };
     const onKey = (e: KeyboardEvent, down: boolean) => {
+      if ((e.target as HTMLElement)?.tagName === 'INPUT' || (e.target as HTMLElement)?.tagName === 'TEXTAREA') return;
       const k = e.key.toLowerCase();
-      if (['arrowup', 'arrowdown', 'arrowleft', 'arrowright', 'w', 'a', 's', 'd', ' '].includes(k)) {
-        if ((e.target as HTMLElement)?.tagName === 'INPUT') return;
+      if (['arrowup', 'arrowdown', 'arrowleft', 'arrowright', 'w', 'a', 's', 'd'].includes(k)) {
         e.preventDefault();
         if (down) this.keys.add(k); else this.keys.delete(k);
-        if (k === ' ' && down) this.wave();
-      }
+      } else if (down && !e.repeat && k in KEY_ABILITY) { e.preventDefault(); this.press(KEY_ABILITY[k]); }
+      else if (down && !e.repeat && k in KEY_EMOTE) this.emote(KEY_EMOTE[k]);
     };
     const kd = (e: KeyboardEvent) => onKey(e, true), ku = (e: KeyboardEvent) => onKey(e, false);
     const blur = () => this.keys.clear();
     addEventListener('keydown', kd); addEventListener('keyup', ku); addEventListener('blur', blur);
     this.disposers.push(() => { removeEventListener('keydown', kd); removeEventListener('keyup', ku); removeEventListener('blur', blur); });
 
-    // Touch joystick: put a thumb down anywhere on the left two thirds of the room and drag.
+    // Touch joystick: put a thumb down anywhere on the left part of the room and drag.
     this.stickEl = document.createElement('div'); this.stickEl.className = 'stick';
     this.knobEl = document.createElement('div'); this.knobEl.className = 'knob';
     this.stickEl.append(this.knobEl);
     this.el.append(this.stickEl);
     const R = 48;
     const down = (e: PointerEvent) => {
-      if (this.stick || e.pointerType === 'mouse' && e.button !== 0) return;
+      if (this.stick || (e.pointerType === 'mouse' && e.button !== 0)) return;
       const rect = this.el.getBoundingClientRect();
-      if (e.clientX - rect.left > rect.width * 0.67 && e.pointerType !== 'mouse') return;
+      if (e.pointerType !== 'mouse' && e.clientX - rect.left > rect.width * 0.6) return;
       this.stick = { id: e.pointerId, ox: e.clientX, oy: e.clientY, x: 0, y: 0 };
-      this.el.setPointerCapture?.(e.pointerId);
+      try { this.el.setPointerCapture(e.pointerId); } catch {}
       Object.assign(this.stickEl!.style, { display: 'block', left: `${e.clientX - rect.left - R}px`, top: `${e.clientY - rect.top - R}px` });
       this.knobEl!.style.transform = 'translate(0px,0px)';
     };
@@ -134,13 +291,53 @@ export class RoomView {
     this.el.addEventListener('pointerup', up);
     this.el.addEventListener('pointercancel', up);
 
-    const btn = document.createElement('button');
-    btn.className = 'act-btn wave-btn'; btn.textContent = '👋'; btn.title = 'Wave (space)';
-    btn.addEventListener('pointerdown', e => { e.stopPropagation(); e.preventDefault(); this.wave(); });
-    this.el.append(btn);
+    // HUD: hearts and coins, ability buttons, emotes.
+    const me = this.member(this.opts.myHeroId!);
+    const abilities = me ? ABILITIES[me.cls] : [];
+    this.hud = document.createElement('div'); this.hud.className = 'hud';
+    this.el.append(this.hud);
+    const pad = document.createElement('div'); pad.className = 'pad n' + abilities.length;
+    abilities.forEach((a, i) => {
+      const b = document.createElement('button');
+      b.className = 'act-btn a' + i; b.innerHTML = `<span>${a.icon}</span><i></i>`; b.title = `${a.name} (${['Space', 'K', 'L', 'I'][i]})`;
+      b.addEventListener('pointerdown', e => { e.stopPropagation(); e.preventDefault(); this.press(i); b.classList.add('pressed'); });
+      b.addEventListener('pointerup', () => b.classList.remove('pressed'));
+      b.addEventListener('pointerleave', () => b.classList.remove('pressed'));
+      pad.append(b);
+      this.abilityBtns.push(b);
+    });
+    this.el.append(pad);
+    const emotes = document.createElement('div'); emotes.className = 'emotes';
+    const toggle = document.createElement('button'); toggle.className = 'emote-toggle'; toggle.textContent = '😀'; toggle.title = 'Emotes (1-4)';
+    const menu = document.createElement('div'); menu.className = 'emote-menu'; menu.hidden = true;
+    EMOTES.forEach((name, i) => {
+      const b = document.createElement('button'); b.textContent = EMOTE_ICONS[i]; b.title = name;
+      b.addEventListener('pointerdown', e => { e.stopPropagation(); e.preventDefault(); this.emote(i); menu.hidden = true; });
+      menu.append(b);
+    });
+    toggle.addEventListener('pointerdown', e => { e.stopPropagation(); e.preventDefault(); menu.hidden = !menu.hidden; });
+    emotes.append(menu, toggle);
+    this.el.append(emotes);
   }
 
-  private wave() { this.waveUntil = performance.now() + 300; }
+  private press(i: number) { this.counter.a[i] = (this.counter.a[i] + 1) % 1e6; }
+  private emote(i: number) { this.counter.e = [i, (this.counter.e[1] + 1) % 1e6]; }
+
+  private updateHud() {
+    const s = this.myState; if (!s || !this.hud) return;
+    const hearts = '♥'.repeat(Math.max(0, s.hp)) + '♡'.repeat(Math.max(0, s.maxHp - s.hp));
+    this.hud.innerHTML = '';
+    const h = document.createElement('span'); h.className = 'hearts' + (s.flags & HF.ghost ? ' ghost' : ''); h.textContent = s.flags & HF.ghost ? '👻 find a friend!' : hearts;
+    const g = document.createElement('span'); g.className = 'gold'; g.textContent = `🪙 ${s.gold}`;
+    this.hud.append(h, g);
+    const me = this.member(s.id);
+    const abilities = me ? ABILITIES[me.cls] : [];
+    this.abilityBtns.forEach((b, i) => {
+      const left = (s.cd[i] || 0) / 10, full = abilities[i]?.cd || 1;
+      (b.lastChild as HTMLElement).style.height = `${Math.min(100, (left / full) * 100)}%`;
+      b.disabled = !!(s.flags & HF.ghost);
+    });
+  }
 
   private readInput(): Input {
     let mx = 0, my = 0;
@@ -150,7 +347,8 @@ export class RoomView {
     if (k.has('w') || k.has('arrowup')) my -= 1;
     if (k.has('s') || k.has('arrowdown')) my += 1;
     if (this.stick) { mx = this.stick.x; my = this.stick.y; if (Math.hypot(mx, my) < 0.2) mx = my = 0; }
-    return { mx, my, wave: performance.now() < this.waveUntil };
+    const c = this.counter;
+    return { mx, my, a: [...c.a], e: [c.e[0], c.e[1]] };
   }
 
   // ------------------------------------------------------------ drawing
@@ -163,7 +361,7 @@ export class RoomView {
     this.cv.width = Math.round(r.width * dpr); this.cv.height = Math.round(r.height * dpr);
     this.cv.style.width = r.width + 'px'; this.cv.style.height = r.height + 'px';
     const fit = Math.min(this.cv.width / (this.room.w * TILE), this.cv.height / ((this.room.h + 0.6) * TILE));
-    this.scale = fit >= 2 && Math.floor(fit) / fit > 0.85 ? Math.floor(fit) : fit;   // crisp whole-number pixels unless that wastes the screen
+    this.scale = fit >= 2 && Math.floor(fit) / fit > 0.85 ? Math.floor(fit) : fit;
   }
 
   private frame(now: number) {
@@ -171,15 +369,14 @@ export class RoomView {
     const dt = Math.min(0.1, (now - this.last) / 1000);
     this.last = now;
     if (this.opts.myHeroId) {
-      this.input = this.readInput();
-      this.opts.onInput?.(this.input);
-      if (this.me) stepHero(this.room, this.me, this.input, dt);
+      const input = this.readInput();
+      this.opts.onInput?.(input);
+      if (this.me) stepHero(this.room, this.me, input, dt);
     }
     this.draw(now, dt);
   }
 
   private bodies(now: number) {
-    // Interpolate between the two snapshots around (now - INTERP_MS).
     const target = now - INTERP_MS;
     const sn = this.snaps;
     if (!sn.length) return null;
@@ -187,15 +384,19 @@ export class RoomView {
     for (let i = sn.length - 1; i > 0; i--) if (sn[i - 1].at <= target) { a = sn[i - 1]; b = sn[i]; break; }
     const f = b.at === a.at ? 1 : Math.max(0, Math.min(1, (target - a.at) / (b.at - a.at)));
     const lerp = (p: number, q: number) => (p + (q - p) * f) / 100;
-    const heroes = b.s.h.map(hb => {
+    const heroes: HeroDraw[] = b.s.h.map(hb => {
       const ha = a.s.h.find(h => h[0] === hb[0]) || hb;
-      return { id: hb[0], x: lerp(ha[1], hb[1]), y: lerp(ha[2], hb[2]), face: hb[3], moving: !!hb[4], wave: hb[5] / 10 };
+      return { id: hb[0], x: lerp(ha[1], hb[1]), y: lerp(ha[2], hb[2]), face: hb[3], flags: hb[4], hp: hb[5], maxHp: hb[6], emote: hb[7], emoteT: hb[8] / 10, revive: hb[9] / 10, gold: hb[10], cd: hb[11] };
     });
     const monsters = b.s.m.map(mb => {
       const ma = a.s.m.find(m => m[0] === mb[0]) || mb;
-      return { i: mb[0], x: lerp(ma[1], mb[1]), y: lerp(ma[2], mb[2]), face: mb[3] };
+      return { i: mb[0], kind: SIM_KINDS[mb[1]] || 'kobold', x: lerp(ma[2], mb[2]), y: lerp(ma[3], mb[3]), face: mb[4], flags: mb[5], hp: mb[6], maxHp: mb[7] };
     });
-    return { heroes, monsters, open: new Set(b.s.c) };
+    const projectiles = b.s.p.map(pb => {
+      const pa = a.s.p.find(p => p[0] === pb[0]) || pb;
+      return { kind: PROJ_KINDS[pb[1]] || 'arrow', x: lerp(pa[2], pb[2]), y: lerp(pa[3], pb[3]), dx: pb[2] - pa[2], dy: pb[3] - pa[3] };
+    });
+    return { heroes, monsters, projectiles, open: new Set(b.s.c), gone: new Set(b.s.g) };
   }
 
   private draw(now: number, dt: number) {
@@ -203,12 +404,14 @@ export class RoomView {
     const W = this.cv.width, H = this.cv.height, s = this.scale;
     ctx.imageSmoothingEnabled = false;
     ctx.fillStyle = '#1b1428'; ctx.fillRect(0, 0, W, H);
-    const ox = Math.round((W - room.w * TILE * s) / 2), oy = Math.round((H - room.h * TILE * s) / 2 + TILE * s * 0.3);
+    this.shake = Math.max(0, this.shake - dt);
+    const sh = this.shake > 0 ? this.shake * 30 * s / 3 : 0;
+    const ox = Math.round((W - room.w * TILE * s) / 2 + (Math.random() - 0.5) * sh);
+    const oy = Math.round((H - room.h * TILE * s) / 2 + TILE * s * 0.3 + (Math.random() - 0.5) * sh);
     const P = (x: number) => Math.round(x * TILE * s);
     const theme = room.card.theme;
     const frame = Math.floor(now / 250);
 
-    // Ground and walls.
     for (let y = 0; y < room.h; y++) for (let x = 0; x < room.w; x++) {
       const t = room.tiles[y * room.w + x], v = room.deco[y * room.w + x];
       const img = t === T.Wall ? wallTile(theme, v, y + 1 < room.h && room.tiles[(y + 1) * room.w + x] !== T.Wall)
@@ -216,72 +419,183 @@ export class RoomView {
       ctx.drawImage(img, ox + P(x), oy + P(y), P(1), P(1));
     }
 
-    // Everything that stands up, drawn back to front.
     const b = this.bodies(now);
     type D = { y: number; draw: () => void };
     const list: D[] = [];
-    room.props.forEach((p, i) => list.push({ y: p.y, draw: () => {
-      const img = propSprite(p.kind, b?.open.has(i) ?? false, frame);
-      ctx.drawImage(img, ox + P(p.x - 0.5), oy + P(p.y - 0.75), P(1), P(1));
-    } }));
+    room.props.forEach((p, i) => {
+      if (b?.gone.has(i)) return;
+      list.push({ y: p.y, draw: () => {
+        const img = propSprite(p.kind, b?.open.has(i) ?? false, frame);
+        ctx.drawImage(img, ox + P(p.x - 0.5), oy + P(p.y - 0.75), P(1), P(1));
+      } });
+    });
+    this.drawn.clear();
     if (b) {
       for (const m of b.monsters) {
-        const spec = room.monsters[m.i];
-        if (!spec) continue;
-        const size = spec.boss ? 1.5 : 1;
+        const boss = !!(m.flags & MF.boss), tiny = !!(m.flags & MF.tiny);
+        const size = boss ? 1.5 : tiny ? 0.6 : 1;
+        const name = boss ? room.monsters[m.i]?.name : undefined;
         list.push({ y: m.y, draw: () => {
-          const img = monsterSprite(spec.kind, spec.boss, frame + m.i);
-          const bob = spec.kind === 'bat' ? Math.sin(now / 150 + m.i) * 0.15 - 0.3 : 0;
+          const img = monsterSprite(m.kind, boss, frame + m.i);
+          const bob = m.kind === 'bat' ? Math.sin(now / 150 + m.i) * 0.15 - 0.3 : 0;
+          const windup = !!(m.flags & MF.windup);
+          const lean = windup ? Math.sin(now / 40) * 0.04 : 0;
           this.shadow(ox + P(m.x), oy + P(m.y + 0.15), P(0.35 * size));
-          this.sprite(img, ox + P(m.x), oy + P(m.y - 0.55 * size + bob), P(size), m.face < 0);
-          if (spec.boss && spec.name) this.label(spec.name, ox + P(m.x), oy + P(m.y - 0.6 * size - 0.05), '#ffd34d');
+          this.sprite(img, ox + P(m.x + lean), oy + P(m.y - 0.55 * size + bob), P(size), m.face < 0, 1, m.flags & MF.hit ? 'white' : m.flags & MF.frozen ? 'ice' : windup ? 'red' : '');
+          if (windup) this.label('!', ox + P(m.x), oy + P(m.y - 0.6 * size - 0.15), '#ff5050', 1.6);
+          if (m.flags & MF.flee && m.kind !== 'chicken' && frame % 4 < 2) this.label('Eek!', ox + P(m.x), oy + P(m.y - 0.7), '#a8ff8a', 0.9);
+          if (name) this.label(name, ox + P(m.x), oy + P(m.y - 0.6 * size - 0.05), '#ffd34d');
+          if (m.hp < m.maxHp && m.kind !== 'chicken') this.bar(ox + P(m.x), oy + P(m.y + 0.3), P(boss ? 1.2 : 0.7), m.hp / m.maxHp);
         } });
       }
+      for (const p of b.projectiles) list.push({ y: p.y, draw: () => this.projectile(p, ox, oy, P, now) });
       const party = this.opts.party();
       for (const h of b.heroes) {
         const mine = h.id === this.opts.myHeroId;
         const pos = mine && this.me ? this.me : h;
         const member = party.find(p => p.id === h.id);
         if (!member) continue;
-        list.push({ y: pos.y, draw: () => {
-          const moving = mine && this.me ? this.me.moving : h.moving;
-          const hop = moving ? Math.abs(Math.sin(now / 90)) * 0.12 : 0;
-          const squash = moving ? 1 + Math.sin(now / 45) * 0.04 : 1;
-          this.shadow(ox + P(pos.x), oy + P(pos.y + 0.15), P(0.32));
-          this.sprite(heroSprite(member.cls, member.color), ox + P(pos.x), oy + P(pos.y - 0.6 - hop), P(1), (mine && this.me ? this.me.face : h.face) < 0, squash);
-          this.label(member.name, ox + P(pos.x), oy + P(pos.y - 0.62 - hop), mine ? '#ffe066' : '#ffffff');
-          if (h.wave > 0) this.bubble(['Hi!', 'Hooray!', 'Yo!', 'Hee hee!'][h.id.charCodeAt(0) % 4], ox + P(pos.x), oy + P(pos.y - 1.05));
-        } });
+        this.drawn.set(h.id, { x: pos.x, y: pos.y });
+        list.push({ y: pos.y, draw: () => this.hero(h, member, pos, mine, ox, oy, P, now) });
       }
     }
     list.sort((p, q) => p.y - q.y).forEach(d => d.draw());
 
-    // Night: darkness with warm light around campfires, torches and heroes.
-    if (room.card.night && b) {
-      const dark = this.darkness(W, H);
-      const g = dark.getContext('2d')!;
-      g.globalCompositeOperation = 'source-over';
-      g.fillStyle = 'rgba(8,6,28,0.82)'; g.clearRect(0, 0, W, H); g.fillRect(0, 0, W, H);
-      g.globalCompositeOperation = 'destination-out';
-      const light = (x: number, y: number, r: number) => {
-        const gr = g.createRadialGradient(x, y, 0, x, y, r);
-        gr.addColorStop(0, 'rgba(0,0,0,1)'); gr.addColorStop(1, 'rgba(0,0,0,0)');
-        g.fillStyle = gr; g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.fill();
-      };
-      for (const p of room.props) if (p.kind === 'campfire' || p.kind === 'torch')
-        light(ox + P(p.x), oy + P(p.y), P(p.kind === 'campfire' ? 3.6 + Math.sin(now / 120) * 0.15 : 2.2));
-      for (const h of b.heroes) light(ox + P(h.x), oy + P(h.y - 0.4), P(1.5));
-      ctx.drawImage(dark, 0, 0);
-    }
-
-    // Effects.
-    for (const e of this.effects) {
-      e.t += dt; e.x += e.vx * dt; e.y += e.vy * dt;
-      if (e.kind === 'spark') { e.vy += 6 * dt; ctx.fillStyle = e.color; ctx.fillRect(ox + P(e.x), oy + P(e.y), Math.max(2, s * 2), Math.max(2, s * 2)); }
-      else { ctx.globalAlpha = Math.max(0, 1 - e.t / e.life); this.label(e.text!, ox + P(e.x), oy + P(e.y), e.color, 1.6); ctx.globalAlpha = 1; }
-    }
-    this.effects = this.effects.filter(e => e.t < e.life);
+    if (room.card.night && b) this.night(W, H, ox, oy, P, now, b.heroes, b.projectiles);
+    this.effects(dt, ox, oy, P, s);
   }
+
+  private hero(h: HeroDraw, member: PartyMember, pos: { x: number; y: number }, mine: boolean, ox: number, oy: number, P: (x: number) => number, now: number) {
+    const ctx = this.ctx;
+    const ghost = !!(h.flags & HF.ghost);
+    const moving = mine && this.me ? this.me.moving : !!(h.flags & HF.moving);
+    const face = mine && this.me ? this.me.face : h.face;
+    let hop = moving ? Math.abs(Math.sin(now / 90)) * 0.12 : 0, squash = moving ? 1 + Math.sin(now / 45) * 0.04 : 1, tilt = 0;
+    const emoting = h.emoteT > 0;
+    if (emoting && h.emote === 3) hop = Math.abs(Math.sin(now / 110)) * 0.6;                   // jump up and down
+    if (emoting && h.emote === 2) { tilt = Math.sin(now / 120) * 0.25; hop = Math.abs(Math.sin(now / 120)) * 0.15; }   // dance
+    if (emoting && h.emote === 1) { hop = 0.25 + Math.sin(now / 60) * 0.05; squash = 1.08; }   // cheer: arms up, stretch
+    if (ghost) hop = 0.3 + Math.sin(now / 300) * 0.12;
+    if (!ghost) this.shadow(ox + P(pos.x), oy + P(pos.y + 0.15), P(0.32));
+    if (h.flags & HF.shield) {
+      ctx.strokeStyle = 'rgba(159,231,255,0.9)'; ctx.lineWidth = Math.max(2, this.scale);
+      ctx.fillStyle = 'rgba(159,231,255,0.18)';
+      ctx.beginPath(); ctx.arc(ox + P(pos.x), oy + P(pos.y - 0.25), P(0.62), 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    }
+    const blink = h.flags & HF.inv && !ghost && Math.floor(now / 80) % 2 === 0;
+    ctx.globalAlpha = ghost ? 0.5 : blink ? 0.55 : 1;
+    this.sprite(heroSprite(member.cls, member.color), ox + P(pos.x), oy + P(pos.y - 0.6 - hop), P(1), face < 0, squash, ghost ? 'ghost' : '', tilt);
+    ctx.globalAlpha = 1;
+    this.label(ghost ? `👻 ${member.name}` : member.name, ox + P(pos.x), oy + P(pos.y - 0.62 - hop), mine ? '#ffe066' : '#ffffff');
+    if (!mine && !ghost) this.pips(ox + P(pos.x), oy + P(pos.y + 0.32), h.hp, h.maxHp);
+    if (ghost && h.revive > 0) {
+      ctx.strokeStyle = '#a8ffb0'; ctx.lineWidth = Math.max(3, this.scale * 1.5);
+      ctx.beginPath(); ctx.arc(ox + P(pos.x), oy + P(pos.y - 0.3), P(0.7), -Math.PI / 2, -Math.PI / 2 + (h.revive / 1.5) * Math.PI * 2); ctx.stroke();
+    }
+    if (emoting) {
+      const words = EMOTE_WORDS[h.emote] || EMOTE_WORDS[0];
+      this.bubble(words[h.id.charCodeAt(0) % words.length], ox + P(pos.x), oy + P(pos.y - 1.05 - hop));
+    }
+  }
+
+  private projectile(p: { kind: string; x: number; y: number; dx: number; dy: number }, ox: number, oy: number, P: (x: number) => number, now: number) {
+    const ctx = this.ctx, x = ox + P(p.x), y = oy + P(p.y), s = this.scale;
+    const a = Math.atan2(p.dy, p.dx);
+    if (p.kind === 'arrow') {
+      ctx.save(); ctx.translate(x, y); ctx.rotate(a);
+      ctx.fillStyle = '#6b4223'; ctx.fillRect(-5 * s, -0.5 * s, 9 * s, 1.2 * s);
+      ctx.fillStyle = '#e2e8f0'; ctx.beginPath(); ctx.moveTo(6 * s, 0); ctx.lineTo(3 * s, -2 * s); ctx.lineTo(3 * s, 2 * s); ctx.fill();
+      ctx.fillStyle = '#ff6b6b'; ctx.fillRect(-6 * s, -1.5 * s, 2 * s, 3 * s);
+      ctx.restore();
+    } else if (p.kind === 'missile') {
+      ctx.fillStyle = '#d7b8ff'; ctx.beginPath(); ctx.arc(x, y, 2.6 * s, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#ffffff'; ctx.beginPath(); ctx.arc(x, y, 1.3 * s, 0, Math.PI * 2); ctx.fill();
+      if (Math.random() < 0.6) this.add({ kind: 'spark', x: p.x, y: p.y, vx: 0, vy: 0, t: 0, life: 0.3, color: '#b48cff', size: 1, grav: 0 });
+    } else {
+      const r = (4 + Math.sin(now / 50)) * s;
+      ctx.fillStyle = 'rgba(255,122,47,0.45)'; ctx.beginPath(); ctx.arc(x, y, r * 1.6, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#ff7a2f'; ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#ffd34d'; ctx.beginPath(); ctx.arc(x, y, r * 0.5, 0, Math.PI * 2); ctx.fill();
+      this.add({ kind: 'spark', x: p.x, y: p.y, vx: (Math.random() - 0.5), vy: -1, t: 0, life: 0.35, color: Math.random() < 0.5 ? '#ffd34d' : '#ff7a2f', size: 1.3, grav: -1 });
+    }
+  }
+
+  private night(W: number, H: number, ox: number, oy: number, P: (x: number) => number, now: number, heroes: HeroDraw[], projectiles: { kind: string; x: number; y: number }[]) {
+    const dark = this.darkness(W, H);
+    const g = dark.getContext('2d')!;
+    g.globalCompositeOperation = 'source-over';
+    g.clearRect(0, 0, W, H); g.fillStyle = 'rgba(8,6,28,0.82)'; g.fillRect(0, 0, W, H);
+    g.globalCompositeOperation = 'destination-out';
+    const light = (x: number, y: number, r: number) => {
+      const gr = g.createRadialGradient(x, y, 0, x, y, r);
+      gr.addColorStop(0, 'rgba(0,0,0,1)'); gr.addColorStop(1, 'rgba(0,0,0,0)');
+      g.fillStyle = gr; g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.fill();
+    };
+    this.room.props.forEach((p, i) => { if ((p.kind === 'campfire' || p.kind === 'torch') && !this.room.gone?.has(i))
+      light(ox + P(p.x), oy + P(p.y), P(p.kind === 'campfire' ? 3.6 + Math.sin(now / 120) * 0.15 : 2.2)); });
+    for (const h of heroes) { const d = this.drawn.get(h.id) || h; light(ox + P(d.x), oy + P(d.y - 0.4), P(1.5)); }
+    for (const p of projectiles) if (p.kind !== 'arrow') light(ox + P(p.x), oy + P(p.y), P(p.kind === 'fireball' ? 2.2 : 1));
+    for (const f of this.fx) if (f.kind === 'ring' || f.kind === 'coin') light(ox + P(f.x), oy + P(f.y), P(f.kind === 'ring' ? 2.5 : 0.4));
+    this.ctx.drawImage(dark, 0, 0);
+  }
+
+  private effects(dt: number, ox: number, oy: number, P: (x: number) => number, s: number) {
+    const ctx = this.ctx;
+    for (const e of this.fx) {
+      e.t += dt;
+      if (e.t < 0) continue;
+      switch (e.kind) {
+        case 'spark':
+          e.vy += e.grav * dt; e.x += e.vx * dt; e.y += e.vy * dt;
+          ctx.globalAlpha = Math.max(0, 1 - e.t / e.life);
+          ctx.fillStyle = e.color; const sz = Math.max(2, s * 1.6 * e.size);
+          ctx.fillRect(ox + P(e.x) - sz / 2, oy + P(e.y) - sz / 2, sz, sz);
+          ctx.globalAlpha = 1;
+          break;
+        case 'text':
+          e.y += e.vy * dt;
+          ctx.globalAlpha = Math.max(0, Math.min(1, 1.6 * (1 - e.t / e.life)));
+          this.label(e.text, ox + P(e.x), oy + P(e.y), e.color, e.size * (e.t < 0.12 ? 0.6 + e.t * 3.3 : 1));
+          ctx.globalAlpha = 1;
+          break;
+        case 'coin': {
+          const target = this.drawn.get(e.to);
+          if (e.t < 0.45 || !target) { e.vy += 9 * dt; e.x += e.vx * dt; e.y += e.vy * dt; e.vx *= 0.97; }
+          else {
+            const tx = target.x, ty = target.y - 0.5, d = Math.hypot(tx - e.x, ty - e.y);
+            const sp = Math.min(d, (6 + e.t * 10) * dt);
+            e.x += (tx - e.x) / (d || 1) * sp; e.y += (ty - e.y) / (d || 1) * sp;
+            if (d < 0.15) e.done = true;
+          }
+          if (!target && e.t > 1.2) e.done = true;
+          const spin = Math.abs(Math.sin(e.t * 12));
+          const r = Math.max(2, s * 2.2);
+          ctx.fillStyle = '#c08a24'; ctx.beginPath(); ctx.ellipse(ox + P(e.x), oy + P(e.y), r * Math.max(0.25, spin), r, 0, 0, Math.PI * 2); ctx.fill();
+          ctx.fillStyle = '#f6d34a'; ctx.beginPath(); ctx.ellipse(ox + P(e.x), oy + P(e.y), r * Math.max(0.18, spin) * 0.7, r * 0.7, 0, 0, Math.PI * 2); ctx.fill();
+          break;
+        }
+        case 'ring':
+          ctx.globalAlpha = Math.max(0, 1 - e.t / e.life);
+          ctx.strokeStyle = e.color; ctx.lineWidth = Math.max(2, s * 1.5);
+          ctx.beginPath(); ctx.arc(ox + P(e.x), oy + P(e.y), P(e.r * Math.min(1, e.t / e.life + 0.2)), 0, Math.PI * 2); ctx.stroke();
+          ctx.globalAlpha = 1;
+          break;
+        case 'arc': {
+          const a = Math.atan2(e.ay, e.ax), k = e.t / e.life;
+          ctx.globalAlpha = Math.max(0, 1 - k);
+          ctx.strokeStyle = e.color; ctx.lineWidth = Math.max(3, s * 2.5);
+          ctx.beginPath();
+          ctx.arc(ox + P(e.x), oy + P(e.y), P(e.r * (0.7 + k * 0.3)), a - e.spread / 2 + k * 0.4, a + e.spread / 2 * (k * 1.2 - 0.2));
+          ctx.stroke();
+          ctx.globalAlpha = 1;
+          break;
+        }
+      }
+    }
+    this.fx = this.fx.filter(e => (e.kind === 'coin' ? !e.done : e.t < e.life));
+  }
+
+  // ------------------------------------------------------------ little drawing helpers
 
   private darkCanvas?: HTMLCanvasElement;
   private darkness(W: number, H: number) {
@@ -291,18 +605,48 @@ export class RoomView {
     return this.darkCanvas;
   }
 
+  private tints = new Map<CanvasImageSource, Map<string, HTMLCanvasElement>>();
+  private tinted(img: HTMLCanvasElement, how: string) {
+    let m = this.tints.get(img);
+    if (!m) { m = new Map(); this.tints.set(img, m); }
+    let c = m.get(how);
+    if (!c) {
+      c = document.createElement('canvas'); c.width = img.width; c.height = img.height;
+      const g = c.getContext('2d')!;
+      g.drawImage(img, 0, 0);
+      g.globalCompositeOperation = 'source-atop';
+      g.fillStyle = how === 'white' ? 'rgba(255,255,255,0.85)' : how === 'ice' ? 'rgba(140,220,255,0.55)' : how === 'red' ? 'rgba(255,60,60,0.35)' : 'rgba(200,230,255,0.6)';
+      g.fillRect(0, 0, c.width, c.height);
+      m.set(how, c);
+    }
+    return c;
+  }
+
   private shadow(x: number, y: number, r: number) {
     const c = this.ctx;
     c.fillStyle = 'rgba(0,0,0,0.25)';
     c.beginPath(); c.ellipse(x, y, r, r * 0.4, 0, 0, Math.PI * 2); c.fill();
   }
-  private sprite(img: CanvasImageSource, cx: number, top: number, size: number, flip: boolean, squash = 1) {
+  private sprite(img: HTMLCanvasElement, cx: number, top: number, size: number, flip: boolean, squash = 1, tint = '', tilt = 0) {
     const c = this.ctx;
     c.save();
     c.translate(cx, top + size);
+    if (tilt) c.rotate(tilt);
     c.scale(flip ? -1 / squash : 1 / squash, squash);
-    c.drawImage(img, -size / 2, -size, size, size);
+    c.drawImage(tint ? this.tinted(img, tint) : img, -size / 2, -size, size, size);
     c.restore();
+  }
+  private bar(x: number, y: number, w: number, f: number) {
+    const c = this.ctx, h = Math.max(3, this.scale * 1.2);
+    c.fillStyle = 'rgba(20,12,30,0.8)'; c.fillRect(x - w / 2 - 1, y - 1, w + 2, h + 2);
+    c.fillStyle = f > 0.5 ? '#6fdc6a' : f > 0.25 ? '#f6c94c' : '#ff6b6b'; c.fillRect(x - w / 2, y, w * Math.max(0, f), h);
+  }
+  private pips(x: number, y: number, hp: number, max: number) {
+    const c = this.ctx, r = Math.max(2, this.scale * 0.9), gap = r * 2.6;
+    for (let i = 0; i < max; i++) {
+      c.fillStyle = i < hp ? '#ff6b6b' : 'rgba(255,255,255,0.25)';
+      c.beginPath(); c.arc(x + (i - (max - 1) / 2) * gap, y, r, 0, Math.PI * 2); c.fill();
+    }
   }
   private label(text: string, x: number, y: number, color: string, big = 1) {
     const c = this.ctx;
@@ -318,6 +662,7 @@ export class RoomView {
     const px = Math.max(11, Math.round(this.scale * 4.5));
     c.font = `800 ${px}px ui-rounded, system-ui, sans-serif`;
     const w = c.measureText(text).width + px, h = px * 1.5;
+    y = Math.max(h + 4, y);
     c.fillStyle = '#ffffff';
     c.beginPath(); c.roundRect(x - w / 2, y - h, w, h, px / 2); c.fill();
     c.beginPath(); c.moveTo(x - px / 3, y); c.lineTo(x, y + px / 2); c.lineTo(x + px / 3, y); c.fill();

@@ -2,7 +2,8 @@
 // Monsters are body + colours + accessories, so bosses are the same creature with a crown.
 
 import { Grid, grid, px, rect, outline, toCanvas } from './pixel';
-import type { Theme, MonsterKind, PropKind } from '../game/cards';
+import type { Theme, PropKind } from '../game/cards';
+import type { SimKind } from '../game/sim';
 
 const C = {
   k: '#2a1d2e', white: '#ffffff', eye: '#2a1d2e', gold: '#f2c14e', goldD: '#c08a24', wood: '#9a6436', woodD: '#6b4223',
@@ -110,6 +111,15 @@ export function propSprite(kind: PropKind, open: boolean, frame: number): HTMLCa
         rect(g, 4, 3, 11, 14, C.wood); rect(g, 3, 5, 12, 12, C.wood);
         rect(g, 3, 5, 12, 5, C.woodD); rect(g, 3, 12, 12, 12, C.woodD); rect(g, 6, 3, 9, 3, '#b47a48');
         break;
+      case 'crate':
+        rect(g, 2, 4, 13, 14, '#c48a4a'); rect(g, 2, 4, 13, 5, '#d9a560');
+        rect(g, 2, 4, 2, 14, C.woodD); rect(g, 13, 4, 13, 14, C.woodD); rect(g, 2, 14, 13, 14, C.woodD); rect(g, 2, 9, 13, 9, C.woodD);
+        for (let k = 0; k < 9; k++) { px(g, 3 + k, 13 - k, C.wood); px(g, 4 + k, 13 - k, C.wood); }
+        break;
+      case 'pot':
+        rect(g, 5, 4, 10, 5, '#c0603a'); rect(g, 4, 6, 11, 13, '#d9774a'); rect(g, 3, 8, 12, 11, '#d9774a'); rect(g, 5, 14, 10, 14, '#a84e2e');
+        rect(g, 4, 8, 11, 8, '#f2c14e'); px(g, 5, 9, '#ffb38a'); px(g, 5, 10, '#ffb38a');
+        break;
       case 'mushroom':
         rect(g, 7, 9, 8, 13, '#f3e6cf'); rect(g, 4, 5, 11, 8, C.red); rect(g, 5, 4, 10, 4, C.red);
         px(g, 6, 6, C.white); px(g, 9, 5, C.white); px(g, 10, 7, C.white);
@@ -130,7 +140,7 @@ export function propSprite(kind: PropKind, open: boolean, frame: number): HTMLCa
 
 // ---------------------------------------------------------------- monsters
 
-function monsterGrid(kind: MonsterKind, boss: boolean, frame: number): Grid {
+function monsterGrid(kind: SimKind, boss: boolean, frame: number): Grid {
   const g = grid();
   const f = frame % 2;
   switch (kind) {
@@ -181,11 +191,19 @@ function monsterGrid(kind: MonsterKind, boss: boolean, frame: number): Grid {
       else { rect(g, 1, 8, 5, 10, d); rect(g, 10, 8, 14, 10, d); px(g, 0, 11, d); px(g, 15, 11, d); }
       break;
     }
+    case 'chicken': {
+      const w = '#fbf7ee', d = '#d8cfbd';
+      rect(g, 4, 7, 11, 12, w); rect(g, 9, 4, 12, 8, w); rect(g, 3, 8, 4, 10, d);   // body, head, tail
+      px(g, 11, 5, C.eye); rect(g, 13, 6, 14, 6, '#f5a623'); rect(g, 10, 3, 11, 3, C.red); px(g, 12, 7, C.red);
+      rect(g, 6, 9, 8, 10, d);
+      rect(g, 6, 13, 6, 14 - f, '#f5a623'); rect(g, 9, 13, 9, 14 - (1 - f), '#f5a623');
+      break;
+    }
   }
   if (boss) { rect(g, 4, 0, 11, 1, C.gold); px(g, 4, 0, C.goldD); px(g, 7, 0, C.red); px(g, 11, 0, C.goldD); }
   return outline(g);
 }
 
-export function monsterSprite(kind: MonsterKind, boss: boolean, frame: number): HTMLCanvasElement {
+export function monsterSprite(kind: SimKind, boss: boolean, frame: number): HTMLCanvasElement {
   return cached(`m:${kind}:${boss}:${frame % 2}`, () => toCanvas(monsterGrid(kind, boss, frame)));
 }

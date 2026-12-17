@@ -16,6 +16,7 @@ export interface Room {
   monsters: MonsterSpawn[];
   spawns: { x: number; y: number }[];   // hero start points (tile centres)
   deco: Uint8Array;                // 0..255 per tile: picks floor/wall variants when drawing
+  gone?: Set<number>;              // props that have been smashed (set by the simulation / snapshots)
 }
 
 export function rng(seed: number) {
@@ -29,7 +30,7 @@ export function rng(seed: number) {
   };
 }
 
-const SOLID_PROPS: Record<PropKind, boolean> = { chest: true, campfire: true, barrel: true, mushroom: false, bush: true, torch: false };
+const SOLID_PROPS: Record<PropKind, boolean> = { chest: true, campfire: true, barrel: true, crate: true, pot: true, mushroom: false, bush: true, torch: false };
 
 export function buildRoom(card: RoomCard, seed: number): Room {
   const r = rng(seed);
@@ -114,13 +115,17 @@ export function buildRoom(card: RoomCard, seed: number): Room {
     }
   }
   // Objects: campfires in the middle, chests and barrels by walls, torches on walls, the rest anywhere.
-  for (const o of card.objects) for (let k = 0; k < o.count; k++) {
+  // Then clutter: extra smashables so there's always something to whack.
+  const clutterN = card.clutter === 'none' ? 0 : Math.round((w - 2) * (h - 2) / (card.clutter === 'lots' ? 7 : 13));
+  const clutter: { kind: PropKind; count: number }[] = [];
+  for (let k = 0; k < clutterN; k++) clutter.push({ kind: (['crate', 'pot', 'barrel', 'pot'] as PropKind[])[Math.floor(r() * 4)], count: 1 });
+  for (const o of [...card.objects, ...clutter]) for (let k = 0; k < o.count; k++) {
     const cells = free().filter(i => !props.some(p => Math.floor(p.y) * w + Math.floor(p.x) === i));
     let i = -1;
     if (o.kind === 'campfire') {
       const cx = w >> 1, cy = h >> 1;
       i = cells.sort((a, b) => Math.hypot(a % w - cx, ((a / w) | 0) - cy) - Math.hypot(b % w - cx, ((b / w) | 0) - cy))[0] ?? -1;
-    } else if (o.kind === 'chest' || o.kind === 'barrel' || o.kind === 'torch') {
+    } else if (o.kind === 'chest' || o.kind === 'barrel' || o.kind === 'crate' || o.kind === 'torch') {
       i = pick(cells, (x, y) => at(x - 1, y) === T.Wall || at(x + 1, y) === T.Wall || at(x, y - 1) === T.Wall);
     } else i = pick(cells);
     if (i < 0) continue;
@@ -153,6 +158,9 @@ export function solidAt(room: Room, x: number, y: number): boolean {
   if (tx < 0 || ty < 0 || tx >= room.w || ty >= room.h) return true;
   if (room.tiles[ty * room.w + tx] === T.Wall) return true;
   if (room.tiles[ty * room.w + tx] === T.Door) return true;   // doors are closed for now
-  for (const p of room.props) if (p.solid && Math.floor(p.x) === tx && Math.floor(p.y) === ty) return true;
+  for (let i = 0; i < room.props.length; i++) {
+    const p = room.props[i];
+    if (p.solid && Math.floor(p.x) === tx && Math.floor(p.y) === ty && !room.gone?.has(i)) return true;
+  }
   return false;
 }
