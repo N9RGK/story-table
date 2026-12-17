@@ -3,7 +3,7 @@
 *Working title. A kids' tabletop adventure game for games.julicher.net, where the GM narrates and the world
 builds itself.*
 
-Status: milestones 0 and 1 built · Last updated 2026-12-17
+Status: milestones 0 and 1 built, depth features planned · Last updated 2026-12-17
 
 ---
 
@@ -222,6 +222,47 @@ creation for whatever the GM dreams up ("a giant cheese golem").
   the end of the fight. **No permanent death.**
 - Levels are simple: after a chapter, pick one upgrade (an extra heart, a stronger ability, a new ability).
 
+## 6a. Depth without the slog (ideas borrowed from bigger RPGs, kept silly)
+
+Same few buttons for little kids; more to discover for older ones.
+
+- **Things react to each other (combos).** Fireball a puddle → a cloud of steam that hides everyone.
+  Frost a puddle → ice, and kobolds slip over. Fire + oil barrel → BOOM. Shove a barrel down the stairs.
+  Bush + fire → burning bush (runs about screaming? no: just burns). Kids find these by messing about;
+  teens start planning them. Built as a small table of "element meets surface" rules, so the AI and the
+  wizard can place puddles, oil and ice in rooms.
+- **Smash everything (Lego-game loop).** Barrels, crates, pots, bushes and fences break when hit and burst
+  into a fountain of coins that **collect automatically** (no fiddly pickups). Sometimes a barrel pops out
+  a tiny goblin who shrieks and runs away, a shower of coins, a confused chicken, or a hat.
+- **Shared loot (table setting, on by default for mixed ages).** Gold from smashing and chests is shared
+  out to the whole party; each kid still gets **smash points** for bragging rights, shown at the end of a
+  room ("Sam: 47 barrels! Evelyn: 12 barrels and one very surprised goblin"). Off = whoever grabs it.
+- **"Try anything!"** A kid says "I want to lasso the Goblin King with my belt." The GM taps *Try
+  anything*, picks who and how hard (easy / tricky / wild), and a big dice rolls on every screen. High
+  roll: it works (the GM narrates, or the AI makes it happen if it maps to an effect). Low roll: something
+  silly happens instead (the belt falls down). That's the real tabletop magic.
+- **Pets.** Little companions that follow, help a bit and are mostly adorable: the Ranger's **hawk** circles
+  overhead and now and then lands on their shoulder (and dive-pecks enemies); also a cat, a frog, a tiny
+  dragon, a slime that thinks it's a dog. Found, won or given by the GM.
+- **Silly hats that do things.** A propeller beanie (run a bit faster), a chef's hat (healing snacks drop
+  from barrels), a traffic cone (monsters find you less scary... or more?), a crown (shiny, and that's it).
+  Hats are visible and swappable; they make great chest and barrel prizes.
+- **Gear you can see.** Upgrades show on the tiny super-deformed sprite and read at a glance: flowing
+  capes (animated), huge shoulder pads, glowing swords, a bigger wizard hat, sparkly boots. Each piece
+  gives one simple bonus (an extra heart, more damage, a longer dash) and goes into one of a few slots:
+  head (hats), shoulders, cape, weapon, feet. Paper-doll parts, same system as the monsters.
+- **Emotes.** Kids' buttons for **wave, cheer, dance, jump up and down**, and maybe a silly pose. Work
+  anywhere: in rooms, in the story view, after beating the boss.
+- **Levels with a big shiny level-up.** Confetti, a fanfare, a glow, the hero does a little spin, everyone's
+  screen shows it. Experience is **automatic** (defeating monsters, finishing rooms, smashing, opening
+  chests, a good "try anything") **plus GM control**: the GM can give one hero bonus experience, give
+  the whole party some, or just say "level up!" for someone. Each level: pick one upgrade from 2 or 3
+  big picture cards (another heart, a stronger ability, a new ability up to the class's limit, a pet trick).
+- **Make-your-own hero.** Besides the four ready-made classes, a kid describes the hero they want ("a cat
+  wizard who turns invisible"), the GM repeats what they agree to with the **Character** button, and it
+  becomes a playable hero right away: look from paper-doll parts (or a new sprite), and abilities picked
+  from the ability list, kept to 2 to 4 buttons and the usual limits.
+
 ## 7. Play scenes on the kids' devices
 
 1. **Lobby:** enter the code the GM reads out, pick or make a character.
@@ -359,7 +400,9 @@ Rooms are built on each device from the card and seed, so only small state updat
 |---|---|---|
 | 0 ✅ | **Skeleton** | Build pipeline, kids' and GM builds load in the preview server; GM hosts, kids join by code, see each other's names |
 | 1 ✅ | **One room, hand-written** | A room card in JSON becomes a tile map; 2+ kids run around in it, host-authoritative |
-| 2 | **Fighting** | Sword, fireball, bow, heal; kobolds chase and attack; hearts, knock-outs, room cleared |
+| 2 | **Fighting and smashing** | Sword, fireball, bow, heal; kobolds chase and attack; hearts, knock-outs (cheering ghosts), room cleared; breakable barrels and crates with coin fountains (auto-collect, shared loot option, smash points); emotes (wave, cheer, dance, jump) |
+| 2b | **Levels, gear, hats, pets** | Automatic experience plus GM awards, shiny level-up and upgrade picks; visible gear slots (capes, shoulder pads...), silly hats with small effects; the Ranger's hawk and a few pets |
+| 2c | **Combos and try anything** | Puddles, oil, ice and their reactions with fire and frost; the GM's "Try anything" dice roll |
 | 2a | **Library foundations** | Paper-doll monster system (body types, parts, palettes, sizes), behaviour set, procedural room builder, first 3 tile themes and 10 monsters |
 | 3 | **GM console, no AI** | Card editor and library, confirm queue, push rooms, give items, pause/end scene |
 | 4 | **Campaign and storybook** | Save/load/export campaigns, characters persist, chapter log with room pictures |
