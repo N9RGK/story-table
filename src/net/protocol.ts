@@ -4,7 +4,7 @@
 export const APP = 'story-table';
 /** Relay protocol version. 'dev' keeps test rooms away from real players; bump on any message change. */
 export const PROTO_VER: string = (globalThis as any).__STORY_TABLE_VER__ ?? 'dev';
-export const HELLO_V = 5;
+export const HELLO_V = 6;
 
 export const enum Msg {
   Hello = 1,      // kid -> GM    { v, hero }
@@ -27,7 +27,10 @@ export const enum Msg {
   Use = 18,       // kid -> GM    { pocket }  eat or hold up a pocket item
 }
 
-export const CLASSES = ['warrior', 'ranger', 'healer', 'wizard'] as const;
+export const CLASSES = ['warrior', 'ranger', 'healer', 'wizard', 'paladin', 'barbarian', 'thief'] as const;
+/** Kinds (ancestry) are separate from class: any kind can be any class. */
+export const KINDS = ['human', 'halfling', 'elf', 'orc', 'dragonkin', 'mermaid'] as const;
+export type HeroKind = typeof KINDS[number];
 export type HeroClass = typeof CLASSES[number];
 export const COLORS = ['red', 'orange', 'yellow', 'green', 'teal', 'blue', 'purple', 'pink'] as const;
 export type HeroColor = typeof COLORS[number];
@@ -35,7 +38,20 @@ export type HeroColor = typeof COLORS[number];
 import type { HeroProgress } from '../game/progress';
 import { checkProgress, newProgress } from '../game/progress';
 
-export interface Hero { id: string; name: string; cls: HeroClass; color: HeroColor; prog?: HeroProgress; }
+/** What the GM allows at this table. */
+export interface TableRules { classes: HeroClass[]; kinds: HeroKind[]; steal: boolean; unlocks: boolean; }
+export const DEFAULT_RULES: TableRules = { classes: [...CLASSES], kinds: KINDS.filter(k => k !== 'mermaid'), steal: false, unlocks: true };
+/** Heroes that must be earned (a hero on this device at level 5) when the table uses unlocks. */
+export const ADVANCED_CLASSES: HeroClass[] = ['paladin', 'barbarian'];
+export const ADVANCED_KINDS: HeroKind[] = ['dragonkin'];
+export function checkRules(r: any): TableRules {
+  if (!r || typeof r !== 'object') return { ...DEFAULT_RULES };
+  const classes = Array.isArray(r.classes) ? CLASSES.filter(c => r.classes.includes(c)) : [...CLASSES];
+  const kinds = Array.isArray(r.kinds) ? KINDS.filter(k => r.kinds.includes(k)) : [...DEFAULT_RULES.kinds];
+  return { classes: classes.length ? classes : ['warrior'], kinds: kinds.length ? kinds : ['human'], steal: !!r.steal, unlocks: r.unlocks !== false };
+}
+
+export interface Hero { id: string; name: string; cls: HeroClass; color: HeroColor; kind?: HeroKind; prog?: HeroProgress; }
 export interface PartyMember extends Hero { peer: number; online: boolean; gold: number; prog: HeroProgress; }
 
 const enc = new TextEncoder(), dec = new TextDecoder();
@@ -74,7 +90,8 @@ export function checkHero(h: any): Hero | null {
   const name = cleanName(h.name);
   const cls = CLASSES.includes(h.cls) ? h.cls as HeroClass : null;
   const color = COLORS.includes(h.color) ? h.color as HeroColor : null;
-  return id && name && cls && color ? { id, name, cls, color, prog: checkProgress(h.prog, cls) } : null;
+  const kind: HeroKind = KINDS.includes(h.kind) ? h.kind : 'human';
+  return id && name && cls && color ? { id, name, cls, color, kind, prog: checkProgress(h.prog, cls) } : null;
 }
 
 export function checkParty(p: any): PartyMember[] | null {

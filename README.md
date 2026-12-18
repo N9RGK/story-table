@@ -3,7 +3,7 @@
 A silly tabletop adventure party game for games.julicher.net: the Game Master tells the story, the kids
 play it on their tablets. See [PLAN.md](PLAN.md) for the design and milestones.
 
-## Status: milestones 0, 1, 2, voice/sound, challenges/dice, levels/gear, and quests/puzzles/traps done
+## Status: milestones 0, 1, 2, voice/sound, challenges/dice, levels/gear, quests/puzzles/traps, and more heroes done
 
 - Browsable list of open tables (auto-refreshing), or join with a 6-letter code
 - Hero maker: name (with silly-name dice), 4 classes, 8 colours, saved on the device
@@ -58,6 +58,15 @@ play it on their tablets. See [PLAN.md](PLAN.md) for the design and milestones.
   close, and drop treasure. Little critters: a puddle that grows an eye stalk and blinks, a rat peeking
   out of a mouse hole, torches that sneeze. Four new puzzle rooms, and The Missing Prince now has a key
   gate with a mimic and a "TOGETHER" plate gate.
+- More heroes: the Paladin (big, brash and shiny: smite, Rally shields friends, Dazzle stuns), the
+  Barbarian (axe chop, BERSERK: huge, red and steaming for a few seconds, then scrawny and puffed out) and
+  the Thief (quick stab, Vanish in smoke so monsters lose you, disarms traps instead of setting them off,
+  and a Pickpocket button only if the GM allows stealing; otherwise a thrown dagger). Kinds, separate from
+  class: human, halfling (+1 luck, spots traps, fiddles with a ring and vanishes when idle), elf (spots
+  traps, a bit faster), orc (+1 heart), dragonkin (fire-breath button) and mermaid (flops slowly on land;
+  off unless the GM allows it). The GM chooses which classes and kinds are allowed at the table, whether
+  thieves can steal, and whether the Paladin, Barbarian and Dragonkin must be unlocked by having a hero at
+  level 5. Every class and kind does silly things when left standing around.
 
 ## Build and run
 

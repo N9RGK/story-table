@@ -45,7 +45,7 @@ function showLoot(me: PartyMember, itemId: string, where: string, actions: { wea
   const name = gear?.name || pocket!.name, says = gear?.says || pocket!.says, icon = gear?.icon || pocket!.icon;
   sfx('fanfare', 0.7, 1.3);
   say(`You found the ${name}! ${says}`, Pri.Important);
-  const preview = gear ? heroPortrait(me.cls, me.color, 7, 0, { ...me.prog.gear, [gear.slot]: gear.id }) : null;
+  const preview = gear ? heroPortrait(me.cls, me.color, 7, 0, { ...me.prog.gear, [gear.slot]: gear.id }, me.kind) : null;
   const m = modal('loot',
     h('div', { class: 'loot-sparkle' }, '✨'),
     h('div', { class: 'loot-icon' + (gear?.rare ? ' rare' : '') }, icon),
@@ -65,10 +65,11 @@ function showLoot(me: PartyMember, itemId: string, where: string, actions: { wea
 
 /** The level-up celebration (outside rooms; rooms have their own in-world version). */
 export function levelUpCard(who: PartyMember, level: number, mine: boolean) {
-  const FLOURISH: Record<string, string> = { wizard: '🎆 🎇 ✨ 🎆', ranger: '🦅 💨 🦅', warrior: '⚡ 💥 ⚡', healer: '💖 🌸 💖 🌸' };
+  const FLOURISH: Record<string, string> = { wizard: '🎆 🎇 ✨ 🎆', ranger: '🦅 💨 🦅', warrior: '⚡ 💥 ⚡', healer: '💖 🌸 💖 🌸',
+    paladin: '✨ 🌟 ✨ 🌟', barbarian: '😤 💥 💪 💥', thief: '💨 🪙 💨' };
   sfx('fanfare');
   say(mine ? `Level up! You reached level ${level}!` : `${who.name} reached level ${level}!`, Pri.Important);
-  const portrait = heroPortrait(who.cls, who.color, 8, 0, who.prog.gear);
+  const portrait = heroPortrait(who.cls, who.color, 8, 0, who.prog.gear, who.kind);
   portrait.classList.add('spin');
   const m = modal('levelup ' + who.cls,
     h('div', { class: 'confetti' }, ...Array.from({ length: 24 }, (_, i) =>
@@ -108,13 +109,13 @@ export function myHeroPanel(me: PartyMember, friends: PartyMember[], act: {
     say(`Who do you want to give the ${itemName(id)} to?`, Pri.Important);
     const g = modal('gift', h('b', { class: 'lv-big' }, `🎁 Give the ${itemName(id)} to...`),
       h('div', { class: 'pick-row' }, ...others.map(f => h('button', { class: 'pick-card', onclick: () => { act.gift(from, f.id); g.remove(); m.remove(); } },
-        heroPortrait(f.cls, f.color, 4, 0, f.prog.gear), h('b', {}, f.name)))),
+        heroPortrait(f.cls, f.color, 4, 0, f.prog.gear, f.kind), h('b', {}, f.name)))),
       h('button', { class: 'tiny', onclick: () => g.remove() }, 'Cancel'));
   };
   const itemBtn = (id: string, extra: Kids) => h('div', { class: 'inv-item' },
     h('button', { class: 'inv-icon', title: itemName(id), onclick: () => tell(id) }, itemIcon(id)), h('small', {}, itemName(id)), ...extra);
   const m = modal('hero',
-    h('div', { class: 'hero-head' }, heroPortrait(me.cls, me.color, 6, 0, p.gear),
+    h('div', { class: 'hero-head' }, heroPortrait(me.cls, me.color, 6, 0, p.gear, me.kind),
       h('div', {}, h('b', { class: 'lv-big' }, `${me.name} ★ ${lv}`),
         h('div', { class: 'xpbar' }, h('i', { style: `width:${Math.min(100, ((p.xp - lo) / Math.max(1, hi - lo)) * 100)}%` })),
         h('small', { class: 'muted' }, `${p.xp - lo} / ${hi - lo} to level ${lv + 1}`),

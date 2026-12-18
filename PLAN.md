@@ -3,7 +3,7 @@
 *Working title. A kids' tabletop adventure game for games.julicher.net, where the GM narrates and the world
 builds itself.*
 
-Status: milestones 0, 1, 2, 2e (voice and sound) 2f (challenges and dice) 2b (levels, gear, hats, the hawk) and 2d (quests, puzzles, traps) built · Last updated 2026-12-17
+Status: milestones 0, 1, 2, 2e (voice and sound) 2f (challenges and dice) 2b (levels, gear, hats, the hawk) 2d (quests, puzzles, traps) and 2h (more heroes) built · Last updated 2026-12-17
 
 ---
 
@@ -618,7 +618,7 @@ while the GM's device reconnects, and loses anything that happened in between. P
 | 1 ✅ | **One room, hand-written** | A room card in JSON becomes a tile map; 2+ kids run around in it, host-authoritative |
 | 2 ✅ | **Fighting and smashing** | Sword, fireball, bow, heal; kobolds chase and attack; hearts, knock-outs (cheering ghosts), room cleared; breakable barrels and crates with coin fountains (auto-collect, shared loot option, smash points); emotes (wave, cheer, dance, jump) |
 | 2b ✅ | **Levels, gear, hats, pets** | Automatic experience plus GM awards, shiny level-up and upgrade picks; visible gear slots (capes, shoulder pads...), silly hats with small effects; the Ranger's hawk and a few pets |
-| 2h | **More heroes** | Paladin, Barbarian (berserk), Thief (GM toggle); kinds: halfling, elf, orc, dragonkin, (mermaid); GM chooses allowed classes; level-5 unlocks; idle antics |
+| 2h ✅ | **More heroes** | Paladin, Barbarian (berserk), Thief (GM toggle); kinds: halfling, elf, orc, dragonkin, (mermaid); GM chooses allowed classes; level-5 unlocks; idle antics |
 | 2g | **Host handoff** | GM role separate from host; warm deputy with periodic saves; planned and unplanned handoff; GM key to reclaim; ask the relay for host resume |
 | 2f ✅ | **Challenges and dice** | Story challenges with turns, spotlight and on-screen dice; "Try anything" uses the same dice |
 | 2e ✅ | **Voice and sound** | Spoken text everywhere (browser speech), sound effects, monster barks, per-device voice settings |

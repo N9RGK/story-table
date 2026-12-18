@@ -1,7 +1,7 @@
 // Placeholder hero sprites, drawn as 16x16 pixel art from simple shapes plus an outline pass.
 // Built from parts (body, head, class gear) the same way the paper-doll monsters will be.
 
-import type { HeroClass, HeroColor } from '../net/protocol';
+import type { HeroClass, HeroColor, HeroKind } from '../net/protocol';
 import type { Slot } from '../game/progress';
 import { ITEM } from '../game/progress';
 
@@ -22,7 +22,7 @@ const P = {
 
 import { Grid, N, grid, px, rect, outline } from './pixel';
 
-function heroGrid(cls: HeroClass, color: HeroColor, gear: Gear = {}, frame = 0): Grid {
+function heroGrid(cls: HeroClass, color: HeroColor, gear: Gear = {}, frame = 0, kind: HeroKind = 'human'): Grid {
   const [c, d] = HERO_COLORS[color];
   const g = grid();
   const robe = cls === 'wizard' || cls === 'healer';
@@ -34,16 +34,28 @@ function heroGrid(cls: HeroClass, color: HeroColor, gear: Gear = {}, frame = 0):
     else { px(g, 13, 13, shirt.color); px(g, 13, 14, shirt.color); px(g, 2, 12, shirt.color); }
     rect(g, 4, 15, 11, 15, shirt.color);
   }
+  const skin = kind === 'orc' ? '#86c96a' : kind === 'dragonkin' ? '#5ec4a8' : P.skin;
+  const hair = kind === 'elf' ? '#f2d97a' : kind === 'halfling' ? '#8a5a2e' : kind === 'dragonkin' ? '#3c8f7a' : P.hair;
   // Body and legs.
-  if (robe) { rect(g, 5, 10, 10, 14, c); rect(g, 5, 14, 10, 14, d); }
+  if (kind === 'mermaid') {                          // a fish tail instead of legs
+    rect(g, 5, 10, 10, 12, c); rect(g, 6, 13, 9, 13, '#3cc6b8'); rect(g, 7, 14, 8, 14, '#3cc6b8');
+    if (frame % 2) { rect(g, 4, 15, 7, 15, '#2a9a8e'); rect(g, 8, 15, 11, 15, '#2a9a8e'); } else { rect(g, 5, 15, 10, 15, '#2a9a8e'); }
+    px(g, 7, 13, '#7fe6d8'); px(g, 8, 14, '#7fe6d8');
+  } else if (robe) { rect(g, 5, 10, 10, 14, c); rect(g, 5, 14, 10, 14, d); }
   else { rect(g, 5, 10, 10, 12, c); rect(g, 5, 12, 10, 12, d); rect(g, 6, 13, 7, 14, P.boot); rect(g, 9, 13, 10, 14, P.boot); }
   rect(g, 4, 10, 4, 11, c); rect(g, 11, 10, 11, 11, c);      // arms
-  px(g, 4, 12, P.skin); px(g, 11, 12, P.skin);                // hands
+  px(g, 4, 12, skin); px(g, 11, 12, skin);                    // hands
+  if (cls === 'barbarian') { rect(g, 4, 10, 4, 11, skin); rect(g, 11, 10, 11, 11, skin); }   // bare arms
   // Big head.
-  rect(g, 4, 3, 11, 9, P.skin); px(g, 4, 3, null as any); px(g, 11, 3, null as any); px(g, 4, 9, null as any); px(g, 11, 9, null as any);
-  rect(g, 4, 3, 11, 4, P.hair); rect(g, 4, 5, 4, 6, P.hair); rect(g, 11, 5, 11, 6, P.hair);
+  rect(g, 4, 3, 11, 9, skin); px(g, 4, 3, null as any); px(g, 11, 3, null as any); px(g, 4, 9, null as any); px(g, 11, 9, null as any);
+  rect(g, 4, 3, 11, 4, hair); rect(g, 4, 5, 4, 6, hair); rect(g, 11, 5, 11, 6, hair);
   rect(g, 6, 6, 6, 7, P.eye); rect(g, 9, 6, 9, 7, P.eye); px(g, 6, 6, P.white);  px(g, 9, 6, P.white);
   px(g, 5, 8, P.cheek); px(g, 10, 8, P.cheek);
+  // Kinds: little things that say who you are at a glance.
+  if (kind === 'elf') { px(g, 3, 5, skin); px(g, 2, 4, skin); px(g, 12, 5, skin); px(g, 13, 4, skin); }
+  if (kind === 'orc') { px(g, 6, 9, P.white); px(g, 9, 9, P.white); px(g, 6, 8, P.white); px(g, 9, 8, P.white); }
+  if (kind === 'dragonkin') { px(g, 5, 2, '#f2e6c8'); px(g, 10, 2, '#f2e6c8'); px(g, 4, 1, '#f2e6c8'); px(g, 11, 1, '#f2e6c8'); px(g, 7, 7, '#3c8f7a'); px(g, 12, 13, skin); px(g, 13, 14, skin); }
+  if (kind === 'halfling') { px(g, 4, 2, hair); px(g, 6, 2, hair); px(g, 9, 2, hair); px(g, 11, 2, hair); if (!robe) { px(g, 5, 14, '#c88a5a'); px(g, 11, 14, '#c88a5a'); } }
 
   switch (cls) {
     case 'warrior':
@@ -62,6 +74,24 @@ function heroGrid(cls: HeroClass, color: HeroColor, gear: Gear = {}, frame = 0):
       rect(g, 3, 2, 12, 4, d); rect(g, 3, 5, 3, 8, d); rect(g, 12, 5, 12, 8, d); px(g, 13, 3, d); px(g, 14, 4, d);  // hood
       for (let y = 6; y <= 13; y++) px(g, y < 8 || y > 11 ? 2 : 1, y, P.wood);                                      // bow
       rect(g, 3, 6, 3, 13, P.white);
+      break;
+    case 'paladin':                                                 // big, brash and SHINY
+      rect(g, 3, 1, 12, 4, P.gold); rect(g, 4, 1, 11, 1, '#fff2b0'); rect(g, 7, 0, 8, 0, '#e8484f'); px(g, 6, 0, '#e8484f'); px(g, 9, 0, '#e8484f');   // helm + plume
+      rect(g, 2, 9, 4, 11, P.gold); rect(g, 11, 9, 13, 11, P.gold); px(g, 2, 9, '#fff2b0'); px(g, 13, 9, '#fff2b0');                                 // shoulders
+      rect(g, 5, 10, 10, 11, '#fff2b0'); px(g, 7, 10, '#e8484f'); px(g, 8, 10, '#e8484f'); px(g, 7, 11, '#e8484f'); px(g, 8, 11, '#e8484f');          // shiny chest
+      rect(g, 14, 2, 14, 10, P.steelL); rect(g, 13, 11, 15, 11, P.gold); px(g, 15, 1, '#ffffff');                                                   // big sword
+      break;
+    case 'barbarian':                                               // wild hair, fur, a big axe
+      rect(g, 3, 2, 12, 4, '#c0602a'); rect(g, 2, 4, 3, 8, '#c0602a'); rect(g, 12, 4, 13, 8, '#c0602a'); px(g, 5, 1, '#c0602a'); px(g, 9, 1, '#c0602a');
+      rect(g, 5, 12, 10, 12, '#8a6a4a'); px(g, 6, 12, '#5a4030'); px(g, 9, 12, '#5a4030');                                                           // fur belt
+      rect(g, 13, 3, 13, 13, P.wood); rect(g, 14, 3, 15, 6, P.steel); px(g, 15, 3, P.steelL); rect(g, 12, 4, 12, 5, P.steel);                          // axe
+      break;
+    case 'thief':                                                   // hood, mask, dagger
+      rect(g, 3, 2, 12, 4, '#3a3450'); rect(g, 3, 5, 3, 8, '#3a3450'); rect(g, 12, 5, 12, 8, '#3a3450');
+      rect(g, 5, 6, 10, 6, '#2a1d2e'); px(g, 6, 6, P.white); px(g, 9, 6, P.white);                                                                     // eye mask
+      rect(g, 5, 10, 10, 10, '#3a3450');
+      rect(g, 12, 10, 12, 12, P.steelL); px(g, 12, 13, P.woodD);                                                                                     // dagger
+      px(g, 4, 13, P.gold);                                                                                                                         // coin pouch
       break;
     case 'healer':
       rect(g, 4, 3, 11, 3, P.white); px(g, 7, 3, P.heart); px(g, 8, 3, P.heart);                                    // headband
@@ -105,6 +135,7 @@ function dressUp(g: Grid, cls: HeroClass, gear: Gear, robe: boolean) {
   if (weapon) {                                             // sparkles where the weapon is
     const spots: Record<HeroClass, [number, number][]> = {
       warrior: [[14, 4], [12, 6], [14, 8]], ranger: [[0, 6], [0, 10], [1, 13]], healer: [[15, 3], [12, 6], [15, 6]], wizard: [[0, 2], [4, 3], [1, 6]],
+      paladin: [[15, 3], [13, 5], [15, 8]], barbarian: [[15, 2], [14, 7], [12, 3]], thief: [[13, 9], [13, 11], [11, 11]],
     };
     for (const [x, y] of spots[cls]) px(g, x, y, weapon.color);
   }
@@ -114,28 +145,28 @@ function dressUp(g: Grid, cls: HeroClass, gear: Gear, robe: boolean) {
 
 const cache = new Map<string, HTMLCanvasElement>();
 /** A 16x16 canvas of the hero; draw it scaled with image smoothing off. */
-export function heroSprite(cls: HeroClass, color: HeroColor, gear: Gear = {}, frame = 0): HTMLCanvasElement {
-  const caped = !!gear.shirt?.endsWith('cape');
-  const key = cls + ':' + color + ':' + JSON.stringify(gear) + ':' + (caped ? frame % 2 : 0);
+export function heroSprite(cls: HeroClass, color: HeroColor, gear: Gear = {}, frame = 0, kind: HeroKind = 'human'): HTMLCanvasElement {
+  const caped = !!gear.shirt?.endsWith('cape') || kind === 'mermaid';
+  const key = cls + ':' + color + ':' + kind + ':' + JSON.stringify(gear) + ':' + (caped ? frame % 2 : 0);
   let cv = cache.get(key);
   if (cv) return cv;
   cv = document.createElement('canvas');
   cv.width = cv.height = N;
   const ctx = cv.getContext('2d')!;
-  const g = heroGrid(cls, color, gear, frame);
+  const g = heroGrid(cls, color, gear, frame, kind);
   for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) if (g[y][x]) { ctx.fillStyle = g[y][x]!; ctx.fillRect(x, y, 1, 1); }
   cache.set(key, cv);
   return cv;
 }
 
 /** A canvas element showing a bouncing hero at `scale`x, for HTML screens. */
-export function heroPortrait(cls: HeroClass, color: HeroColor, scale = 5, phase = Math.random() * 6, gear: Gear = {}): HTMLCanvasElement {
+export function heroPortrait(cls: HeroClass, color: HeroColor, scale = 5, phase = Math.random() * 6, gear: Gear = {}, kind: HeroKind = 'human'): HTMLCanvasElement {
   const cv = document.createElement('canvas');
   cv.width = N * scale; cv.height = (N + 2) * scale;
   cv.className = 'portrait';
   const ctx = cv.getContext('2d')!;
   ctx.imageSmoothingEnabled = false;
-  const src0 = heroSprite(cls, color, gear, 0), src1 = heroSprite(cls, color, gear, 1);
+  const src0 = heroSprite(cls, color, gear, 0, kind), src1 = heroSprite(cls, color, gear, 1, kind);
   const draw = (t: number) => {
     if (!cv.isConnected && t > 1000) return;              // stop when removed from the page
     const bob = Math.round((Math.sin(t / 220 + phase) + 1) * 0.5) ;  // 0 or 1 pixel: a chunky retro hop

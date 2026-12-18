@@ -1,10 +1,10 @@
 // Story Table: lobby, hero maker, GM table and kids' table (milestone 0).
 
 import { GmSession, KidSession, Lobby, TableInfo } from './net/session';
-import { CLASSES, COLORS, Hero, HeroClass, HeroColor, PartyMember, cleanName, newId } from './net/protocol';
+import { CLASSES, COLORS, KINDS, Hero, HeroClass, HeroColor, HeroKind, PartyMember, cleanName, newId, TableRules, checkRules, DEFAULT_RULES, ADVANCED_CLASSES, ADVANCED_KINDS } from './net/protocol';
 import type { RoomListing } from './net/meetpoint';
 import { heroPortrait, colorSwatch } from './gfx/sprites';
-import { CLASS_INFO, sillyHeroName, sillyTableName } from './game/classes';
+import { CLASS_INFO, KIND_INFO, sillyHeroName, sillyTableName } from './game/classes';
 import { RoomView } from './play/view';
 import { StoryOverlay } from './play/story-overlay';
 import { DIFFS, Diff, TableState } from './game/challenge';
@@ -108,7 +108,7 @@ function lobbyScreen() {
   const roomRow = (r: RoomListing) => {
     const info: Partial<TableInfo> = r.info || {};
     const heroes = Math.max(0, r.players - 1);
-    return h('button', { class: 'table-row', onclick: () => heroPicker({ room: r.room, tid: info.tid, table: r.name }) },
+    return h('button', { class: 'table-row', onclick: () => heroPicker({ room: r.room, tid: info.tid, table: r.name, rules: info.rules ? checkRules(info.rules) : undefined }) },
       h('span', { class: 'table-name' }, r.name),
       h('span', { class: 'table-meta' },
         `GM ${info.gm || '?'} · ${heroes} hero${heroes === 1 ? '' : 'es'} · ${info.status === 'playing' ? 'adventuring' : 'gathering'}`));
@@ -124,7 +124,12 @@ function lobbyScreen() {
       e.preventDefault();
       const c = code.value.toUpperCase().replace(/[^A-Z0-9]/g, '');
       if (c.length !== 6) return toast('A table code has 6 letters.');
-      heroPicker({ code: c, table: 'table ' + c });
+      // Public tables are in the list with their code, which tells us the table's name and allowed heroes.
+      // Private tables send their rules when we join (and turn away heroes they don't allow).
+      lobby.rooms().then(rs => rs.find(r => r.code === c)).catch(() => undefined).then(r => {
+        const info: Partial<TableInfo> = r?.info || {};
+        heroPicker({ code: c, table: r ? r.name : 'table ' + c, tid: info.tid, rules: info.rules ? checkRules(info.rules) : undefined });
+      });
     } }, code, h('button', { class: 'btn' }, 'Join with code')),
     h('div', { class: 'or' }, 'or'),
     h('button', { class: 'btn big gm', onclick: gmSetupScreen }, '🎲 Be the Game Master'),
@@ -136,7 +141,16 @@ function lobbyScreen() {
 
 // ---------------------------------------------------------------- hero picker and maker
 
-type Target = { room?: string; code?: string; tid?: string; table: string };
+type Target = { room?: string; code?: string; tid?: string; table: string; rules?: TableRules };
+
+/** Advanced heroes unlock once any hero on this device has reached level 5. */
+const unlocked = () => heroes().some(x => x.prog && levelForXp(x.prog.xp) >= 5);
+function allowed(t: Target, cls: HeroClass, kind: HeroKind) {
+  const r = t.rules || DEFAULT_RULES;
+  if (!r.classes.includes(cls) || !r.kinds.includes(kind)) return 'off';
+  if (r.unlocks && !unlocked() && (ADVANCED_CLASSES.includes(cls) || ADVANCED_KINDS.includes(kind))) return 'locked';
+  return 'ok';
+}
 
 function heroPicker(target: Target) {
   const saved = heroes();
@@ -145,19 +159,26 @@ function heroPicker(target: Target) {
   screen(
     h('button', { class: 'back', onclick: lobbyScreen }, '← Back'),
     h('h1', {}, `Who's going to ${target.table}?`),
-    h('div', { class: 'hero-grid' }, ...saved.map(hero =>
-      h('div', { class: 'hero-card' },
-        h('button', { class: 'hero-pick', onclick: () => { speak(hero.name, Pri.Chatter); kidTable(hero, target); } },
-          heroPortrait(hero.cls, hero.color, 5, undefined, hero.prog?.gear), h('b', {}, `${hero.name}${hero.prog ? ' ★' + levelForXp(hero.prog.xp) : ''}`),
-          h('small', {}, CLASS_INFO[hero.cls].name)),
-        h('button', { class: 'tiny', title: 'Forget this hero', onclick: () => { forgetHero(hero.id); heroPicker(target); } }, '✕')))),
+    h('div', { class: 'hero-grid' }, ...saved.map(hero => {
+      const ok = !target.rules || (target.rules.classes.includes(hero.cls) && target.rules.kinds.includes(hero.kind || 'human'));
+      return h('div', { class: 'hero-card' + (ok ? '' : ' off') },
+        h('button', { class: 'hero-pick', onclick: () => {
+          if (!ok) { speak(`${hero.name} can't come to this table today. Pick another hero!`, Pri.Important); return toast('Not at this table today'); }
+          speak(hero.name, Pri.Chatter); kidTable(hero, target);
+        } },
+          heroPortrait(hero.cls, hero.color, 5, undefined, hero.prog?.gear, hero.kind), h('b', {}, `${hero.name}${hero.prog ? ' ★' + levelForXp(hero.prog.xp) : ''}`),
+          h('small', {}, `${hero.kind && hero.kind !== 'human' ? KIND_INFO[hero.kind].name + ' ' : ''}${CLASS_INFO[hero.cls].name}`)),
+        h('button', { class: 'tiny', title: 'Forget this hero', onclick: () => { forgetHero(hero.id); heroPicker(target); } }, '✕'));
+    })),
     h('button', { class: 'btn big', onclick: () => heroMaker(target) }, '✨ Make a new hero'),
   );
 }
 
 function heroMaker(target: Target) {
   let cls: HeroClass = 'warrior';
+  let kind: HeroKind = 'human';
   let color: HeroColor = COLORS[Math.floor(Math.random() * COLORS.length)];
+  const kinds = h('div', { class: 'pack-row' });
   const name = h('input', { class: 'name-input', maxLength: 16, value: sillyHeroName(), autocomplete: 'off' });
   const preview = h('div', { class: 'preview' });
   const classes = h('div', { class: 'class-grid' });
@@ -166,7 +187,15 @@ function heroMaker(target: Target) {
   let packed: string[] = ['apple', 'rope'];
 
   const render = () => {
-    preview.replaceChildren(heroPortrait(cls, color, 8, 0));
+    preview.replaceChildren(heroPortrait(cls, color, 8, 0, {}, kind));
+    kinds.replaceChildren(...KINDS.map(k => {
+      const info = KIND_INFO[k], state = allowed(target, cls === 'warrior' ? 'warrior' : cls, k);
+      if (state === 'off') return '';
+      return h('button', { class: 'pack' + (k === kind ? ' on' : '') + (state === 'locked' ? ' locked' : ''), title: info.name, onclick: () => {
+        if (state === 'locked') { sfx('click', 1, 0.5); return speak(`${info.name} is locked. Get any hero to level 5 to unlock it!`, Pri.Important); }
+        kind = k; render(); sfx('pop'); speak(`${info.name}. ${info.blurb}`, Pri.Important);
+      } }, heroPortrait(cls, color, 3, 0, {}, k), h('small', {}, (state === 'locked' ? '🔒 ' : '') + info.name));
+    }));
     packRow.replaceChildren(...PACKABLE.map(id => {
       const it = POCKET.get(id)!;
       return h('button', { class: 'pack' + (packed.includes(id) ? ' on' : ''), title: it.name, onclick: () => {
@@ -175,12 +204,14 @@ function heroMaker(target: Target) {
       } }, h('span', {}, it.icon), h('small', {}, it.name));
     }));
     classes.replaceChildren(...CLASSES.map(c => {
-      const info = CLASS_INFO[c];
-      return h('button', { class: 'class-card' + (c === cls ? ' on' : ''), onclick: () => {
+      const info = CLASS_INFO[c], state = allowed(target, c, 'human');
+      if (state === 'off') return '';
+      return h('button', { class: 'class-card' + (c === cls ? ' on' : '') + (state === 'locked' ? ' locked' : ''), onclick: () => {
+          if (state === 'locked') { sfx('click', 1, 0.5); return speak(`The ${info.name} is locked. Get any hero to level 5 to unlock it!`, Pri.Important); }
           cls = c; render(); sfx('pop');
           speak(`${info.name}. ${info.blurb} ${info.buttons.length} buttons: ${info.buttons.join(', ')}.`, Pri.Important);
         } },
-        heroPortrait(c, color, 3), h('b', {}, info.name), h('small', {}, info.blurb),
+        heroPortrait(c, color, 3, undefined, {}, kind), h('b', {}, (state === 'locked' ? '🔒 ' : '') + info.name), h('small', {}, info.blurb),
         h('span', { class: 'hearts' }, '♥'.repeat(info.hearts)),
         h('span', { class: 'buttons' }, info.buttons.length + ' buttons'));
     }));
@@ -197,14 +228,18 @@ function heroMaker(target: Target) {
     h('h1', {}, 'Make your hero'),
     preview,
     h('label', {}, 'Name ', name, h('button', { class: 'tiny dice', title: 'Silly name', onclick: () => { name.value = sillyHeroName(); } }, '🎲')),
+    h('h2', {}, 'What kind of hero?'),
     classes,
+    h('h2', {}, 'Who are they?'),
+    kinds,
     swatches,
     h('h2', {}, '🎒 Pack two things to bring'),
     packRow,
     h('button', { class: 'btn big', onclick: () => {
       const n = cleanName(name.value);
       if (!n) return toast('Your hero needs a name!');
-      const hero: Hero = { id: newId(), name: n, cls, color, prog: { ...newProgress(cls), pocket: [...packed] } };
+      if (allowed(target, cls, kind) !== 'ok') return toast('Pick a hero that\'s allowed here!');
+      const hero: Hero = { id: newId(), name: n, cls, color, kind, prog: { ...newProgress(cls), pocket: [...packed] } };
       saveHero(hero);
       kidTable(hero, target);
     } }, 'Go to the table →'),
@@ -217,7 +252,7 @@ function partyRow(party: PartyMember[]) {
   if (!party.length) return h('p', { class: 'muted' }, 'No heroes yet.');
   return h('div', { class: 'party' }, ...party.map(m =>
     h('div', { class: 'member' + (m.online ? '' : ' away') },
-      heroPortrait(m.cls, m.color, 5, undefined, m.prog.gear), h('b', {}, `${m.name} ★${levelForXp(m.prog.xp)}`),
+      heroPortrait(m.cls, m.color, 5, undefined, m.prog.gear, m.kind), h('b', {}, `${m.name} ★${levelForXp(m.prog.xp)}`),
       h('small', {}, m.online ? `${CLASS_INFO[m.cls].name} · 🪙 ${m.gold}` : 'wandered off…'))));
 }
 
@@ -256,7 +291,7 @@ async function kidTable(hero: Hero, target: Target) {
     endView();
     story.hidden = true;
     document.body.classList.add('playing');
-    view = new RoomView(room, { party: () => session.party, myHeroId: hero.id, onInput: inp => session.sendInput(inp) });
+    view = new RoomView(room, { party: () => session.party, myHeroId: hero.id, onInput: inp => session.sendInput(inp), steal: session.rules.steal });
     view.onBagButton = openHero; view.onPickButton = openPick;
     stage.append(view.el);
   });
@@ -310,6 +345,7 @@ async function kidTable(hero: Hero, target: Target) {
   } catch (e: any) {
     if (left) return;
     session.leave();
+    if (e.code === 'not-allowed') { toast(e.message); speak(e.message, Pri.Important); return heroPicker({ ...target, rules: session.rules }); }
     toast(e.code === 'no-room' ? 'No table with that code.' : e.code === 'full' ? 'That table is full.'
       : e.code === 'locked' ? 'That table isn\'t letting new heroes in right now.' : (e.message || 'Could not join.'));
     lobbyScreen();
@@ -324,6 +360,11 @@ function gmSetupScreen() {
   const max = h('select', {}, ...[2, 3, 4, 5, 6, 8].map(n => h('option', { value: String(n), selected: n === 5 }, `${n} heroes`)));
   const pub = h('input', { type: 'checkbox', checked: true });
   const shared = h('input', { type: 'checkbox', checked: store.get('shared', true) });
+  const saved = checkRules(store.get('rules', DEFAULT_RULES));
+  const clsBoxes = CLASSES.map(c => [c, h('input', { type: 'checkbox', checked: saved.classes.includes(c) })] as const);
+  const kindBoxes = KINDS.map(k => [k, h('input', { type: 'checkbox', checked: saved.kinds.includes(k) })] as const);
+  const steal = h('input', { type: 'checkbox', checked: saved.steal });
+  const unlocks = h('input', { type: 'checkbox', checked: saved.unlocks });
   screen(
     h('button', { class: 'back', onclick: lobbyScreen }, '← Back'),
     h('h1', {}, 'Open a table'),
@@ -332,16 +373,23 @@ function gmSetupScreen() {
     h('label', {}, 'Up to ', max),
     h('label', { class: 'check' }, pub, ' Show in the list of tables (otherwise heroes need the code)'),
     h('label', { class: 'check' }, shared, ' Shared loot: split all gold between everyone (the fastest smashers still get the bragging points)'),
+    h('details', { class: 'rules' }, h('summary', {}, '🧙 Which heroes are allowed today?'),
+      h('div', { class: 'rule-grid' }, ...clsBoxes.map(([c, box]) => h('label', { class: 'check' }, box, ' ' + CLASS_INFO[c].name))),
+      h('div', { class: 'rule-grid' }, ...kindBoxes.map(([k, box]) => h('label', { class: 'check' }, box, ' ' + KIND_INFO[k].name))),
+      h('label', { class: 'check' }, steal, ' Thieves can pickpocket (for older kids)'),
+      h('label', { class: 'check' }, unlocks, ' Paladin, Barbarian and Dragonkin must be unlocked (a hero at level 5)')),
     h('button', { class: 'btn big gm', onclick: () => {
       const t = cleanName(table.value, 32), g = cleanName(gm.value);
       if (!t || !g) return toast('Give the table and yourself a name.');
-      store.set('gmName', g); store.set('shared', shared.checked);
-      gmTable({ table: t, gm: g, max: Number(max.value), public: pub.checked, shared: shared.checked });
+      const rules = checkRules({ classes: clsBoxes.filter(([, b]) => b.checked).map(([c]) => c), kinds: kindBoxes.filter(([, b]) => b.checked).map(([k]) => k),
+        steal: steal.checked, unlocks: unlocks.checked });
+      store.set('gmName', g); store.set('shared', shared.checked); store.set('rules', rules);
+      gmTable({ table: t, gm: g, max: Number(max.value), public: pub.checked, shared: shared.checked, rules });
     } }, 'Open the table'),
   );
 }
 
-async function gmTable(opts: { table: string; gm: string; max: number; public: boolean; shared: boolean }) {
+async function gmTable(opts: { table: string; gm: string; max: number; public: boolean; shared: boolean; rules: TableRules }) {
   const session = new GmSession(opts);
   const status = h('div', { class: 'status' }, 'Opening the table…');
   const codeBox = h('div', { class: 'code-box' }, '······');
@@ -355,8 +403,8 @@ async function gmTable(opts: { table: string; gm: string; max: number; public: b
   const renderParty = (p: PartyMember[]) => {
     party.replaceChildren(p.length ? h('div', { class: 'party' }, ...p.map(m =>
       h('div', { class: 'member' + (m.online ? '' : ' away') },
-        heroPortrait(m.cls, m.color, 5, undefined, m.prog.gear), h('b', {}, `${m.name} ★${levelForXp(m.prog.xp)}`),
-        h('small', {}, m.online ? `${CLASS_INFO[m.cls].name} · 🪙 ${m.gold}` : 'away'),
+        heroPortrait(m.cls, m.color, 5, undefined, m.prog.gear, m.kind), h('b', {}, `${m.name} ★${levelForXp(m.prog.xp)}`),
+        h('small', {}, m.online ? `${m.kind && m.kind !== 'human' ? KIND_INFO[m.kind].name + ' ' : ''}${CLASS_INFO[m.cls].name} · 🪙 ${m.gold}` : 'away'),
         h('small', { class: 'gm-only', title: 'Big moments ✨ and setbacks 😕 this session (only you see this)' },
           `✨${session.moments.get(m.id)?.highs || 0} 😕${session.moments.get(m.id)?.lows || 0}`),
         m.prog.pocket.length ? h('small', { title: 'Pocket: ' + m.prog.pocket.map(itemName).join(', ') }, m.prog.pocket.map(itemIcon).join('')) : null,

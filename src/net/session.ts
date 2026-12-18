@@ -18,9 +18,10 @@ import {
   HeroProgress, statsOf, levelForXp, xpForLevel, pendingPicks, upgradeChoices, giveItem, takeItem, wear, newProgress,
   ITEM, ITEMS, POCKET, SLOTS, Slot, MAX_LEVEL, gearPowers,
 } from '../game/progress';
+import { KIND_PERKS } from '../game/sim';
 import { World, TICK_HZ, SimEvent, snapshot, checkSnapshot, checkEvent, Input, EMOTES } from '../game/sim';
 import {
-  APP, PROTO_VER, HELLO_V, Msg, Hero, PartyMember, encode, decode, checkHero, checkParty, cleanText, newId,
+  APP, PROTO_VER, HELLO_V, Msg, Hero, PartyMember, encode, decode, checkHero, checkParty, cleanText, newId, TableRules, checkRules,
 } from './protocol';
 
 type Fn = (...a: any[]) => void;
@@ -30,7 +31,7 @@ class Emitter {
   protected emit(t: string, ...a: any[]) { for (const f of this.h[t] || []) f(...a); }
 }
 
-export interface TableInfo { tid: string; gm: string; heroes: number; status: 'gathering' | 'playing'; }
+export interface TableInfo { tid: string; gm: string; heroes: number; status: 'gathering' | 'playing'; rules?: TableRules; }
 
 const HEARTBEAT_MS = 60_000;
 const sleep = (ms: number) => new Promise(r => setTimeout(r, ms));
@@ -56,9 +57,11 @@ export class GmSession extends Emitter {
   private nextId = 1;
   private clock = new Clock(TICK_HZ, () => this.tick());
 
-  constructor(public opts: { table: string; gm: string; max: number; public: boolean; shared?: boolean; url?: string }) {
+  rules: TableRules;
+  constructor(public opts: { table: string; gm: string; max: number; public: boolean; shared?: boolean; rules?: TableRules; url?: string }) {
     super();
     this.mp = makeMeetpoint(opts.url);
+    this.rules = checkRules(opts.rules);
   }
 
   async start() {
@@ -84,7 +87,7 @@ export class GmSession extends Emitter {
   }
 
   private info(): TableInfo {
-    return { tid: this.tid, gm: this.opts.gm.slice(0, 16), heroes: [...this.party.values()].filter(m => m.online).length, status: this.status };
+    return { tid: this.tid, gm: this.opts.gm.slice(0, 16), heroes: [...this.party.values()].filter(m => m.online).length, status: this.status, rules: this.rules };
   }
 
   private onData(from: number, bytes: Uint8Array) {
@@ -94,6 +97,8 @@ export class GmSession extends Emitter {
       if (m.body.v !== HELLO_V) return this.mp.send(from, encode(Msg.Reject, { why: 'version' }));
       const hero = checkHero(m.body.hero);
       if (!hero) return this.mp.send(from, encode(Msg.Reject, { why: 'bad-hero' }));
+      if (!this.rules.classes.includes(hero.cls) || !this.rules.kinds.includes(hero.kind || 'human'))
+        return this.mp.send(from, encode(Msg.Reject, { why: 'not-allowed', rules: this.rules }));
       const old = this.party.get(hero.id);
       if (old && old.online && old.peer !== from) this.mp.kick(old.peer);     // same hero on a new connection
       // Drop any other hero this peer had claimed.
@@ -102,8 +107,8 @@ export class GmSession extends Emitter {
       const prog = old?.prog ?? hero.prog ?? newProgress(hero.cls);
       this.party.set(hero.id, { ...hero, prog, peer: from, online: true, gold: old?.gold ?? 0 });
       this.mp.send(from, encode(Msg.Welcome, { v: HELLO_V, table: this.opts.table, gm: this.opts.gm,
-        scene: { caption: this.caption, room: this.scene, table: this.table } }));
-      if (this.world) { this.world.addHero(hero.id, hero.cls, old?.gold ?? 0, statsOf(prog), prog.pet === 'hawk', gearPowers(prog)); this.mp.send(from, encode(Msg.State, snapshot(this.world))); }
+        scene: { caption: this.caption, room: this.scene, table: this.table }, rules: this.rules }));
+      if (this.world) { this.world.addHero(hero.id, hero.cls, old?.gold ?? 0, statsOf(prog), prog.pet === 'hawk', gearPowers(prog), hero.kind, this.rules.steal); this.mp.send(from, encode(Msg.State, snapshot(this.world))); }
       this.changed();
     } else if (m.type === Msg.Input) {
       const hero = [...this.party.values()].find(p => p.peer === from && p.online);
@@ -149,7 +154,7 @@ export class GmSession extends Emitter {
     const seed = Math.floor(Math.random() * 2 ** 31);
     this.scene = { card, seed };
     this.world = new World(buildRoom(card, seed), seed, { shared: this.opts.shared ?? true });
-    for (const p of this.party.values()) if (p.online) this.world.addHero(p.id, p.cls, p.gold, statsOf(p.prog), p.prog.pet === 'hawk', gearPowers(p.prog));
+    for (const p of this.party.values()) if (p.online) this.world.addHero(p.id, p.cls, p.gold, statsOf(p.prog), p.prog.pet === 'hawk', gearPowers(p.prog), p.kind, this.rules.steal);
     this.broadcast(Msg.Scene, { card, seed });
     this.emit('scene', card, seed, this.world.room);
     this.sendState();
@@ -320,7 +325,8 @@ export class GmSession extends Emitter {
   roll(heroId: string, diff: Diff, bonus: number, what = '', kind: Roll['kind'] = 'challenge'): Roll | null {
     if (!this.party.has(heroId)) return null;
     const die = rollD20();
-    bonus += statsOf(this.party.get(heroId)!.prog).luck;          // lucky dice from upgrades and trinkets
+    const who = this.party.get(heroId)!;
+    bonus += statsOf(who.prog).luck + (KIND_PERKS[who.kind || 'human'].luck || 0);   // lucky dice from upgrades, trinkets and being a halfling
     const k = this.karma.get(heroId) || 0;
     if (k >= 3) bonus += 2;                                       // a quiet helping hand after a rough patch
     else if (k <= -2) bonus -= 1;                                 // ...or a little payback for being mean
@@ -458,6 +464,7 @@ export class KidSession extends Emitter {
   private rejoining = false;
   room: Room | null = null;
   story: TableState = { challenge: null, roll: null, quest: null };     // the quest, current challenge and latest roll
+  rules: TableRules = checkRules(null);
   private lastInput = '';
   private lastInputAt = 0;
 
@@ -489,8 +496,9 @@ export class KidSession extends Emitter {
     const welcomed = new Promise<void>((resolve, reject) => {
       const t = setTimeout(() => { off(); reject(new Error('The Game Master did not answer.')); }, 8000);
       const ok = () => { off(); resolve(); };
-      const bad = (why: string) => { off(); reject(new Error(why === 'version'
-        ? 'This table is using a different version of the game. Reload the page.' : 'The Game Master could not seat your hero.')); };
+      const bad = (why: string) => { off(); reject(Object.assign(new Error(why === 'version'
+        ? 'This table is using a different version of the game. Reload the page.'
+        : why === 'not-allowed' ? 'That kind of hero isn\'t at this table today. Pick or make another hero!' : 'The Game Master could not seat your hero.'), { code: why })); };
       const off = () => { clearTimeout(t); this.offWelcome = this.offReject = undefined; };
       this.offWelcome = ok; this.offReject = bad;
     });
@@ -510,6 +518,7 @@ export class KidSession extends Emitter {
     switch (m.type) {
       case Msg.Welcome:
         this.table = cleanText(m.body.table, 32); this.gm = cleanText(m.body.gm, 16);
+        this.rules = checkRules(m.body.rules);
         this.caption = cleanText(m.body.scene?.caption);
         this.offWelcome?.();
         this.emit('welcome'); this.emit('caption', this.caption);

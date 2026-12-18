@@ -238,6 +238,10 @@
   .pack span { font-size: 34px; }
   .pack small { font-size: 12px; color: var(--muted); }
   .pack.on { border-color: var(--gold); background: #5b4785; }
+  .pack.locked, .class-card.locked { opacity: .5; filter: grayscale(.7); }
+  .hero-card.off { opacity: .4; filter: grayscale(1); }
+  .rules { background: var(--bg2); border-radius: var(--r); padding: 4px 12px 10px; }
+  .rule-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 2px 10px; margin: 6px 0; }
   .btn.glowing { animation: glow 0.8s infinite alternate; }
   .gm-only { color: #b9a6dd; }
   .center { justify-content: center; }

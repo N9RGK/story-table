@@ -6,7 +6,7 @@
 import type { Room } from '../game/room';
 import { T } from '../game/room';
 import {
-  Input, Snapshot, SimEvent, stepHero, ABILITIES, EMOTES, SIM_KINDS, PROJ_KINDS, HF, MF, HeroState,
+  Input, Snapshot, SimEvent, stepHero, ABILITIES, EMOTES, SIM_KINDS, PROJ_KINDS, HF, MF, HeroState, YOINK, BREATH, KIND_PERKS,
 } from '../game/sim';
 import type { PartyMember } from '../net/protocol';
 import { floorTile, wallTile, doorTile, propSprite, monsterSprite, hawkSprite, gateTile, plateTile, leverSprite, blockSprite, trapTile, puddleSprite, holeSprite, iceBlock, ashPile, skeletonFlash } from '../gfx/art';
@@ -68,6 +68,7 @@ export class RoomView {
     myHeroId?: string;                       // set for kids: enables controls and prediction
     onInput?: (inp: Input) => void;
     shared?: boolean;
+    steal?: boolean;                         // the table allows pickpocketing (thief's third button)
   }) {
     this.el = document.createElement('div');
     this.el.className = 'room-view';
@@ -107,7 +108,7 @@ export class RoomView {
       else {
         this.me.ghost = !!(flags & HF.ghost);
         const mem = this.member(mine[0]);
-        if (mem) this.me.speedMul = 1 + Math.min(0.6, statsOf(mem.prog).speed);
+        if (mem) this.me.speedMul = 1 + Math.max(-0.5, Math.min(0.6, statsOf(mem.prog).speed + (KIND_PERKS[mem.kind || 'human'].speed || 0)));
         const err = Math.hypot(sx - this.me.x, sy - this.me.y);
         if (err > 1.4 || flags & HF.dash) { this.me.x = sx; this.me.y = sy; }           // way off, or dashing: trust the GM
         else if (err > 0.05 && !this.me.moving) { this.me.x += (sx - this.me.x) * 0.3; this.me.y += (sy - this.me.y) * 0.3; }
@@ -141,6 +142,8 @@ export class RoomView {
     const SOUND: Record<string, [Parameters<typeof sfx>[0], number]> = {
       sword: ['swing', 1], bonk: ['swing', 1.3], bash: ['whoosh', 0.8], dash: ['whoosh', 1.2], bow: ['arrow', 1], missile: ['zap', 1],
       fireball: ['whoosh', 0.6], frost: ['frost', 1], heal: ['heal', 1], bubble: ['pop', 0.8], blink: ['zap', 0.6],
+      smite: ['swing', 0.8], rally: ['fanfare', 1.3], dazzle: ['zap', 1.8], chop: ['swing', 0.7], berserk: ['boom', 0.8], stab: ['swing', 1.6],
+      vanish: ['whoosh', 1.4], toss: ['arrow', 1.3], yoink: ['pop', 1.6], breath: ['whoosh', 0.5],
     };
     switch (e.k) {
       case 'atk': {
@@ -158,6 +161,17 @@ export class RoomView {
         else if (e.ab === 'bubble') this.add({ kind: 'ring', x: h.x, y: h.y - 0.2, t: 0, life: 0.6, r: 2.6, color: '#9fe7ff' });
         else if (e.ab === 'blink') sparks(h.x, h.y - 0.3, 12, ['#b48cff', '#ffffff'], 2, 0, 1.2);
         else if (e.ab === 'dash') sparks(h.x, h.y, 6, ['#ffffff', '#d8cfbd'], 1.5, 0);
+        else if (e.ab === 'smite') { this.add({ kind: 'arc', x: h.x, y: h.y - 0.3, ax, ay, t: 0, life: 0.22, r: 1.45, spread: 1.4, color: '#fff2b0' }); sparks(h.x + ax, h.y - 0.3 + ay, 6, ['#fff2b0', '#ffffff'], 2); }
+        else if (e.ab === 'chop') this.add({ kind: 'arc', x: h.x, y: h.y - 0.3, ax, ay, t: 0, life: 0.2, r: 1.4, spread: 1.5, color: '#ffd0b0' });
+        else if (e.ab === 'stab') this.add({ kind: 'arc', x: h.x, y: h.y - 0.3, ax, ay, t: 0, life: 0.1, r: 1.0, spread: 0.6, color: '#e2e8f0' });
+        else if (e.ab === 'rally') { this.add({ kind: 'ring', x: h.x, y: h.y - 0.2, t: 0, life: 0.7, r: 3.5, color: '#fff2b0' }); say(h.x, h.y - 1.3, 'FOR THE KINGDOM!', '#fff2b0', 1.3, 1.2); }
+        else if (e.ab === 'dazzle') { this.flash = 0.12; this.add({ kind: 'ring', x: h.x, y: h.y - 0.4, t: 0, life: 0.4, r: 2.8, color: '#ffffff' }); say(h.x, h.y - 1.3, '✨ DAZZLE! ✨', '#ffffff', 1.3, 1); }
+        else if (e.ab === 'berserk') { this.shake = 0.35; say(h.x, h.y - 1.8, 'RAAAAAAH!', '#ff6b4a', 2, 1.4); sparks(h.x, h.y - 0.5, 20, ['#ff6b4a', '#ffffff'], 4, 1, 1.5); }
+        else if (e.ab === 'vanish') { sparks(h.x, h.y - 0.3, 22, ['#9a9aa8', '#cfcfcf', '#ffffff'], 2.5, -1, 1.8); say(h.x, h.y - 1.2, '*poof*', '#cfcfcf', 1.2, 0.9); }
+        else if (e.ab === 'breath') for (let i = 0; i < 18; i++) {
+          const a = Math.atan2(ay, ax) + (Math.random() - 0.5) * 1.0, sp = 3 + Math.random() * 3;
+          this.add({ kind: 'spark', x: h.x, y: h.y - 0.4, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, t: 0, life: 0.45, color: ['#ffd34d', '#ff7a2f', '#ff4040'][i % 3], size: 1.6, grav: -1 });
+        }
         return;
       }
       case 'hit': {
@@ -232,6 +246,19 @@ export class RoomView {
         return;
       }
       case 'loot': return;               // celebrated by the 'loot' moment
+      case 'scrawny': { const h = hp(e.id); if (h) { say(h.x, h.y - 1.1, '*puff puff* ...so tired', '#cfcfcf', 1.1, 1.6); sfx('ko', 0.4, 1.6); } return; }
+      case 'yoink': {
+        const m = this.monsterPos(e.i); const h = hp(e.id);
+        if (m) { say(m.x, m.y - 1, 'YOINK!', '#ffe066', 1.3, 1); coins(m.x, m.y, Number(e.coins) || 0, Array.isArray(e.to) ? e.to : []); }
+        if (h && mine(e.id)) speak('Yoink!', Pri.Chatter);
+        return;
+      }
+      case 'disarm': {
+        const t = this.room.traps[e.t]; if (!t) return;
+        sfx('click', 0.8, 1.4); say(t.x + 0.5, t.y, 'Disarmed!', '#a8ffb0', 1.2, 1.2);
+        if (mine(e.id)) speak('You found a trap and disarmed it. Sneaky!', Pri.Normal);
+        return;
+      }
       case 'click': {
         this.uhoh.set(e.id, performance.now());
         sfx('click', 1, 0.7);
@@ -299,7 +326,13 @@ export class RoomView {
     } else if (m.cls === 'ranger') {                  // the hawk does victory loops
       txt(h.x, h.y - 2.2, 'SCREEEE!', '#e9d3a8', 1.5, 1.8);
       sfx('bawk', 0.6, 0.7);
-    } else if (m.cls === 'warrior') {                 // thunderclap and a big grow
+    } else if (m.cls === 'paladin') {                 // a pillar of holy light
+      for (let k = 0; k < 20; k++) this.add({ kind: 'spark', x: h.x + (Math.random() - 0.5) * 0.8, y: h.y - 0.3, vx: 0, vy: -4 - Math.random() * 3, t: -k * 0.04, life: 1, color: k % 2 ? '#fff2b0' : '#ffffff', size: 1.8, grav: 0 });
+      txt(h.x, h.y - 2.2, '✨ BEHOLD! ✨', '#fff2b0', 1.6, 1.8); sfx('fanfare', 0.7, 1.5);
+    } else if (m.cls === 'thief') {                   // vanish and reappear with a bow
+      burst(h.x, h.y - 0.4, ['#9a9aa8', '#cfcfcf'], 26, 3, -1);
+      txt(h.x, h.y - 2.2, '*poof* ...ta-da!', '#cfcfcf', 1.4, 1.8);
+    } else if (m.cls === 'warrior' || m.cls === 'barbarian') {      // thunderclap and a big grow
       this.flash = 0.25; this.shake = 0.45; sfx('boom', 1, 0.7);
       txt(h.x, h.y - 2.2, '⚡ THUNDERCLAP! ⚡', '#ffffff', 1.6, 1.8);
     } else {                                          // hearts and flowers
@@ -432,8 +465,10 @@ export class RoomView {
   private buttons() {
     const me = this.member(this.opts.myHeroId!);
     if (!me) return [];
-    const list: { i: number; icon: string; name: string; cd: number }[] = ABILITIES[me.cls].map((a, i) => ({ i, icon: a.icon, name: a.name, cd: a.cd }));
-    gearPowers(me.prog).forEach((g, k) => list.push({ i: 4 + k, icon: g.icon, name: g.name, cd: g.cd }));
+    const list: { i: number; icon: string; name: string; cd: number }[] = ABILITIES[me.cls].map((a, i) =>
+      (me.cls === 'thief' && i === 2 && this.opts.steal ? { i, icon: YOINK.icon, name: YOINK.name, cd: YOINK.cd } : { i, icon: a.icon, name: a.name, cd: a.cd }));
+    const extra = [...(me.kind === 'dragonkin' ? [BREATH] : []), ...gearPowers(me.prog)].slice(0, 2);
+    extra.forEach((g, k) => list.push({ i: 4 + k, icon: g.icon, name: g.name, cd: g.cd }));
     return list;
   }
   private buildButtons() {
@@ -527,6 +562,7 @@ export class RoomView {
       const f = this.myState?.flags || 0;
       if (this.me && !(f & (HF.frozen | HF.ash))) {
         const sm = this.me.speedMul; if (f & HF.slow) this.me.speedMul *= 0.45;
+        if (f & HF.berserk) this.me.speedMul *= 1.25; else if (f & HF.scrawny) this.me.speedMul *= 0.75;
         stepHero(this.room, this.me, input, dt);
         this.me.speedMul = sm;
       } else if (this.me) this.me.moving = false;
@@ -585,7 +621,15 @@ export class RoomView {
       || (b?.heroes.some(h => !(h.flags & HF.ghost) && Math.floor((h.id === this.opts.myHeroId && this.me ? this.me : h).x) === x
         && Math.floor((h.id === this.opts.myHeroId && this.me ? this.me : h).y) === y) ?? false);
     for (const p of room.plates) ctx.drawImage(plateTile(this.puzzle.o || heldBy(p.x, p.y)), ox + P(p.x), oy + P(p.y), P(1), P(1));
-    room.traps.forEach((t, i) => ctx.drawImage(trapTile(theme, !!this.puzzle.t[i]), ox + P(t.x), oy + P(t.y), P(1), P(1)));
+    const meM = this.opts.myHeroId ? this.member(this.opts.myHeroId) : undefined;
+    const sharp = !this.opts.myHeroId || meM?.cls === 'thief' || !!(meM && KIND_PERKS[meM.kind || 'human'].see);   // the GM, thieves, elves and halflings spot traps
+    room.traps.forEach((t, i) => {
+      ctx.drawImage(trapTile(theme, !!this.puzzle.t[i]), ox + P(t.x), oy + P(t.y), P(1), P(1));
+      if (sharp && !this.puzzle.t[i]) {
+        ctx.strokeStyle = `rgba(255,224,102,${0.35 + 0.25 * Math.sin(now / 250)})`; ctx.lineWidth = Math.max(2, this.scale);
+        ctx.strokeRect(ox + P(t.x) + 3, oy + P(t.y) + 3, P(1) - 6, P(1) - 6);
+      }
+    });
     for (const a of room.ambient) {
       // A puddle that grows an eye stalk now and then; a mouse hole a rat peeks out of.
       const cyc = ((now / 1000) + a.x * 3.7) % 9;
@@ -667,14 +711,17 @@ export class RoomView {
     if (emoting && h.emote === 1) { hop = 0.25 + Math.sin(now / 60) * 0.05; squash = 1.08; }   // cheer: arms up, stretch
     if (ghost) hop = 0.3 + Math.sin(now / 300) * 0.12;
     const fl = this.flourish.get(h.id);
-    let size = 1;
+    let size = member.kind === 'halfling' ? 0.85 : 1;
+    if (member.kind === 'mermaid' && moving) { hop = Math.abs(Math.sin(now / 140)) * 0.35; squash = 1 + Math.sin(now / 70) * 0.12; }   // flop, flop
+    if (h.flags & HF.berserk) size *= 1.5;
+    else if (h.flags & HF.scrawny) size *= 0.7;
     if (fl) {
       const t = (now - fl.at) / 1000;
       if (t > 3) this.flourish.delete(h.id);
       else {
         if (t < 0.6) tilt = t / 0.6 * Math.PI * 2;                       // a happy spin
         hop = Math.max(hop, Math.sin(Math.min(1, t / 0.8) * Math.PI) * 0.6);
-        if (fl.cls === 'warrior' && t < 1.4) size = 1 + 0.8 * Math.sin(Math.min(1, t / 1.4) * Math.PI);   // grows huge for a moment
+        if ((fl.cls === 'warrior' || fl.cls === 'barbarian') && t < 1.4) size = 1 + 0.8 * Math.sin(Math.min(1, t / 1.4) * Math.PI);   // grows huge for a moment
       }
     }
     if (!ghost) this.shadow(ox + P(pos.x), oy + P(pos.y + 0.15), P(0.32));
@@ -692,11 +739,15 @@ export class RoomView {
       this.label(member.name, ox + P(pos.x), oy + P(pos.y - 0.7), mine ? '#ffe066' : '#ffffff');
       return;
     }
-    ctx.globalAlpha = ghost ? 0.5 : blink ? 0.55 : sneaky ? 0.7 : 1;
+    const idle = this.idleAntic(h.id, member, pos, moving, now);
+    const vanished = !!(h.flags & HF.vanish) || idle === 'gone';
+    ctx.globalAlpha = vanished ? (mine ? 0.35 : 0.12) : ghost ? 0.5 : blink ? 0.55 : sneaky ? 0.7 : 1;
     const frameN = Math.floor(now / 180);
     const slimed = !!(h.flags & HF.slow), iced = !!(h.flags & HF.frozen);
-    this.sprite(heroSprite(member.cls, member.color, member.prog.gear, frameN), ox + P(pos.x), oy + P(pos.y - 0.6 * size - hop), P(size), face < 0,
-      iced ? 1 : squash, ghost ? 'ghost' : iced ? 'ice' : slimed ? 'slime' : '', iced ? 0 : tilt);
+    const berserk = !!(h.flags & HF.berserk);
+    this.sprite(heroSprite(member.cls, member.color, member.prog.gear, frameN, member.kind), ox + P(pos.x), oy + P(pos.y - 0.6 * size - hop), P(size), face < 0,
+      iced ? 1 : squash, ghost ? 'ghost' : iced ? 'ice' : slimed ? 'slime' : berserk ? 'red' : '', iced ? 0 : tilt);
+    if (berserk && Math.random() < 0.3) this.add({ kind: 'spark', x: pos.x + (Math.random() - 0.5) * 0.6, y: pos.y - 1.2 * size, vx: (Math.random() - 0.5), vy: -1.5, t: 0, life: 0.6, color: '#ffffff', size: 1.6, grav: -1 });
     ctx.globalAlpha = 1;
     if (iced) ctx.drawImage(iceBlock(), ox + P(pos.x - 0.55), oy + P(pos.y - 0.75), P(1.1), P(1.05));
     if (slimed && Math.floor(now / 300) % 3 === 0) this.add({ kind: 'spark', x: pos.x + (Math.random() - 0.5) * 0.5, y: pos.y - 0.2, vx: 0, vy: 1, t: 0, life: 0.5, color: '#6fdc6a', size: 1, grav: 2 });
@@ -714,6 +765,35 @@ export class RoomView {
       const words = EMOTE_WORDS[h.emote] || EMOTE_WORDS[0];
       this.bubble(words[h.id.charCodeAt(0) % words.length], ox + P(pos.x), oy + P(pos.y - 1.05 - hop));
     }
+  }
+
+  // Idle antics: stand still for a while and your hero does something silly.
+  private still = new Map<string, number>();
+  private anticAt = new Map<string, number>();
+  private idleAntic(id: string, m: PartyMember, pos: { x: number; y: number }, moving: boolean, now: number): string {
+    if (moving) { this.still.set(id, now); return ''; }
+    const since = now - (this.still.get(id) ?? now);
+    if (!this.still.has(id)) this.still.set(id, now);
+    if (since < 4000) return '';
+    const last = this.anticAt.get(id) ?? 0;
+    if (m.kind === 'halfling' && (now - last) % 9000 > 6000 && (now - last) % 9000 < 7500) return 'gone';   // put the ring on... and vanish
+    if (now - last < 8000) return '';
+    this.anticAt.set(id, now);
+    const say = (text: string, color = '#ffffff') => this.add({ kind: 'text', x: pos.x, y: pos.y - 1.1, vy: -0.3, t: 0, life: 2, text, color, size: 1.1 });
+    const by: Record<string, () => void> = {
+      wizard: () => say('🐇 *pulls a rabbit out of hat*'),
+      warrior: () => say('✨ *polishes sword* ...handsome!'),
+      ranger: () => say('🦅 Hey! That was my sandwich!'),
+      healer: () => say('🌸 *picks a flower*', '#ffc0e0'),
+      paladin: () => say('😁 *ding!* (teeth sparkle)', '#fff2b0'),
+      barbarian: () => say('💪 *flexes* HNNNG!', '#ffb08a'),
+      thief: () => say('🪙 *juggles coins*', '#ffe066'),
+    };
+    if (m.kind === 'halfling') say('💍 *fiddles with a ring*');
+    else if (m.kind === 'dragonkin' && Math.random() < 0.5) { say('*sneezes a smoke ring*', '#cfcfcf'); for (let i = 0; i < 8; i++) this.add({ kind: 'spark', x: pos.x, y: pos.y - 0.7, vx: Math.cos(i) * 1.2, vy: Math.sin(i) * 1.2 - 0.5, t: 0, life: 0.8, color: '#9a9aa8', size: 1.3, grav: -0.5 }); }
+    else if (m.kind === 'mermaid' && Math.random() < 0.5) say('💁 *flips hair*');
+    else (by[m.cls] || (() => say('*yawns*')))();
+    return '';
   }
 
   private hawk(id: string, pos: { x: number; y: number }, ox: number, oy: number, P: (x: number) => number, now: number, fl?: { at: number; cls: string }) {
