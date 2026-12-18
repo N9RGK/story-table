@@ -1,11 +1,15 @@
 # Builds the browser zip, makes the site's game.json with the right address, size and checksum, and
 # attaches both to a GitHub release. Two ways to start it (see MAINTAINING.md):
+#   - on GitHub: Releases -> Draft a new release -> tag v0.2.0 (create it) -> Publish release
 #   - on GitHub: Actions -> Release -> Run workflow, type the version (like 0.2.0) and a one-line note
 #   - or push a tag like v0.2.0
+# However it starts, the release ends up with the zip, game.json and the picture attached.
 name: Release
 on:
   push:
     tags: ['v*']
+  release:
+    types: [published]
   workflow_dispatch:
     inputs:
       version:
@@ -17,6 +21,9 @@ on:
         default: ''
 permissions:
   contents: write
+concurrency:
+  group: release-${{ github.event.release.tag_name || inputs.version || github.ref_name }}
+  cancel-in-progress: false
 jobs:
   release:
     runs-on: ubuntu-latest
@@ -31,8 +38,8 @@ jobs:
       - name: Which version
         id: v
         env:
-          INPUT_VERSION: ${{ inputs.version }}
-          INPUT_NOTE: ${{ inputs.note }}
+          INPUT_VERSION: ${{ inputs.version || github.event.release.tag_name }}
+          INPUT_NOTE: ${{ inputs.note || github.event.release.name }}
         run: |
           if [ -n "$INPUT_VERSION" ]; then v="${INPUT_VERSION#v}"; note="$INPUT_NOTE";
           else v="${GITHUB_REF_NAME#v}"; note="$(git tag -l --format='%(contents:subject)' "$GITHUB_REF_NAME")"; fi
@@ -41,10 +48,14 @@ jobs:
           { echo 'note<<EOF'; echo "$note"; echo 'EOF'; } >> "$GITHUB_OUTPUT"
       - name: Build the release
         run: npm run release -- "${{ steps.v.outputs.version }}" "${{ steps.v.outputs.note }}"
-      - name: Publish the GitHub release (makes the tag too, when started by hand)
+      - name: Publish the GitHub release (or add the files to one made by hand)
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "v${{ steps.v.outputs.version }}" --target "$GITHUB_SHA" \
-            release/story-table-web.zip release/story-table/game.json release/story-table/story-table.jpg \
-            --title "Story Table ${{ steps.v.outputs.version }}" --notes-file release/notes.md
+          tag="v${{ steps.v.outputs.version }}"
+          files="release/story-table-web.zip release/story-table/game.json release/story-table/story-table.jpg"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release upload "$tag" $files --clobber
+          else
+            gh release create "$tag" --target "$GITHUB_SHA" $files --title "Story Table ${{ steps.v.outputs.version }}" --notes-file release/notes.md
+          fi
