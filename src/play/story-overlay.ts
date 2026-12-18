@@ -9,6 +9,11 @@ import { say, Pri, sfx } from '../audio/audio';
 export class StoryOverlay {
   readonly el = document.createElement('div');
   private card = document.createElement('div');
+  private scroll = document.createElement('button');
+  private questId = -1;
+  private questKey = '';
+  private remindTimer: any;
+  private quest: TableState['quest'] = null;
   private dice = document.createElement('div');
   private lastRoll = -1;
   private lastTurn = '';
@@ -20,15 +25,46 @@ export class StoryOverlay {
     this.el.className = 'story-overlay';
     this.card.className = 'challenge-card'; this.card.hidden = true;
     this.dice.className = 'dice-stage'; this.dice.hidden = true;
-    this.el.append(this.card, this.dice);
+    this.scroll.className = 'quest-scroll'; this.scroll.hidden = true;
+    this.scroll.addEventListener('click', () => this.readQuest());
+    this.el.append(this.scroll, this.card, this.dice);
     document.body.append(this.el);
+    // A gentle reminder of the quest every few minutes (kids only).
+    if (myId) this.remindTimer = setInterval(() => {
+      const q = this.quest;
+      if (q && !q.done && !document.querySelector('.modal')) { sfx('pop', 0.4, 1.6); say(`Psst... remember your quest: ${q.title}!`, Pri.Chatter); this.scroll.classList.add('nudge'); setTimeout(() => this.scroll.classList.remove('nudge'), 2000); }
+    }, 5 * 60_000);
   }
-  dispose() { clearTimeout(this.diceTimer); this.el.remove(); }
+  dispose() { clearTimeout(this.diceTimer); clearInterval(this.remindTimer); this.el.remove(); }
+
+  private readQuest() {
+    const q = this.quest; if (!q) return;
+    const left = q.steps.filter(s => !s.done).map(s => s.text);
+    say(`Your quest: ${q.title}. ${q.done ? 'You did it!' : left.length ? 'Still to do: ' + left.join(', then ') + '.' : ''}`, Pri.Important);
+  }
+
+  private showQuest(q: TableState['quest'], initial: boolean) {
+    this.quest = q;
+    if (!q) { this.scroll.hidden = true; this.questId = -1; return; }
+    this.scroll.hidden = false;
+    this.scroll.replaceChildren();
+    const t = document.createElement('b'); t.textContent = `📜 ${q.title}${q.done ? ' ✅' : ''}`;
+    this.scroll.append(t);
+    for (const st of q.steps) { const li = document.createElement('span'); li.className = 'qstep' + (st.done ? ' done' : ''); li.textContent = (st.done ? '✓ ' : '○ ') + st.text; this.scroll.append(li); }
+    const key = JSON.stringify(q);
+    if (!initial && q.id !== this.questId) { sfx('fanfare', 0.5, 1.2); say(`A new quest! ${q.title}!`, Pri.Important); }
+    else if (!initial && key !== this.questKey) {
+      if (q.done) { sfx('fanfare'); say(`Quest complete! ${q.title}! Hooray!`, Pri.Important); this.scroll.classList.add('nudge'); }
+      else { sfx('revive'); say('Quest step done!', Pri.Normal); }
+    }
+    this.questId = q.id; this.questKey = key;
+  }
 
   private name(id: string | null) { return this.party().find(p => p.id === id)?.name || 'Someone'; }
 
   /** initial: state that came with joining (don't replay old rolls or re-announce). */
   update(t: TableState, initial = false) {
+    this.showQuest(t.quest ?? null, initial);
     const c = t.challenge;
     if (!c) { this.card.hidden = true; this.lastChallenge = -1; this.lastTurn = ''; this.lastDone = ''; }
     else {

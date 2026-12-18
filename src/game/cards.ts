@@ -4,7 +4,7 @@
 
 export const THEMES = ['dungeon', 'cave', 'forest'] as const;
 export type Theme = typeof THEMES[number];
-export const MONSTERS = ['kobold', 'slime', 'skeleton', 'goblin', 'rat', 'bat'] as const;
+export const MONSTERS = ['kobold', 'slime', 'skeleton', 'goblin', 'rat', 'bat', 'mimic'] as const;
 export type MonsterKind = typeof MONSTERS[number];
 export const PROPS = ['chest', 'campfire', 'barrel', 'crate', 'pot', 'mushroom', 'bush', 'torch'] as const;
 export type PropKind = typeof PROPS[number];
@@ -21,7 +21,14 @@ export interface RoomCard {
   objects: { kind: PropKind; count: number }[];
   /** How many smashable barrels, crates and pots the builder scatters around, on top of `objects`. */
   clutter: 'none' | 'some' | 'lots';
+  /** A puzzle: a gate across the far end of the room, with treasure behind it, and a way to open it. */
+  puzzle?: { kind: PuzzleKind; count: number };
+  /** Hidden click-uh-oh traps on the floor. */
+  traps?: number;
 }
+
+export const PUZZLES = ['plates', 'levers', 'block', 'key'] as const;
+export type PuzzleKind = typeof PUZZLES[number];
 
 export const MAX_MONSTERS = 16;
 const clamp = (v: unknown, lo: number, hi: number, d: number) => {
@@ -57,6 +64,8 @@ export function checkRoomCard(c: any): RoomCard {
     size: [clamp(size[0], 7, 22, 12), clamp(size[1], 7, 16, 10)],
     exits: exits.length ? exits : ['S' as Side], creatures, objects,
     clutter: c.clutter === 'none' || c.clutter === 'lots' ? c.clutter : 'some',
+    puzzle: c.puzzle && PUZZLES.includes(c.puzzle.kind) ? { kind: c.puzzle.kind, count: clamp(c.puzzle.count, 1, 4, 2) } : undefined,
+    traps: clamp(c.traps, 0, 8, 0) || undefined,
   };
 }
 
@@ -76,6 +85,16 @@ export const PRESET_ROOMS: RoomCard[] = [
   { type: 'room', title: 'Smashing warehouse', size: [14, 11], theme: 'dungeon', night: false, exits: ['S'],
     creatures: [{ kind: 'rat', count: 4, boss: false }],
     objects: [{ kind: 'crate', count: 6 }, { kind: 'chest', count: 1 }, { kind: 'torch', count: 2 }], clutter: 'lots' },
+  { type: 'room', title: 'The Plate Puzzle', size: [14, 10], theme: 'dungeon', night: false, exits: ['S'],
+    creatures: [{ kind: 'rat', count: 2, boss: false }], objects: [{ kind: 'torch', count: 3 }], clutter: 'some',
+    puzzle: { kind: 'plates', count: 2 }, traps: 2 },
+  { type: 'room', title: 'The Lever Cave', size: [14, 11], theme: 'cave', night: false, exits: ['S'],
+    creatures: [{ kind: 'bat', count: 3, boss: false }, { kind: 'mimic', count: 1, boss: false }], objects: [{ kind: 'mushroom', count: 3 }], clutter: 'some',
+    puzzle: { kind: 'levers', count: 3 }, traps: 2 },
+  { type: 'room', title: 'Push the Block', size: [13, 10], theme: 'dungeon', night: false, exits: ['S'],
+    creatures: [], objects: [{ kind: 'torch', count: 2 }], clutter: 'some', puzzle: { kind: 'block', count: 1 }, traps: 1 },
+  { type: 'room', title: 'Who Has the Key?', size: [13, 10], theme: 'forest', night: false, exits: ['S'],
+    creatures: [{ kind: 'goblin', count: 2, boss: false }], objects: [{ kind: 'bush', count: 3 }], clutter: 'lots', puzzle: { kind: 'key', count: 1 }, traps: 2 },
   { type: 'room', title: 'Goblin picnic', size: [13, 10], theme: 'forest', night: false, exits: ['S'],
     creatures: [{ kind: 'goblin', count: 3, boss: false }, { kind: 'goblin', count: 1, boss: true, name: 'Big Greg' }],
     objects: [{ kind: 'chest', count: 1 }, { kind: 'bush', count: 3 }, { kind: 'barrel', count: 2 }], clutter: 'lots' },

@@ -290,6 +290,8 @@ async function kidTable(hero: Hero, target: Target) {
       const to = session.party.find(p => p.id === mo.to);
       const line = mine ? `You gave ${to?.name} the ${itemName(mo.item)}!` : mo.to === hero.id ? `${who?.name} gave you the ${itemName(mo.item)}! How kind!` : `${who?.name} gave ${to?.name} the ${itemName(mo.item)}!`;
       toast(`🎁 ${line}`); speak(line, Pri.Important); sfx('heal');
+    } else if (mo.k === 'locked') {
+      if (mine) { speak('It\'s locked! You need a key. Maybe one is hidden somewhere...', Pri.Important); sfx('click', 1, 0.4); toast('🔒 Locked! Find a key.'); }
     } else if (mo.k === 'use' && who) {
       const line = mo.eat ? `${mine ? 'You eat' : who.name + ' eats'} the ${itemName(mo.item)}. Yum!` : `${mine ? 'You hold' : who.name + ' holds'} up the ${itemName(mo.item)}!`;
       toast(`${itemIcon(mo.item)} ${line}`); speak(line, Pri.Normal); sfx(mo.eat ? 'heal' : 'pop');
@@ -365,6 +367,28 @@ async function gmTable(opts: { table: string; gm: string; max: number; public: b
   };
   renderParty([]);
 
+  // The quest: a scroll on every kid's screen, with steps to tick off.
+  const questPanel = h('div', { class: 'dice-panel' });
+  const renderQuest = () => {
+    const q = session.table.quest;
+    questPanel.replaceChildren(h('h2', {}, '📜 Quest'));
+    if (!q) {
+      const title = h('input', { class: 'name-input', placeholder: 'Find the Glimmer Jewel', maxLength: 80 });
+      questPanel.append(h('form', { class: 'say-row', onsubmit: (e: Event) => { e.preventDefault(); if (title.value.trim()) session.setQuest(title.value); } },
+        title, h('button', { class: 'btn' }, 'Set quest')));
+      return;
+    }
+    const step = h('input', { class: 'name-input', placeholder: 'Add a step: get the key', maxLength: 80 });
+    questPanel.append(h('b', {}, (q.done ? '✅ ' : '') + q.title),
+      ...q.steps.map((st, i) => h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: st.done, onchange: () => session.toggleQuestStep(i) }), ' ' + st.text)),
+      h('form', { class: 'say-row', onsubmit: (e: Event) => { e.preventDefault(); session.addQuestStep(step.value); } }, step, h('button', { class: 'btn' }, 'Add step')),
+      h('div', { class: 'step-btns' },
+        q.done ? null : h('button', { class: 'btn', onclick: () => session.finishQuest() }, '🏆 Quest complete!'),
+        h('button', { class: 'tiny', onclick: () => { if (confirm('Clear the quest?')) session.clearQuest(); } }, 'Clear')));
+  };
+  renderQuest();
+  session.on('table', () => renderQuest());
+
   // Rewards: experience, level-ups, gifts from the GM, and a quiet naughtiness marker.
   const rewards = h('div', { class: 'dice-panel' });
   let rewardHero = '';
@@ -393,6 +417,7 @@ async function gmTable(opts: { table: string; gm: string; max: number; public: b
     else if (mo.k === 'loot' && who) toast(`${who.name} found ${itemIcon(mo.item)} ${itemName(mo.item)}!`);
     else if (mo.k === 'gift' && who) toast(`🎁 ${who.name} gave ${session.party.get(mo.to)?.name} the ${itemName(mo.item)}!`);
     else if (mo.k === 'use' && who) toast(`${itemIcon(mo.item)} ${who.name} ${mo.eat ? 'eats' : 'holds up'} the ${itemName(mo.item)}!`);
+    else if (mo.k === 'locked' && who) toast(`🔒 ${who.name} tried the gate: it's locked (no key yet).`);
   });
 
   // Rooms: presets, or a hand-written card.
@@ -493,7 +518,7 @@ async function gmTable(opts: { table: string; gm: string; max: number; public: b
   const campaign = h('div', { class: 'campaign' }, ...CAMPAIGNS.map(c =>
     h('details', {}, h('summary', {}, h('b', {}, `📖 Campaign: ${c.title}`)),
       h('p', { class: 'muted' }, c.blurb),
-      h('button', { class: 'btn', onclick: () => sayIt('Quest: ' + c.quest + '!') }, '📜 Announce the quest'),
+      h('button', { class: 'btn', onclick: () => { session.setQuest(c.quest, c.questSteps); toast('Quest set on every screen'); } }, '📜 Set the quest'),
       ...c.chapters.map(ch => h('details', { class: 'chapter' }, h('summary', {}, ch.title), ...ch.steps.map(stepEl))))));
   rooms.prepend(campaign);
 
@@ -506,6 +531,7 @@ async function gmTable(opts: { table: string; gm: string; max: number; public: b
     rooms.hidden = true;
     sceneBar.replaceChildren(h('b', {}, card.title),
       h('span', { class: 'scene-btns' },
+        room.gate ? h('button', { class: 'btn', title: 'If they\'re stuck, open the puzzle gate', onclick: () => session.openGate() }, '🔓 Open the gate') : '',
         h('button', { class: 'btn ghostly', onclick: () => session.reviveAll() }, '💖 Revive everyone'),
         h('button', { class: 'btn', onclick: () => session.endScene() }, 'End scene')));
     view = new RoomView(room, { party: () => [...session.party.values()] });
@@ -524,6 +550,7 @@ async function gmTable(opts: { table: string; gm: string; max: number; public: b
     party,
     h('form', { class: 'say-row', onsubmit: (e: Event) => { e.preventDefault(); if (say.value.trim()) { session.say(say.value); say.value = ''; } } },
       say, h('button', { class: 'btn' }, 'Say')),
+    questPanel,
     dicePanel,
     rewards,
     sceneBar,

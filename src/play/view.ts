@@ -9,7 +9,7 @@ import {
   Input, Snapshot, SimEvent, stepHero, ABILITIES, EMOTES, SIM_KINDS, PROJ_KINDS, HF, MF, HeroState,
 } from '../game/sim';
 import type { PartyMember } from '../net/protocol';
-import { floorTile, wallTile, doorTile, propSprite, monsterSprite, hawkSprite } from '../gfx/art';
+import { floorTile, wallTile, doorTile, propSprite, monsterSprite, hawkSprite, gateTile, plateTile, leverSprite, blockSprite, trapTile, puddleSprite, holeSprite, iceBlock, ashPile, skeletonFlash } from '../gfx/art';
 import { statsOf, levelForXp, pendingPicks, gearPowers } from '../game/progress';
 import { heroSprite } from '../gfx/sprites';
 import { sfx, say as speak, Pri } from '../audio/audio';
@@ -54,6 +54,10 @@ export class RoomView {
   private drawn = new Map<string, { x: number; y: number }>();     // where heroes were drawn this frame (for coins)
   private banner?: HTMLDivElement;
   private hawkDive = new Map<string, { at: number; x: number; y: number }>();
+  private puzzle: { o: boolean; l: number[]; b: [number, number][]; t: number[] } = { o: false, l: [], b: [], t: [] };
+  private uhoh = new Map<string, number>();
+  private zapAt = new Map<string, number>();
+  private sneezeAt = performance.now() + 15000;
   private flourish = new Map<string, { at: number; cls: string }>();
   private flash = 0;
   onPickButton?: () => void;
@@ -90,7 +94,11 @@ export class RoomView {
   pushState(s: Snapshot) {
     this.snaps.push({ at: performance.now(), s });
     if (this.snaps.length > 30) this.snaps.shift();
-    if (this.opts.myHeroId) this.room.gone = new Set(s.g);   // kids: keep collision in step for prediction (the GM's room is the real one)
+    if (this.opts.myHeroId) {                       // kids: keep collision in step for prediction (the GM's room is the real one)
+      this.room.gone = new Set(s.g);
+      this.room.gateOpen = !!s.z.o;
+      this.room.blocks = s.z.b.map(([x, y]) => ({ x, y }));
+    }
     const mine = this.opts.myHeroId ? s.h.find(h => h[0] === this.opts.myHeroId) : undefined;
     if (mine) {
       const sx = mine[1] / 100, sy = mine[2] / 100, flags = mine[4];
@@ -224,6 +232,44 @@ export class RoomView {
         return;
       }
       case 'loot': return;               // celebrated by the 'loot' moment
+      case 'click': {
+        this.uhoh.set(e.id, performance.now());
+        sfx('click', 1, 0.7);
+        const who = this.member(e.id)?.name || 'Someone';
+        speak(mine(e.id) ? 'Click... uh-oh!' : `Click! Uh-oh, ${who}!`, Pri.Normal);
+        return;
+      }
+      case 'trap': {
+        const h = hp(e.id); if (!h) return;
+        if (e.trap === 'spikes') { sfx('hurt'); say(h.x, h.y - 1.3, 'BOING! Spikes!', '#ffffff', 1.4, 1.2); sparks(h.x, h.y, 8, ['#e2e8f0', '#a9b4c4'], 3, 6); }
+        else if (e.trap === 'ice') { sfx('frost'); say(h.x, h.y - 1.3, 'BRRR! Frozen!', '#bff3ff', 1.4, 1.4); if (mine(e.id)) speak('You\'re frozen! Tap your buttons to break free, or get a friend to whack you out!', Pri.Important); }
+        else if (e.trap === 'lightning') {
+          this.zapAt.set(e.id, performance.now()); this.flash = 0.15; sfx('zap', 1, 0.5); sfx('boom', 0.6, 1.6);
+          say(h.x, h.y - 1.4, 'ZZZAP!', '#ffe066', 1.8, 1.2);
+          setTimeout(() => { const p = this.drawn.get(e.id) || h; this.add({ kind: 'text', x: p.x, y: p.y - 1, vy: -0.4, t: 0, life: 1.4, text: '*cough cough*', color: '#cfcfcf', size: 1.1 }); }, 2200);
+          setTimeout(() => { const p = this.drawn.get(e.id) || h; sparks(p.x, p.y - 0.2, 12, ['#6b6980', '#9a94b0'], 2, 3, 1.2); this.add({ kind: 'text', x: p.x, y: p.y - 1.2, vy: -0.4, t: 0, life: 1.4, text: '*dusts off*', color: '#ffffff', size: 1.1 }); }, 2300);
+        }
+        else { sfx('burp', 0.7, 1.4); say(h.x, h.y - 1.3, 'SPLOOSH! Slimed!', '#a8ff8a', 1.4, 1.4); }
+        return;
+      }
+      case 'unfreeze': { const h = hp(e.id); if (h) { sfx('smash', 0.6, 1.6); sparks(h.x, h.y - 0.4, 12, ['#bff3ff', '#ffffff'], 3, 5); } return; }
+      case 'mimic': {
+        const m = this.monsterPos(e.i); sfx('babble', 1, 0.6); this.shake = 0.2;
+        if (m) say(m.x, m.y - 1.2, 'SURPRISE! A MIMIC!', '#ff8a8a', 1.5, 1.6);
+        speak('Surprise! That chest is a mimic!', Pri.Important);
+        return;
+      }
+      case 'lever': { const l = this.room.levers[e.l]; sfx('click', 1, 0.5); if (l) say(l.x + 0.5, l.y - 0.5, 'CLUNK!', '#ffffff', 1.2, 0.9); return; }
+      case 'plate': if (e.on > 0) sfx('click', 0.7, 1.2); if (e.on === e.of && e.of > 1) speak('All the plates are pressed!', Pri.Chatter); return;
+      case 'push': sfx('smash', 0.4, 0.5); return;
+      case 'gate': {
+        sfx('fanfare'); this.shake = 0.2;
+        const g = this.room.gate; if (g) sparks(g.x + 0.5, g.y + 0.5, 20, ['#ffe066', '#ffffff'], 3);
+        this.showBanner('The gate opens!', 'Treasure awaits...', 2500);
+        speak('The gate opens!', Pri.Important);
+        return;
+      }
+      case 'locked': return;              // the GM's device checks pockets; a 'locked' moment comes back if there's no key
       case 'bounce': sfx('revive'); speak('Everyone bounces back! Try again!', Pri.Important); this.showBanner('Everyone bounces back!', 'Phew! Try again!', 2200); return;
       case 'cleared': sfx('fanfare'); this.showTally(Array.isArray(e.tally) ? e.tally : []); return;
     }
@@ -478,7 +524,12 @@ export class RoomView {
     if (this.opts.myHeroId) {
       const input = this.readInput();
       this.opts.onInput?.(input);
-      if (this.me) stepHero(this.room, this.me, input, dt);
+      const f = this.myState?.flags || 0;
+      if (this.me && !(f & (HF.frozen | HF.ash))) {
+        const sm = this.me.speedMul; if (f & HF.slow) this.me.speedMul *= 0.45;
+        stepHero(this.room, this.me, input, dt);
+        this.me.speedMul = sm;
+      } else if (this.me) this.me.moving = false;
     }
     this.draw(now, dt);
   }
@@ -522,11 +573,25 @@ export class RoomView {
     for (let y = 0; y < room.h; y++) for (let x = 0; x < room.w; x++) {
       const t = room.tiles[y * room.w + x], v = room.deco[y * room.w + x];
       const img = t === T.Wall ? wallTile(theme, v, y + 1 < room.h && room.tiles[(y + 1) * room.w + x] !== T.Wall)
-        : t === T.Door ? doorTile(theme) : floorTile(theme, v);
+        : t === T.Door ? doorTile(theme) : t === T.Gate ? gateTile(theme, this.puzzle.o) : floorTile(theme, v);
       ctx.drawImage(img, ox + P(x), oy + P(y), P(1), P(1));
     }
 
     const b = this.bodies(now);
+    const zs = this.snaps[this.snaps.length - 1]?.s.z;
+    if (zs) this.puzzle = { o: !!zs.o, l: zs.l, b: zs.b, t: zs.t };
+    // Floor things: plates, traps, puddles.
+    const heldBy = (x: number, y: number) => this.puzzle.b.some(([bx, by]) => bx === x && by === y)
+      || (b?.heroes.some(h => !(h.flags & HF.ghost) && Math.floor((h.id === this.opts.myHeroId && this.me ? this.me : h).x) === x
+        && Math.floor((h.id === this.opts.myHeroId && this.me ? this.me : h).y) === y) ?? false);
+    for (const p of room.plates) ctx.drawImage(plateTile(this.puzzle.o || heldBy(p.x, p.y)), ox + P(p.x), oy + P(p.y), P(1), P(1));
+    room.traps.forEach((t, i) => ctx.drawImage(trapTile(theme, !!this.puzzle.t[i]), ox + P(t.x), oy + P(t.y), P(1), P(1)));
+    for (const a of room.ambient) {
+      // A puddle that grows an eye stalk now and then; a mouse hole a rat peeks out of.
+      const cyc = ((now / 1000) + a.x * 3.7) % 9;
+      if (a.kind === 'puddle') ctx.drawImage(puddleSprite(cyc < 6 ? 0 : cyc < 6.4 ? 1 : cyc > 8.2 && cyc < 8.4 ? 3 : cyc < 8.6 ? 2 : 1), ox + P(a.x), oy + P(a.y), P(1), P(1));
+      else ctx.drawImage(holeSprite(cyc > 5 && cyc < 7.5), ox + P(a.x), oy + P(a.y), P(1), P(1));
+    }
     type D = { y: number; draw: () => void };
     const list: D[] = [];
     room.props.forEach((p, i) => {
@@ -536,12 +601,21 @@ export class RoomView {
         ctx.drawImage(img, ox + P(p.x - 0.5), oy + P(p.y - 0.75), P(1), P(1));
       } });
     });
+    room.levers.forEach((l, i) => list.push({ y: l.y + 0.5, draw: () => ctx.drawImage(leverSprite(!!this.puzzle.l[i]), ox + P(l.x), oy + P(l.y - 0.25), P(1), P(1)) }));
+    for (const [bx, by] of this.puzzle.b) list.push({ y: by + 0.5, draw: () => ctx.drawImage(blockSprite(), ox + P(bx), oy + P(by - 0.25), P(1), P(1)) });
     this.drawn.clear();
     if (b) {
       for (const m of b.monsters) {
         const boss = !!(m.flags & MF.boss), tiny = !!(m.flags & MF.tiny);
         const size = boss ? 1.5 : tiny ? 0.6 : 1;
         const name = boss ? room.monsters[m.i]?.name : undefined;
+        if (m.flags & MF.disguised) {           // a mimic pretending to be a chest (it breathes, very slightly)
+          list.push({ y: m.y, draw: () => {
+            const breathe = Math.sin(now / 700 + m.i) > 0.9 ? 1 : 0;
+            ctx.drawImage(propSprite('chest', false, 0), ox + P(m.x - 0.5), oy + P(m.y - 0.75 - breathe * 0.04), P(1), P(1 + breathe * 0.04));
+          } });
+          continue;
+        }
         list.push({ y: m.y, draw: () => {
           const img = monsterSprite(m.kind, boss, frame + m.i);
           const bob = m.kind === 'bat' ? Math.sin(now / 150 + m.i) * 0.15 - 0.3 : 0;
@@ -570,6 +644,14 @@ export class RoomView {
 
     if (room.card.night && b) this.night(W, H, ox, oy, P, now, b.heroes, b.projectiles);
     this.effects(dt, ox, oy, P, s);
+    if (now > this.sneezeAt) {                  // a torch that sneezes now and then
+      this.sneezeAt = now + 18000 + Math.random() * 20000;
+      const torches = room.props.filter((p, i) => p.kind === 'torch' && !room.gone?.has(i));
+      const t = torches[Math.floor(Math.random() * torches.length)];
+      if (t) { this.add({ kind: 'text', x: t.x, y: t.y - 1, vy: -0.4, t: 0, life: 1.2, text: 'ACHOO!', color: '#ffb347', size: 1.1 });
+        for (let i = 0; i < 8; i++) this.add({ kind: 'spark', x: t.x, y: t.y - 0.6, vx: (Math.random() - 0.5) * 3, vy: -Math.random() * 2, t: 0, life: 0.5, color: '#ffd34d', size: 1, grav: 3 });
+        sfx('pop', 0.4, 2); }
+    }
     if (this.flash > 0) { this.flash -= dt; ctx.fillStyle = `rgba(255,255,255,${Math.max(0, this.flash * 3)})`; ctx.fillRect(0, 0, W, H); }
   }
 
@@ -603,10 +685,23 @@ export class RoomView {
     }
     const blink = h.flags & HF.inv && !ghost && Math.floor(now / 80) % 2 === 0;
     const sneaky = member.prog.gear.trinket === 'invis-ring';
+    if (h.flags & HF.ash) {                    // zapped: skeleton flash, then a little pile of ash with blinking eyes
+      const zap = this.zapAt.get(h.id) ?? now, t = (now - zap) / 1000;
+      if (t < 0.5) { if (Math.floor(now / 70) % 2) ctx.drawImage(skeletonFlash(), ox + P(pos.x - 0.5), oy + P(pos.y - 1.1), P(1), P(1)); }
+      else ctx.drawImage(ashPile(), ox + P(pos.x - 0.5), oy + P(pos.y - 0.85), P(1), P(1));
+      this.label(member.name, ox + P(pos.x), oy + P(pos.y - 0.7), mine ? '#ffe066' : '#ffffff');
+      return;
+    }
     ctx.globalAlpha = ghost ? 0.5 : blink ? 0.55 : sneaky ? 0.7 : 1;
     const frameN = Math.floor(now / 180);
-    this.sprite(heroSprite(member.cls, member.color, member.prog.gear, frameN), ox + P(pos.x), oy + P(pos.y - 0.6 * size - hop), P(size), face < 0, squash, ghost ? 'ghost' : '', tilt);
+    const slimed = !!(h.flags & HF.slow), iced = !!(h.flags & HF.frozen);
+    this.sprite(heroSprite(member.cls, member.color, member.prog.gear, frameN), ox + P(pos.x), oy + P(pos.y - 0.6 * size - hop), P(size), face < 0,
+      iced ? 1 : squash, ghost ? 'ghost' : iced ? 'ice' : slimed ? 'slime' : '', iced ? 0 : tilt);
     ctx.globalAlpha = 1;
+    if (iced) ctx.drawImage(iceBlock(), ox + P(pos.x - 0.55), oy + P(pos.y - 0.75), P(1.1), P(1.05));
+    if (slimed && Math.floor(now / 300) % 3 === 0) this.add({ kind: 'spark', x: pos.x + (Math.random() - 0.5) * 0.5, y: pos.y - 0.2, vx: 0, vy: 1, t: 0, life: 0.5, color: '#6fdc6a', size: 1, grav: 2 });
+    const uh = this.uhoh.get(h.id);
+    if (uh && now - uh < 900) this.bubble('😬 uh-oh', ox + P(pos.x), oy + P(pos.y - 1.15));
     const lv = levelForXp(member.prog.xp);
     this.label(ghost ? `👻 ${member.name}` : `${member.name}${lv > 1 ? ' ★' + lv : ''}`, ox + P(pos.x), oy + P(pos.y - 0.62 * size - hop), mine ? '#ffe066' : '#ffffff');
     if (member.prog.pet === 'hawk' && !ghost) this.hawk(h.id, pos, ox, oy, P, now, fl);
@@ -753,7 +848,8 @@ export class RoomView {
       const g = c.getContext('2d')!;
       g.drawImage(img, 0, 0);
       g.globalCompositeOperation = 'source-atop';
-      g.fillStyle = how === 'white' ? 'rgba(255,255,255,0.85)' : how === 'ice' ? 'rgba(140,220,255,0.55)' : how === 'red' ? 'rgba(255,60,60,0.35)' : 'rgba(200,230,255,0.6)';
+      g.fillStyle = how === 'white' ? 'rgba(255,255,255,0.85)' : how === 'ice' ? 'rgba(140,220,255,0.55)' : how === 'red' ? 'rgba(255,60,60,0.35)'
+        : how === 'slime' ? 'rgba(90,220,90,0.45)' : 'rgba(200,230,255,0.6)';
       g.fillRect(0, 0, c.width, c.height);
       m.set(how, c);
     }

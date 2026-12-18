@@ -30,7 +30,10 @@ export interface Challenge {
   lose: string;
 }
 
-export interface TableState { challenge: Challenge | null; roll: Roll | null; }
+/** The session's quest (objective): a scroll at the top of every screen, with optional steps. */
+export interface Quest { id: number; title: string; steps: { text: string; done: boolean }[]; done: boolean; }
+
+export interface TableState { challenge: Challenge | null; roll: Roll | null; quest?: Quest | null; }
 
 export function rollD20(): number {
   const a = new Uint32Array(1);
@@ -64,7 +67,13 @@ export function checkTable(t: any): TableState | null {
     if (id === null || die === null || bonus === null || typeof r.hero !== 'string' || !(r.diff in DIFFS)) return null;
     roll = { id, die, bonus, hero: r.hero.slice(0, 24), diff: r.diff, ok: !!r.ok, what: str(r.what, 120), kind: r.kind === 'try' ? 'try' : 'challenge' };
   }
-  return { challenge, roll };
+  let quest: Quest | null = null;
+  if (t.quest) {
+    const q = t.quest, id = int(q.id, 0, 1e9);
+    if (id === null || !Array.isArray(q.steps) || q.steps.length > 8) return null;
+    quest = { id, title: str(q.title, 80), done: !!q.done, steps: q.steps.map((x: any) => ({ text: str(x?.text, 80), done: !!x?.done })) };
+  }
+  return { challenge, roll, quest };
 }
 
 const NUMBER_WORDS = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve',

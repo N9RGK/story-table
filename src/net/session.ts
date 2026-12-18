@@ -52,7 +52,7 @@ export class GmSession extends Emitter {
   private relosting = false;
   scene: { card: RoomCard; seed: number } | null = null;
   world: World | null = null;
-  table: TableState = { challenge: null, roll: null };
+  table: TableState = { challenge: null, roll: null, quest: null };
   private nextId = 1;
   private clock = new Clock(TICK_HZ, () => this.tick());
 
@@ -194,6 +194,7 @@ export class GmSession extends Emitter {
       else if (e.k === 'chest') add(e.to, 5);
       else if (e.k === 'cleared') add(e.tally.map(t => t[0]), 20);
       else if (e.k === 'loot') this.grant(e.id, e.item, false);
+      else if (e.k === 'locked') this.tryKey(e.id);
       else if (e.k === 'ko') { this.sad(e.id, 2); this.tally(e.id, false); }
       if (e.k === 'chest' || (e.k === 'smash' && e.surprise)) this.cheerUpSaddest(e.by);
     }
@@ -226,6 +227,18 @@ export class GmSession extends Emitter {
     p.prog.xp += Math.max(0, need);
     const lv = levelForXp(p.prog.xp);
     this.moment({ k: 'levelup', id: heroId, level: lv });
+    this.changed();
+  }
+
+  /** Someone bumped the locked gate: if they (or anyone right there) has a key, it opens. */
+  private tryKey(heroId: string) {
+    const p = this.party.get(heroId);
+    if (!p || !this.world) return;
+    const i = p.prog.pocket.findIndex(id => id === 'gold-key' || id === 'key');
+    if (i < 0) { this.moment({ k: 'locked', id: heroId }); return; }
+    const key = p.prog.pocket.splice(i, 1)[0];
+    this.world.openGate();
+    this.moment({ k: 'use', id: heroId, item: key, eat: false });
     this.changed();
   }
 
@@ -333,7 +346,34 @@ export class GmSession extends Emitter {
     return roll;
   }
 
-  endChallenge() { this.table = { challenge: null, roll: null }; this.sendTable(); }
+  endChallenge() { this.table = { ...this.table, challenge: null, roll: null }; this.sendTable(); }
+
+  // ---------------------------------------------------------------- quests
+
+  setQuest(title: string, steps: string[] = []) {
+    this.table.quest = { id: this.nextId++, title: cleanText(title, 80) || 'A quest', done: false,
+      steps: steps.map(t => cleanText(t, 80)).filter(Boolean).slice(0, 8).map(text => ({ text, done: false })) };
+    this.sendTable();
+  }
+  addQuestStep(text: string) {
+    const q = this.table.quest; if (!q || q.steps.length >= 8 || !cleanText(text, 80)) return;
+    q.steps.push({ text: cleanText(text, 80), done: false }); this.sendTable();
+  }
+  toggleQuestStep(i: number) {
+    const q = this.table.quest; if (!q || !q.steps[i]) return;
+    q.steps[i].done = !q.steps[i].done;
+    if (q.steps[i].done) this.giveXpAll(15);
+    this.sendTable();
+  }
+  finishQuest() {
+    const q = this.table.quest; if (!q || q.done) return;
+    q.done = true; q.steps.forEach(s => s.done = true);
+    this.giveXpAll(60);
+    this.sendTable();
+  }
+  clearQuest() { this.table.quest = null; this.sendTable(); }
+
+  openGate() { this.world?.openGate(); }
 
   endScene() {
     this.bank();
@@ -417,7 +457,7 @@ export class KidSession extends Emitter {
   private stopped = false;
   private rejoining = false;
   room: Room | null = null;
-  story: TableState = { challenge: null, roll: null };     // the current challenge and latest roll
+  story: TableState = { challenge: null, roll: null, quest: null };     // the quest, current challenge and latest roll
   private lastInput = '';
   private lastInputAt = 0;
 
@@ -483,6 +523,7 @@ export class KidSession extends Emitter {
         if (b.k === 'levelup' && Number.isInteger(b.level)) this.emit('moment', { k: 'levelup', id, level: b.level });
         else if ((b.k === 'loot' || b.k === 'use') && typeof b.item === 'string') this.emit('moment', { k: b.k, id, item: b.item, where: String(b.where || ''), eat: !!b.eat });
         else if (b.k === 'gift' && typeof b.item === 'string' && typeof b.to === 'string') this.emit('moment', { k: 'gift', id, to: b.to, item: b.item });
+        else if (b.k === 'locked') this.emit('moment', { k: 'locked', id });
         break;
       }
       case Msg.Table: { const t = checkTable(m.body); if (t) { this.story = t; this.emit('table', t, false); } break; }

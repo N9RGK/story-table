@@ -1,7 +1,7 @@
 // Placeholder pixel art for rooms: theme tiles, props and monsters, all drawn from code at 16x16.
 // Monsters are body + colours + accessories, so bosses are the same creature with a crown.
 
-import { Grid, grid, px, rect, outline, toCanvas } from './pixel';
+import { Grid, grid, px, rect, outline, outlineAny, toCanvas } from './pixel';
 import type { Theme, PropKind } from '../game/cards';
 import type { SimKind } from '../game/sim';
 
@@ -220,5 +220,106 @@ export function hawkSprite(frame: number): HTMLCanvasElement {
     else { rect(g, 1, 8, 5, 9, b); rect(g, 10, 8, 14, 9, b); px(g, 0, 10, b); px(g, 15, 10, b); }
     rect(g, 7, 11, 8, 12, b); px(g, 6, 12, y); px(g, 9, 12, y);      // tail, feet
     return toCanvas(outline(g));
+  });
+}
+
+// ---------------------------------------------------------------- puzzles, traps and atmosphere
+
+export function gateTile(theme: Theme, open: boolean): HTMLCanvasElement {
+  return cached(`gate:${theme}:${open}`, () => {
+    const g = grid();
+    rect(g, 0, 0, 15, 15, THEME[theme].floor[0]);
+    rect(g, 0, 0, 1, 15, '#5a5470'); rect(g, 14, 0, 15, 15, '#5a5470');           // posts
+    if (open) { rect(g, 2, 0, 13, 2, '#6b6980'); for (let x = 3; x < 13; x += 3) px(g, x, 3, '#6b6980'); }
+    else {
+      for (let x = 3; x < 13; x += 3) rect(g, x, 0, x, 15, '#8d93a6');
+      rect(g, 2, 3, 13, 3, '#6b6980'); rect(g, 2, 11, 13, 11, '#6b6980');
+      for (let x = 3; x < 13; x += 3) px(g, x, 15, '#cfd6e0');
+    }
+    return toCanvas(outline(g));
+  });
+}
+export function plateTile(pressed: boolean): HTMLCanvasElement {
+  return cached(`plate:${pressed}`, () => {
+    const g = grid();
+    rect(g, 2, 2, 13, 13, pressed ? '#5fbf5f' : '#9a94b0'); rect(g, 3, 3, 12, 12, pressed ? '#7fe07f' : '#b8b2cc');
+    px(g, 7, 7, pressed ? '#ffffff' : '#6b6980'); px(g, 8, 8, pressed ? '#ffffff' : '#6b6980');
+    return toCanvas(outline(g));
+  });
+}
+export function leverSprite(on: boolean): HTMLCanvasElement {
+  return cached(`lever:${on}`, () => {
+    const g = grid();
+    rect(g, 4, 11, 11, 14, '#6b6980'); rect(g, 5, 11, 10, 11, '#8d93a6');
+    if (on) { for (let k = 0; k < 6; k++) px(g, 8 + k, 10 - k, C.woodD); rect(g, 13, 3, 14, 4, '#5fbf5f'); }
+    else { for (let k = 0; k < 6; k++) px(g, 7 - k, 10 - k, C.woodD); rect(g, 1, 3, 2, 4, C.red); }
+    return toCanvas(outline(g));
+  });
+}
+export function blockSprite(): HTMLCanvasElement {
+  return cached('block', () => {
+    const g = grid();
+    rect(g, 1, 2, 14, 14, '#8d93a6'); rect(g, 1, 2, 14, 4, '#b8bdcc'); rect(g, 1, 13, 14, 14, '#6b6980');
+    px(g, 4, 7, '#6b6980'); px(g, 10, 9, '#6b6980'); px(g, 7, 11, '#6b6980');
+    return toCanvas(outline(g));
+  });
+}
+export function trapTile(theme: Theme, fired: boolean): HTMLCanvasElement {
+  return cached(`trap:${theme}:${fired}`, () => {
+    const g = grid();
+    if (fired) {
+      rect(g, 2, 2, 13, 13, '#4b4762');
+      for (const [x, y] of [[4, 4], [8, 4], [12, 4], [6, 8], [10, 8], [4, 12], [8, 12], [12, 12]]) { px(g, x, y, '#e2e8f0'); px(g, x, y + 1, '#a9b4c4'); }
+    } else {                                                // just a slightly odd tile, for sharp eyes
+      px(g, 3, 3, 'rgba(0,0,0,0.25)'); px(g, 12, 3, 'rgba(0,0,0,0.25)'); px(g, 3, 12, 'rgba(0,0,0,0.25)'); px(g, 12, 12, 'rgba(0,0,0,0.25)');
+      rect(g, 4, 4, 11, 4, 'rgba(0,0,0,0.12)'); rect(g, 4, 11, 11, 11, 'rgba(255,255,255,0.12)');
+      return toCanvas(g);
+    }
+    return toCanvas(outline(g));
+  });
+}
+export function puddleSprite(eye: number): HTMLCanvasElement {
+  // eye: 0 none, 1 popping up, 2 up and looking, 3 blinking
+  return cached(`puddle:${eye}`, () => {
+    const g = grid();
+    rect(g, 2, 10, 13, 13, '#3c7bd0'); rect(g, 1, 11, 14, 12, '#3c7bd0'); rect(g, 4, 10, 8, 10, '#7fb6ff');
+    if (eye) {
+      const top = eye === 1 ? 7 : 3;
+      rect(g, 7, top + 3, 8, 11, '#6fdc6a');
+      if (eye !== 3) { rect(g, 6, top, 9, top + 3, '#ffffff'); px(g, 8, top + 1, C.eye); px(g, 8, top + 2, C.eye); }
+      else rect(g, 6, top + 2, 9, top + 2, '#6fdc6a');
+    }
+    return toCanvas(outline(g));
+  });
+}
+export function holeSprite(rat: boolean): HTMLCanvasElement {
+  return cached(`hole:${rat}`, () => {
+    const g = grid();
+    rect(g, 5, 10, 10, 15, '#1b1428'); rect(g, 6, 9, 9, 9, '#1b1428');
+    if (rat) { rect(g, 6, 12, 9, 15, '#9b95a8'); px(g, 6, 11, '#ff8fb1'); px(g, 9, 11, '#ff8fb1'); px(g, 7, 13, C.eye); px(g, 8, 13, C.eye); px(g, 7, 15, '#ff8fb1'); }
+    return toCanvas(g);
+  });
+}
+export function iceBlock(): HTMLCanvasElement {
+  return cached('ice', () => {
+    const g = grid();
+    rect(g, 1, 0, 14, 15, 'rgba(160,225,255,0.55)'); rect(g, 2, 1, 4, 5, 'rgba(255,255,255,0.7)'); rect(g, 12, 9, 13, 13, 'rgba(255,255,255,0.4)');
+    return toCanvas(outlineAny(g, '#bfefff'));
+  });
+}
+export function ashPile(): HTMLCanvasElement {
+  return cached('ash', () => {
+    const g = grid();
+    rect(g, 3, 12, 12, 15, '#5a5470'); rect(g, 5, 10, 10, 11, '#6b6980'); px(g, 7, 9, '#6b6980');
+    px(g, 5, 13, '#2a1d2e'); px(g, 9, 13, '#2a1d2e'); rect(g, 6, 14, 8, 14, '#2a1d2e');      // two blinking eyes in the ash
+    return toCanvas(g);
+  });
+}
+export function skeletonFlash(): HTMLCanvasElement {
+  return cached('xray', () => {
+    const g = grid();
+    rect(g, 4, 2, 11, 8, '#ffffff'); rect(g, 5, 4, 6, 5, '#2a1d2e'); rect(g, 9, 4, 10, 5, '#2a1d2e');
+    rect(g, 7, 9, 8, 13, '#ffffff'); rect(g, 5, 10, 10, 10, '#ffffff'); rect(g, 5, 12, 10, 12, '#ffffff'); rect(g, 6, 14, 6, 15, '#ffffff'); rect(g, 9, 14, 9, 15, '#ffffff');
+    return toCanvas(g);
   });
 }

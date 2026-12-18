@@ -181,6 +181,14 @@
   .die.crit { background: linear-gradient(135deg, #ffe066, #ff8fd8, #7fe6ff); }
   @keyframes land { from { transform: scale(1.6); } }
   .dice-result { font-size: 20px; font-weight: 800; }
+  .quest-scroll { position: absolute; left: 8px; bottom: 8px; pointer-events: auto; max-width: min(60vw, 340px); text-align: left;
+    background: #f3e2b8; color: #4a3010; border: 3px solid #b98a3c; border-radius: 10px 10px 14px 4px; padding: 6px 10px;
+    display: flex; flex-direction: column; gap: 2px; font: inherit; font-size: 14px; cursor: pointer; box-shadow: 0 4px 0 rgba(0,0,0,.3); }
+  .quest-scroll b { font-size: 15px; }
+  .quest-scroll .qstep.done { text-decoration: line-through; opacity: .6; }
+  .quest-scroll.nudge { animation: boing2 .3s 6 alternate; }
+  body.playing .quest-scroll { bottom: auto; top: 86px; left: 8px; opacity: .9; font-size: 12px; padding: 4px 8px; }
+  body.playing .quest-scroll .qstep { display: none; }      /* in a room, just the title: tap it to hear the rest */
   .dice-panel { background: var(--bg2); border-radius: var(--r); padding: 4px 12px 12px; display: flex; flex-direction: column; gap: 8px; }
   .dice-panel h2 { margin-top: 8px; }
   .chip { min-height: 44px; padding: 6px 14px; border-radius: 999px; border: 2px solid var(--card); background: var(--card); cursor: pointer; }

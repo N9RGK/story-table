@@ -3,7 +3,7 @@
 
 import type { RoomCard, PropKind, MonsterKind, Side } from './cards';
 
-export const enum T { Floor = 0, Wall = 1, Door = 2 }
+export const enum T { Floor = 0, Wall = 1, Door = 2, Gate = 3 }
 
 export interface Prop { kind: PropKind; x: number; y: number; solid: boolean; }
 export interface MonsterSpawn { kind: MonsterKind; boss: boolean; name?: string; x: number; y: number; }
@@ -17,6 +17,15 @@ export interface Room {
   spawns: { x: number; y: number }[];   // hero start points (tile centres)
   deco: Uint8Array;                // 0..255 per tile: picks floor/wall variants when drawing
   gone?: Set<number>;              // props that have been smashed (set by the simulation / snapshots)
+  // Puzzles: a gate across the far end of the room, with treasure behind it.
+  gate?: { x: number; y: number };
+  gateOpen?: boolean;              // runtime: set by the simulation / snapshots
+  plates: { x: number; y: number }[];
+  levers: { x: number; y: number }[];
+  blocks: { x: number; y: number }[];   // runtime positions (tile corners) of pushable blocks
+  keyProp: number;                 // index of the smashable prop hiding the key, or -1
+  traps: { x: number; y: number }[];    // hidden click-uh-oh plates (tile corners)
+  ambient: { kind: 'puddle' | 'hole'; x: number; y: number }[];   // little critters that peek out (cosmetic)
 }
 
 export function rng(seed: number) {
@@ -102,16 +111,57 @@ export function buildRoom(card: RoomCard, seed: number): Room {
     return true;
   };
 
+  let keyProp = -1;
   const props: Prop[] = [];
+  const plates: Room['plates'] = [], levers: Room['levers'] = [], blocks: Room['blocks'] = [], traps: Room['traps'] = [];
+  const ambient: Room['ambient'] = [];
+  let gate: Room['gate'];
+  let gx = w;                                       // tiles at x >= gx are behind the gate
+  if (card.puzzle && w >= 10) {
+    gx = w - 4;
+    const gy = h >> 1;
+    for (let y = 1; y < h - 1; y++) set(gx, y, T.Wall);
+    set(gx, gy, T.Gate);
+    gate = { x: gx, y: gy };
+    reserve(gx - 1, gy, 1);
+    for (let y = 1; y < h - 1; y++) for (let x = gx + 1; x < w - 1; x++) reserved.add(y * w + x);    // treasure room: kept clear
+  }
+  const front = (x: number) => x < gx;
   // A few pillars or rocks for interest, never cutting the room in two.
   {
     const cells = free();
     const n = Math.floor((w * h) / 40);
     for (let k = 0; k < n; k++) {
-      const i = pick(cells, (x, y) => x > 1 && y > 1 && x < w - 2 && y < h - 2);
+      const i = pick(cells, (x, y) => x > 1 && y > 1 && x < w - 2 && y < h - 2 && x < gx - 1);
       if (i < 0) break;
       set(i % w, (i / w) | 0, T.Wall);
       if (!connected()) set(i % w, (i / w) | 0, T.Floor);
+    }
+  }
+  const taken = (i: number) => props.some(p => Math.floor(p.y) * w + Math.floor(p.x) === i);
+  const openFloor = (x: number, y: number) => x > 0 && y > 0 && x < w - 1 && y < h - 1 && at(x, y) === T.Floor && !taken(y * w + x);
+  // Puzzle parts (placed before clutter so there's always room), all in front of the gate.
+  if (card.puzzle && gate) {
+    const kind = card.puzzle.kind, n = card.puzzle.count;
+    if (kind === 'plates') for (let k = 0; k < n; k++) {
+      const i = pick(free().filter(i => !taken(i)), (x, y) => front(x) && x < gx - 1 && plates.every(p => Math.abs(p.x - x) + Math.abs(p.y - y) >= 3));
+      if (i >= 0) { plates.push({ x: i % w, y: (i / w) | 0 }); reserve(i % w, (i / w) | 0, 0); }
+    }
+    if (kind === 'levers') for (let k = 0; k < n; k++) {
+      const i = pick(free().filter(i => !taken(i)), (x, y) => front(x) && (at(x, y - 1) === T.Wall || at(x - 1, y) === T.Wall) && levers.every(l => Math.abs(l.x - x) + Math.abs(l.y - y) >= 3));
+      if (i >= 0) { levers.push({ x: i % w, y: (i / w) | 0 }); reserve(i % w, (i / w) | 0, 0); }
+    }
+    if (kind === 'block') {
+      // A block and a plate two tiles apart in a row, with room to push from behind.
+      const cands: [number, number, number][] = [];
+      for (let y = 2; y < h - 2; y++) for (let x = 2; x < gx - 3; x++) {
+        if ([x - 1, x, x + 1, x + 2].every(xx => openFloor(xx, y)) && !reserved.has(y * w + x) && !reserved.has(y * w + x + 2)) cands.push([x, y, 1]);
+      }
+      if (cands.length) {
+        const [bx, by] = cands[Math.floor(r() * cands.length)];
+        blocks.push({ x: bx, y: by }); plates.push({ x: bx + 2, y: by });
+        reserve(bx, by, 1); reserve(bx + 2, by, 0);
+      }
     }
   }
   // Objects: campfires in the middle, chests and barrels by walls, torches on walls, the rest anywhere.
@@ -119,20 +169,56 @@ export function buildRoom(card: RoomCard, seed: number): Room {
   const clutterN = card.clutter === 'none' ? 0 : Math.round((w - 2) * (h - 2) / (card.clutter === 'lots' ? 7 : 13));
   const clutter: { kind: PropKind; count: number }[] = [];
   for (let k = 0; k < clutterN; k++) clutter.push({ kind: (['crate', 'pot', 'barrel', 'pot'] as PropKind[])[Math.floor(r() * 4)], count: 1 });
-  for (const o of [...card.objects, ...clutter]) for (let k = 0; k < o.count; k++) {
+  // Chests and campfires first, so the important things always find a spot; each object gets a few tries.
+  const objOrder = [...card.objects].sort((a, b) => Number(b.kind === 'chest' || b.kind === 'campfire') - Number(a.kind === 'chest' || a.kind === 'campfire'));
+  for (const o of [...objOrder, ...clutter]) for (let k = 0; k < o.count; k++) {
     const cells = free().filter(i => !props.some(p => Math.floor(p.y) * w + Math.floor(p.x) === i));
-    let i = -1;
-    if (o.kind === 'campfire') {
-      const cx = w >> 1, cy = h >> 1;
-      i = cells.sort((a, b) => Math.hypot(a % w - cx, ((a / w) | 0) - cy) - Math.hypot(b % w - cx, ((b / w) | 0) - cy))[0] ?? -1;
-    } else if (o.kind === 'chest' || o.kind === 'barrel' || o.kind === 'crate' || o.kind === 'torch') {
-      i = pick(cells, (x, y) => at(x - 1, y) === T.Wall || at(x + 1, y) === T.Wall || at(x, y - 1) === T.Wall);
-    } else i = pick(cells);
-    if (i < 0) continue;
-    const p: Prop = { kind: o.kind, x: i % w + 0.5, y: ((i / w) | 0) + 0.5, solid: SOLID_PROPS[o.kind] };
-    props.push(p);
-    if (p.solid && !connected()) props.pop();
-    else reserve(i % w, (i / w) | 0, 0);
+    for (let attempt = 0; attempt < 12; attempt++) {
+      let i = -1;
+      if (o.kind === 'campfire') {
+        const cx = w >> 1, cy = h >> 1;
+        cells.sort((a, b) => Math.hypot(a % w - cx, ((a / w) | 0) - cy) - Math.hypot(b % w - cx, ((b / w) | 0) - cy));
+        i = cells.shift() ?? -1;
+      } else if ((o.kind === 'chest' || o.kind === 'barrel' || o.kind === 'crate' || o.kind === 'torch') && attempt < 8) {
+        i = pick(cells, (x, y) => at(x - 1, y) === T.Wall || at(x + 1, y) === T.Wall || at(x, y - 1) === T.Wall);
+      } else i = pick(cells);
+      if (i < 0) break;
+      const p: Prop = { kind: o.kind, x: i % w + 0.5, y: ((i / w) | 0) + 0.5, solid: SOLID_PROPS[o.kind] };
+      props.push(p);
+      if (p.solid && !connected()) { props.pop(); continue; }
+      reserve(i % w, (i / w) | 0, 0);
+      break;
+    }
+  }
+
+  // Treasure behind the gate.
+  if (gate) {
+    props.push({ kind: 'chest', x: w - 1.5, y: gate.y + 1.5, solid: true });          // by the back wall, leaving the way in clear
+    if (h > 7) props.push({ kind: 'chest', x: w - 1.5, y: gate.y - 0.5, solid: true });
+  }
+  if (card.puzzle && gate) {
+    const kind = card.puzzle.kind;
+    if (kind === 'key') {
+      let smashables = props.map((p, i) => i).filter(i => ['pot', 'crate', 'barrel', 'bush'].includes(props[i].kind) && front(Math.floor(props[i].x)));
+      if (!smashables.length) {
+        const i = pick(free().filter(i => !taken(i)), x => front(x));
+        if (i >= 0) { props.push({ kind: 'pot', x: i % w + 0.5, y: ((i / w) | 0) + 0.5, solid: true }); smashables = [props.length - 1]; }
+      }
+      keyProp = smashables.length ? smashables[Math.floor(r() * smashables.length)] : -1;
+    }
+  }
+  // Hidden traps: a slightly odd floor tile, in front of the gate, away from the door.
+  for (let k = 0; k < (card.traps || 0); k++) {
+    const i = pick(free().filter(i => !taken(i)), (x, y) => front(x) && !plates.some(p => p.x === x && p.y === y) && !blocks.some(b => b.x === x && b.y === y));
+    if (i >= 0) { traps.push({ x: i % w, y: (i / w) | 0 }); reserve(i % w, (i / w) | 0, 0); }
+  }
+  // Atmosphere: a puddle that sometimes grows an eye, a mouse hole a rat peeks out of.
+  {
+    const i = pick(free().filter(i => !taken(i)), x => front(x));
+    if (i >= 0) ambient.push({ kind: 'puddle', x: i % w, y: (i / w) | 0 });
+    const holes: number[] = [];
+    for (let x = 1; x < w - 1; x++) if (at(x, 0) === T.Wall && at(x, 1) === T.Floor && !taken(w + x)) holes.push(x);
+    if (holes.length) ambient.push({ kind: 'hole', x: holes[Math.floor(r() * holes.length)], y: 0 });
   }
 
   // Monsters: away from the heroes' door, bosses furthest away.
@@ -141,7 +227,7 @@ export function buildRoom(card: RoomCard, seed: number): Room {
   const order = [...card.creatures].sort((a, b) => Number(b.boss) - Number(a.boss));
   for (const m of order) for (let k = 0; k < m.count; k++) {
     const cells = free().filter(i => !props.some(p => p.solid && Math.floor(p.y) * w + Math.floor(p.x) === i)
-      && !monsters.some(s => Math.floor(s.y) * w + Math.floor(s.x) === i));
+      && !monsters.some(s => Math.floor(s.y) * w + Math.floor(s.x) === i) && front(i % w));
     if (!cells.length) break;
     cells.sort((a, b) => dist(b) - dist(a));
     const pool = cells.slice(0, Math.max(1, Math.ceil(cells.length * (m.boss ? 0.15 : 0.6))));
@@ -149,7 +235,7 @@ export function buildRoom(card: RoomCard, seed: number): Room {
     monsters.push({ kind: m.kind, boss: m.boss, name: m.name, x: i % w + 0.5, y: ((i / w) | 0) + 0.5 });
   }
 
-  return { card, w, h, tiles, props, monsters, spawns, deco };
+  return { card, w, h, tiles, props, monsters, spawns, deco, gate, plates, levers, blocks, keyProp, traps, ambient };
 }
 
 /** Is this point inside a solid tile or solid prop? */
@@ -158,6 +244,8 @@ export function solidAt(room: Room, x: number, y: number): boolean {
   if (tx < 0 || ty < 0 || tx >= room.w || ty >= room.h) return true;
   if (room.tiles[ty * room.w + tx] === T.Wall) return true;
   if (room.tiles[ty * room.w + tx] === T.Door) return true;   // doors are closed for now
+  if (room.tiles[ty * room.w + tx] === T.Gate && !room.gateOpen) return true;
+  for (const b of room.blocks) if (b.x === tx && b.y === ty) return true;
   for (let i = 0; i < room.props.length; i++) {
     const p = room.props[i];
     if (p.solid && Math.floor(p.x) === tx && Math.floor(p.y) === ty && !room.gone?.has(i)) return true;

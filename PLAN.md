@@ -3,7 +3,7 @@
 *Working title. A kids' tabletop adventure game for games.julicher.net, where the GM narrates and the world
 builds itself.*
 
-Status: milestones 0, 1, 2, 2e (voice and sound) 2f (challenges and dice) and 2b (levels, gear, hats, the hawk) built · Last updated 2026-12-17
+Status: milestones 0, 1, 2, 2e (voice and sound) 2f (challenges and dice) 2b (levels, gear, hats, the hawk) and 2d (quests, puzzles, traps) built · Last updated 2026-12-17
 
 ---
 
@@ -622,7 +622,7 @@ while the GM's device reconnects, and loses anything that happened in between. P
 | 2g | **Host handoff** | GM role separate from host; warm deputy with periodic saves; planned and unplanned handoff; GM key to reclaim; ask the relay for host resume |
 | 2f ✅ | **Challenges and dice** | Story challenges with turns, spotlight and on-screen dice; "Try anything" uses the same dice |
 | 2e ✅ | **Voice and sound** | Spoken text everywhere (browser speech), sound effects, monster barks, per-device voice settings |
-| 2d | **Quests, puzzles and traps** | Quest scroll and reminders; plates, levers, gates, blocks, keys; click-uh-oh traps (spikes, ice, lightning to ash pile), mimics; ambient critters |
+| 2d ✅ | **Quests, puzzles and traps** | Quest scroll and reminders; plates, levers, gates, blocks, keys; click-uh-oh traps (spikes, ice, lightning to ash pile), mimics; ambient critters |
 | 2c | **Combos and try anything** | Puddles, oil, ice and their reactions with fire and frost; the GM's "Try anything" dice roll |
 | 2a | **Library foundations** | Paper-doll monster system (body types, parts, palettes, sizes), behaviour set, procedural room builder, first 3 tile themes and 10 monsters |
 | 3 | **GM console, no AI** | Card editor and library, confirm queue, push rooms, give items, pause/end scene |

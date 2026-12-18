@@ -3,7 +3,7 @@
 A silly tabletop adventure party game for games.julicher.net: the Game Master tells the story, the kids
 play it on their tablets. See [PLAN.md](PLAN.md) for the design and milestones.
 
-## Status: milestones 0, 1, 2, voice/sound, challenges/dice, and levels/gear done
+## Status: milestones 0, 1, 2, voice/sound, challenges/dice, levels/gear, and quests/puzzles/traps done
 
 - Browsable list of open tables (auto-refreshing), or join with a 6-letter code
 - Hero maker: name (with silly-name dice), 4 classes, 8 colours, saved on the device
@@ -48,6 +48,16 @@ play it on their tablets. See [PLAN.md](PLAN.md) for the design and milestones.
   perches and dive-pecks. Hidden karma helps kids after a rough patch (and nudges the other way after
   mean behaviour the GM marks), and the GM's party cards count each kid's big moments and setbacks.
   Progress is saved on each kid's device and carried to any table.
+- Quests, puzzles and traps: the GM sets a quest (or taps "Set the quest" in the campaign) and a scroll
+  appears on every kid's screen, read aloud on tap, with steps to tick off and a gentle reminder every few
+  minutes. Puzzle rooms put a gate across the far end with treasure behind it: stand on all the plates
+  together, whack every lever, push the block onto the plate, or find the key hidden in a pot and bump the
+  locked gate (the GM can always open it). Hidden traps go *click*, an "uh-oh" pops up, then spikes, an
+  ice block (mash buttons or get a friend to whack you free), a lightning bolt (skeleton flash, a pile of
+  ash, then "*cough cough*, *dusts off*") or a bucket of slime. Mimics pretend to be chests until you get
+  close, and drop treasure. Little critters: a puddle that grows an eye stalk and blinks, a rat peeking
+  out of a mouse hole, torches that sneeze. Four new puzzle rooms, and The Missing Prince now has a key
+  gate with a mimic and a "TOGETHER" plate gate.
 
 ## Build and run
 

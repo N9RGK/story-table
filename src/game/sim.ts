@@ -3,7 +3,7 @@
 //
 // Milestone 2: abilities, monsters that fight back, hearts, ghost knock-outs, breakables and coins.
 
-import { Room, rng, solidAt } from './room';
+import { Room, rng, solidAt, T } from './room';
 import type { MonsterKind } from './cards';
 import type { HeroClass } from '../net/protocol';
 import { Stats, NO_STATS, randomItem, ITEMS, POCKET_ITEMS, GearPower } from './progress';
@@ -39,7 +39,7 @@ export const MAX_HP: Record<HeroClass, number> = { warrior: 6, ranger: 4, healer
 
 // ------------------------------------------------------------------ monsters
 
-export const SIM_KINDS = ['kobold', 'slime', 'skeleton', 'goblin', 'rat', 'bat', 'chicken'] as const;
+export const SIM_KINDS = ['kobold', 'slime', 'skeleton', 'goblin', 'rat', 'bat', 'chicken', 'mimic'] as const;
 export type SimKind = typeof SIM_KINDS[number];
 interface MStats { hp: number; speed: number; range: number; windup: number; coins: number; }
 const STATS: Record<SimKind, MStats> = {
@@ -50,6 +50,7 @@ const STATS: Record<SimKind, MStats> = {
   rat:      { hp: 1, speed: 2.6, range: 0.65, windup: 0.4, coins: 1 },
   bat:      { hp: 1, speed: 2.8, range: 0.7, windup: 0.4, coins: 1 },
   chicken:  { hp: 99, speed: 2.4, range: 0, windup: 0, coins: 0 },
+  mimic:    { hp: 5, speed: 2.0, range: 0.9, windup: 0.5, coins: 15 },
 };
 const SILLY_DEFEAT = ['Ow!', 'Nooo!', 'I\'ll be back!', 'Not fair!', 'Mommy!', 'Bleh!', '*poof*', 'Oof!'];
 
@@ -62,10 +63,11 @@ export interface HeroState {
   dash: { t: number; vx: number; vy: number } | null;
   gold: number; smashes: number; bonks: number;
   stats: Stats; speedMul: number; hawk: boolean; hawkT: number; regenT: number; gearPowers: GearPower[];
+  frozen: number; ash: number; slow: number; trapT: number; pushT: number; lockedT: number;
 }
 export interface MonsterState {
   i: number; kind: SimKind; boss: boolean; tiny: boolean; name?: string; x: number; y: number; face: number;
-  hp: number; maxHp: number; state: 'wander' | 'chase' | 'windup' | 'recover' | 'flee';
+  hp: number; maxHp: number; state: 'wander' | 'chase' | 'windup' | 'recover' | 'flee' | 'disguised';
   t: number; tx: number; ty: number; hitT: number; frozen: number; kx: number; ky: number; life: number;
 }
 export interface Projectile { id: number; kind: 'arrow' | 'missile' | 'fireball'; x: number; y: number; vx: number; vy: number; owner: string; life: number; }
@@ -88,9 +90,18 @@ export type SimEvent =
   | { k: 'bounce' }
   | { k: 'cleared'; tally: [string, number, number, number][] }
   | { k: 'loot'; id: string; item: string }
-  | { k: 'peck'; id: string; i: number };
+  | { k: 'peck'; id: string; i: number }
+  | { k: 'click'; id: string; t: number }
+  | { k: 'trap'; id: string; t: number; trap: 'spikes' | 'ice' | 'lightning' | 'slime' }
+  | { k: 'unfreeze'; id: string }
+  | { k: 'mimic'; i: number }
+  | { k: 'lever'; l: number }
+  | { k: 'plate'; on: number; of: number }
+  | { k: 'push'; b: number }
+  | { k: 'gate' }
+  | { k: 'locked'; id: string };
 
-export const EVENT_KINDS = new Set(['atk', 'hit', 'hurt', 'ko', 'rev', 'defeat', 'smash', 'chest', 'boom', 'heal', 'bawk', 'escape', 'emote', 'bounce', 'cleared', 'loot', 'peck']);
+export const EVENT_KINDS = new Set(['atk', 'hit', 'hurt', 'ko', 'rev', 'defeat', 'smash', 'chest', 'boom', 'heal', 'bawk', 'escape', 'emote', 'bounce', 'cleared', 'loot', 'peck', 'click', 'trap', 'unfreeze', 'mimic', 'lever', 'plate', 'push', 'gate', 'locked']);
 
 // ------------------------------------------------------------------ movement (shared with prediction)
 
@@ -156,6 +167,11 @@ export class World {
   cleared = false;
   private nextProj = 1;
   private allGhostT = 0;
+  levers: boolean[];
+  trapsFired: boolean[];
+  pending: { at: number; id: string; t: number }[] = [];     // traps that have clicked and are about to go off
+  private platesHeldT = 0;
+  private lastPlates = -1;
   private r: () => number;
   private ev: SimEvent[] = [];
 
@@ -165,6 +181,10 @@ export class World {
     room.monsters.forEach(m => this.spawn(m.kind, m.x, m.y, { boss: m.boss, name: m.name }));
     this.propHp = room.props.map(p => (BREAKABLE.has(p.kind) ? (p.kind === 'barrel' ? 2 : 1) : 0));
     this.cleared = !this.hostiles().length;
+    room.gateOpen = false;
+    room.blocks = room.blocks.map(b => ({ ...b }));
+    this.levers = room.levers.map(() => false);
+    this.trapsFired = room.traps.map(() => false);
   }
 
   private spawn(kind: SimKind, x: number, y: number, o: { boss?: boolean; name?: string; tiny?: boolean; flee?: boolean } = {}) {
@@ -172,13 +192,13 @@ export class World {
     const hp = o.boss ? st.hp * 4 + 2 : o.tiny ? 1 : st.hp;
     const m: MonsterState = {
       i: this.monsters.length, kind, boss: !!o.boss, tiny: !!o.tiny, name: o.name, x, y, face: 1, hp, maxHp: hp,
-      state: o.flee ? 'flee' : 'wander', t: this.r() * 1.5, tx: x, ty: y, hitT: 0, frozen: 0, kx: 0, ky: 0, life: o.flee ? 7 : 1e9,
+      state: o.flee ? 'flee' : kind === 'mimic' ? 'disguised' : 'wander', t: this.r() * 1.5, tx: x, ty: y, hitT: 0, frozen: 0, kx: 0, ky: 0, life: o.flee ? 7 : 1e9,
     };
     this.monsters.push(m);
     return m;
   }
 
-  private hostiles() { return this.monsters.filter(m => m.hp > 0 && m.kind !== 'chicken' && !m.tiny); }
+  private hostiles() { return this.monsters.filter(m => m.hp > 0 && m.kind !== 'chicken' && !m.tiny); }   // a hidden mimic still counts
 
   addHero(id: string, cls: HeroClass, gold = 0, stats: Stats = NO_STATS, hawk = false, powers: GearPower[] = []) {
     if (this.heroes.has(id)) { this.setStats(id, stats, powers); return; }
@@ -188,6 +208,7 @@ export class World {
       id, cls, x: p.x, y: p.y, face: 1, ax: 1, ay: 0, moving: false, hp: MAX_HP[cls], maxHp: MAX_HP[cls], inv: 1.5, shield: 0,
       ghost: false, revive: 0, cd: [0, 0, 0, 0, 0, 0], seen: [-1, -1, -1, -1, -1, -1], seenE: -1, emote: 0, emoteT: 0, dash: null,
       gold, smashes: 0, bonks: 0, stats: { ...NO_STATS }, speedMul: 1, hawk, hawkT: 2, regenT: 0, gearPowers: [],
+      frozen: 0, ash: 0, slow: 0, trapT: 0, pushT: 0, lockedT: 0,
     });
     this.setStats(id, stats, powers);
     const h = this.heroes.get(id)!; h.hp = h.maxHp;
@@ -216,6 +237,7 @@ export class World {
   removeHero(id: string) { this.heroes.delete(id); this.inputs.delete(id); }
 
   // ---------------------------------------------------------------- GM powers
+  openGate() { if (this.room.gate && !this.room.gateOpen) { this.room.gateOpen = true; this.ev.push({ k: 'gate' }); } }
   reviveAll() { for (const h of this.heroes.values()) { if (h.ghost) this.ev.push({ k: 'rev', id: h.id }); h.ghost = false; h.hp = h.maxHp; h.inv = 1.5; } }
 
   // ---------------------------------------------------------------- one tick
@@ -224,6 +246,8 @@ export class World {
     const ev = this.ev;
     this.ev = [];
     for (const h of this.heroes.values()) this.stepHero(h, ev);
+    this.stepPuzzle(ev);
+    this.stepTraps(ev);
     this.stepProjectiles(ev);
     for (const m of this.monsters) if (m.hp > 0) this.stepMonster(m, ev);
     this.separate();
@@ -255,7 +279,18 @@ export class World {
       }
     }
     if (Math.hypot(inp.mx, inp.my) > 0.3) { const l = Math.hypot(inp.mx, inp.my); h.ax = inp.mx / l; h.ay = inp.my / l; }
-    stepHero(this.room, h, inp, DT);
+    h.slow = Math.max(0, h.slow - DT); h.lockedT = Math.max(0, h.lockedT - DT);
+    const stuck = h.frozen > 0 || h.ash > 0;
+    if (h.frozen > 0) { h.frozen -= DT; if (h.frozen <= 0) ev.push({ k: 'unfreeze', id: h.id }); }
+    if (h.ash > 0) h.ash -= DT;
+    const before = { x: h.x, y: h.y };
+    if (!stuck) {
+      const sm = h.speedMul; if (h.slow > 0) h.speedMul *= 0.45;
+      stepHero(this.room, h, inp, DT);
+      h.speedMul = sm;
+      this.pushBlocks(h, inp, before, ev);
+      this.tryGate(h, inp, ev);
+    } else h.moving = false;
 
     // Emotes: work any time, even as a ghost.
     if (h.seenE < 0) h.seenE = inp.e[1];
@@ -273,7 +308,8 @@ export class World {
       if (h.seen[i] < 0) { h.seen[i] = c; continue; }
       if (c === h.seen[i]) continue;
       h.seen[i] = c;
-      if (h.ghost || h.cd[i] > 0) continue;
+      if (h.frozen > 0) { h.frozen -= 0.35; if (h.frozen <= 0) ev.push({ k: 'unfreeze', id: h.id }); continue; }   // mash to break out of the ice
+      if (h.ghost || h.ash > 0 || h.cd[i] > 0) continue;
       h.cd[i] = ab.cd * Math.max(0.45, 1 - 0.12 * h.stats.haste);
       h.emoteT = 0;
       this.use(h, ab.id as AbilityId, ev);
@@ -354,6 +390,10 @@ export class World {
       return d < reach + extra && (d < 0.45 || (dx * ax + dy * ay) / d >= cos);
     };
     for (const m of this.monsters) if (m.hp > 0 && inCone(m.x, m.y, m.boss ? 0.4 : 0.15)) this.damage(m, dmg, h, ax * push, ay * push, freeze, ev);
+    this.room.levers.forEach((l, i) => { if (inCone(l.x + 0.5, l.y + 0.5, 0.3)) this.flipLever(i, ev); });
+    for (const o of this.heroes.values()) if (o !== h && o.frozen > 0 && inCone(o.x, o.y, 0.2)) {     // whack a frozen friend free
+      o.frozen -= 1; if (o.frozen <= 0) { o.frozen = 0; ev.push({ k: 'unfreeze', id: o.id }); }
+    }
     this.room.props.forEach((p, i) => { if (inCone(p.x, p.y, 0.2)) this.hitProp(i, h, ev); });
   }
 
@@ -382,6 +422,9 @@ export class World {
           hit = true; break;
         }
       }
+      if (!hit && owner) this.room.levers.forEach((l, i) => {
+        if (!hit && Math.abs(l.x + 0.5 - p.x) < 0.5 && Math.abs(l.y + 0.5 - p.y) < 0.5) { this.flipLever(i, ev); hit = true; }
+      });
       if (!hit && owner) this.room.props.forEach((pr, i) => {
         if (!hit && this.propHp[i] > 0 && !this.room.gone!.has(i) && Math.abs(pr.x - p.x) < 0.5 && Math.abs(pr.y - p.y) < 0.5) {
           if (p.kind !== 'fireball') this.hitProp(i, owner, ev); hit = true;
@@ -406,6 +449,7 @@ export class World {
       m.kx += kx; m.ky += ky;
       return;
     }
+    if (m.state === 'disguised') { m.state = 'chase'; ev.push({ k: 'mimic', i: m.i }); }
     m.hp -= dmg; m.hitT = 0.2;
     const heavy = m.boss ? 0.35 : 1;
     m.kx += kx * 4 * heavy; m.ky += ky * 4 * heavy;
@@ -417,7 +461,8 @@ export class World {
       by.bonks++;
       const coins = m.tiny ? 6 : STATS[m.kind].coins * (m.boss ? 8 : 1);
       ev.push({ k: 'defeat', i: m.i, x: Math.round(m.x * 100) / 100, y: Math.round(m.y * 100) / 100, coins, to: this.give(coins, by), by: by.id,
-        say: SILLY_DEFEAT[Math.floor(this.r() * SILLY_DEFEAT.length)] });
+        say: m.kind === 'mimic' ? 'Chomp... nooo!' : SILLY_DEFEAT[Math.floor(this.r() * SILLY_DEFEAT.length)] });
+      if (m.kind === 'mimic') ev.push({ k: 'loot', id: by.id, item: randomItem(this.r).id });      // mimics are full of treasure
     }
   }
 
@@ -439,6 +484,7 @@ export class World {
     if (--this.propHp[i] > 0) { ev.push({ k: 'hit', i: -1 - i, d: 1 }); return; }
     this.room.gone!.add(i);
     h.smashes++;
+    if (i === this.room.keyProp) ev.push({ k: 'loot', id: h.id, item: this.room.card.theme === 'forest' ? 'key' : 'gold-key' });
     const roll = this.r();
     let surprise = '', coins = 1 + Math.floor(this.r() * 3);
     if (roll < 0.08) { surprise = 'goblin'; const g = this.spawn('goblin', p.x, p.y, { tiny: true, flee: true }); g.t = 0; }
@@ -472,6 +518,10 @@ export class World {
       if (Math.abs(m.kx) + Math.abs(m.ky) < 0.05) m.kx = m.ky = 0;
     }
     if (m.frozen > 0) { m.frozen -= DT; return; }
+    if (m.state === 'disguised') {                     // a mimic pretending to be a chest, until someone gets close
+      for (const h of this.heroes.values()) if (!h.ghost && Math.hypot(h.x - m.x, h.y - m.y) < 1.25) { m.state = 'chase'; ev.push({ k: 'mimic', i: m.i }); break; }
+      return;
+    }
 
     // Runaways (tiny goblins) and startled chickens.
     if (m.state === 'flee') {
@@ -566,6 +616,85 @@ export class World {
     }
   }
 
+  // ---------------------------------------------------------------- puzzles
+
+  private flipLever(i: number, ev: SimEvent[]) {
+    if (this.levers[i]) return;
+    this.levers[i] = true;
+    ev.push({ k: 'lever', l: i });
+    if (this.levers.length && this.levers.every(Boolean)) this.openGate();
+  }
+
+  /** Walking into a block for a moment shoves it one tile, if there's room. */
+  private pushBlocks(h: HeroState, inp: Input, before: { x: number; y: number }, ev: SimEvent[]) {
+    if (!this.room.blocks.length) return;
+    const dx = Math.abs(inp.mx) > 0.6 ? Math.sign(inp.mx) : 0, dy = Math.abs(inp.my) > 0.6 && !dx ? Math.sign(inp.my) : 0;
+    const pushing = (dx || dy) && Math.hypot(h.x - before.x, h.y - before.y) < 0.02;
+    const bi = pushing ? this.room.blocks.findIndex(b => Math.floor(h.x + dx * (HERO_R + 0.35)) === b.x && Math.floor(h.y + dy * (HERO_R + 0.35)) === b.y) : -1;
+    if (bi < 0) { h.pushT = 0; return; }
+    h.pushT += DT;
+    if (h.pushT < 0.3) return;
+    h.pushT = 0;
+    const b = this.room.blocks[bi], nx = b.x + dx, ny = b.y + dy;
+    const t = this.room.tiles[ny * this.room.w + nx];
+    if (t !== T.Floor) return;
+    if (this.room.blocks.some(o => o.x === nx && o.y === ny)) return;
+    if (this.room.props.some((p, i) => p.solid && !this.room.gone!.has(i) && Math.floor(p.x) === nx && Math.floor(p.y) === ny)) return;
+    if (this.monsters.some(m => m.hp > 0 && Math.floor(m.x) === nx && Math.floor(m.y) === ny)) return;
+    b.x = nx; b.y = ny;
+    ev.push({ k: 'push', b: bi });
+  }
+
+  /** Bumping a locked gate: the GM's device checks pockets for a key (see the session). */
+  private tryGate(h: HeroState, inp: Input, ev: SimEvent[]) {
+    const g = this.room.gate;
+    if (!g || this.room.gateOpen || this.room.card.puzzle?.kind !== 'key' || h.lockedT > 0) return;
+    if (Math.abs(h.x - (g.x - 0.5)) < 0.45 && Math.abs(h.y - (g.y + 0.5)) < 0.6 && inp.mx > 0.5) { h.lockedT = 1.5; ev.push({ k: 'locked', id: h.id }); }
+  }
+
+  private stepPuzzle(ev: SimEvent[]) {
+    const r = this.room;
+    if (!r.gate || r.gateOpen || !r.plates.length) return;
+    let on = 0;
+    for (const p of r.plates) {
+      const held = r.blocks.some(b => b.x === p.x && b.y === p.y)
+        || [...this.heroes.values()].some(h => !h.ghost && Math.floor(h.x) === p.x && Math.floor(h.y) === p.y);
+      if (held) on++;
+    }
+    if (on !== this.lastPlates) { this.lastPlates = on; ev.push({ k: 'plate', on, of: r.plates.length }); }
+    // All plates held together for a moment opens the gate for good (teamwork!).
+    this.platesHeldT = on === r.plates.length ? this.platesHeldT + DT : 0;
+    if (this.platesHeldT > 0.8) this.openGate();
+  }
+
+  // ---------------------------------------------------------------- traps: click... uh-oh...
+
+  private stepTraps(ev: SimEvent[]) {
+    const r = this.room;
+    for (const h of this.heroes.values()) {
+      if (h.ghost || h.dash) continue;
+      r.traps.forEach((t, i) => {
+        if (this.trapsFired[i] || Math.floor(h.x) !== t.x || Math.floor(h.y) !== t.y) return;
+        this.trapsFired[i] = true;
+        ev.push({ k: 'click', id: h.id, t: i });
+        this.pending.push({ at: this.tick + 14, id: h.id, t: i });         // a beat for everyone to go "uh-oh"
+      });
+    }
+    const due = this.pending.filter(p => p.at <= this.tick);
+    this.pending = this.pending.filter(p => p.at > this.tick);
+    for (const p of due) {
+      const h = this.heroes.get(p.id);
+      if (!h || h.ghost) continue;
+      const kinds = ['spikes', 'ice', 'lightning', 'slime'] as const;
+      const trap = kinds[Math.floor(this.r() * kinds.length)];
+      ev.push({ k: 'trap', id: h.id, t: p.t, trap });
+      if (trap === 'spikes') { h.inv = 0; this.hurt(h, 1, 0, -1, ev); }
+      else if (trap === 'ice') h.frozen = 2.5;
+      else if (trap === 'lightning') { h.ash = 2.2; h.inv = 0; this.hurt(h, 1, 0, 0, ev); }
+      else h.slow = 4;
+    }
+  }
+
   private revives(ev: SimEvent[]) {
     const hs = [...this.heroes.values()];
     const ghosts = hs.filter(h => h.ghost);
@@ -599,23 +728,26 @@ export interface Snapshot {
   p: [number, number, number, number][];     // projectile id, kind, x, y
   g: number[];                               // gone (smashed) prop indexes
   c: number[];                               // open chests
+  z: { o: number; l: number[]; b: [number, number][]; t: number[] };   // puzzle: gate open, levers flipped, block tiles, traps fired
 }
-export const HF = { moving: 1, ghost: 2, inv: 4, shield: 8, dash: 16 };
-export const MF = { hit: 1, windup: 2, frozen: 4, boss: 8, tiny: 16, flee: 32 };
+export const HF = { moving: 1, ghost: 2, inv: 4, shield: 8, dash: 16, frozen: 32, ash: 64, slow: 128 };
+export const MF = { hit: 1, windup: 2, frozen: 4, boss: 8, tiny: 16, flee: 32, disguised: 64 };
 const q = (v: number) => Math.round(v * 100);
 
 export function snapshot(w: World): Snapshot {
   return {
     t: w.tick,
     h: [...w.heroes.values()].map(h => [h.id, q(h.x), q(h.y), h.face,
-      (h.moving ? HF.moving : 0) | (h.ghost ? HF.ghost : 0) | (h.inv > 0 ? HF.inv : 0) | (h.shield > 0 ? HF.shield : 0) | (h.dash ? HF.dash : 0),
+      (h.moving ? HF.moving : 0) | (h.ghost ? HF.ghost : 0) | (h.inv > 0 ? HF.inv : 0) | (h.shield > 0 ? HF.shield : 0) | (h.dash ? HF.dash : 0)
+      | (h.frozen > 0 ? HF.frozen : 0) | (h.ash > 0 ? HF.ash : 0) | (h.slow > 0 ? HF.slow : 0),
       h.hp, h.maxHp, h.emote, Math.round(h.emoteT * 10), Math.round(h.revive * 10), h.gold, h.cd.map(c => Math.ceil(c * 10))]),
     m: w.monsters.filter(m => m.hp > 0).map(m => [m.i, SIM_KINDS.indexOf(m.kind), q(m.x), q(m.y), m.face,
       (m.hitT > 0 ? MF.hit : 0) | (m.state === 'windup' ? MF.windup : 0) | (m.frozen > 0 ? MF.frozen : 0) | (m.boss ? MF.boss : 0)
-      | (m.tiny ? MF.tiny : 0) | (m.state === 'flee' ? MF.flee : 0), Math.max(0, m.hp), m.maxHp]),
+      | (m.tiny ? MF.tiny : 0) | (m.state === 'flee' ? MF.flee : 0) | (m.state === 'disguised' ? MF.disguised : 0), Math.max(0, m.hp), m.maxHp]),
     p: w.projectiles.map(p => [p.id, PROJ_KINDS.indexOf(p.kind), q(p.x), q(p.y)]),
     g: [...w.room.gone!],
     c: [...w.opened],
+    z: { o: w.room.gateOpen ? 1 : 0, l: w.levers.map(v => (v ? 1 : 0)), b: w.room.blocks.map(b => [b.x, b.y] as [number, number]), t: w.trapsFired.map(v => (v ? 1 : 0)) },
   };
 }
 
@@ -630,6 +762,9 @@ export function checkSnapshot(s: any, room: { w: number; h: number; props: unkno
   for (const p of s.p) if (!Array.isArray(p) || !Number.isInteger(p[1]) || p[1] < 0 || p[1] >= PROJ_KINDS.length || !inRoom(p[2], p[3])) return null;
   if (!s.g.every((i: any) => Number.isInteger(i) && i >= 0 && i < room.props.length)) return null;
   if (!s.c.every((i: any) => Number.isInteger(i) && i >= 0 && i < room.props.length)) return null;
+  const z = s.z;
+  if (!z || !Array.isArray(z.l) || !Array.isArray(z.b) || !Array.isArray(z.t) || z.l.length > 8 || z.b.length > 8 || z.t.length > 16) return null;
+  if (!z.b.every((b: any) => Array.isArray(b) && Number.isInteger(b[0]) && Number.isInteger(b[1]) && b[0] >= 0 && b[1] >= 0 && b[0] < room.w && b[1] < room.h)) return null;
   return s as Snapshot;
 }
 
