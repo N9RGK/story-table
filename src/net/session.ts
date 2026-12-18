@@ -105,10 +105,10 @@ export class GmSession extends Emitter {
       for (const [id, p] of this.party) if (p.peer === from && id !== hero.id) this.party.delete(id);
       // The GM's copy wins once a hero has been at this table; a new arrival brings their saved progress.
       const prog = old?.prog ?? hero.prog ?? newProgress(hero.cls);
-      this.party.set(hero.id, { ...hero, prog, peer: from, online: true, gold: old?.gold ?? 0 });
+      this.party.set(hero.id, { ...hero, prog, peer: from, online: true, gold: old?.gold ?? hero.gold ?? 0 });
       this.mp.send(from, encode(Msg.Welcome, { v: HELLO_V, table: this.opts.table, gm: this.opts.gm,
         scene: { caption: this.caption, room: this.scene, table: this.table }, rules: this.rules }));
-      if (this.world) { this.world.addHero(hero.id, hero.cls, old?.gold ?? 0, statsOf(prog), prog.pet === 'hawk', gearPowers(prog), hero.kind, this.rules.steal); this.mp.send(from, encode(Msg.State, snapshot(this.world))); }
+      if (this.world) { this.world.addHero(hero.id, hero.cls, old?.gold ?? hero.gold ?? 0, statsOf(prog), prog.pet === 'hawk', gearPowers(prog), hero.kind, this.rules.steal); this.mp.send(from, encode(Msg.State, snapshot(this.world))); }
       this.changed();
     } else if (m.type === Msg.Input) {
       const hero = [...this.party.values()].find(p => p.peer === from && p.online);

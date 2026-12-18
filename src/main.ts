@@ -307,7 +307,7 @@ async function kidTable(hero: Hero, target: Target) {
     party.replaceChildren(partyRow(p));
     const me = p.find(m => m.id === hero.id);
     if (me) {                                            // keep the hero's progress on this device too
-      hero.prog = me.prog; saveHero(hero);
+      hero.prog = me.prog; hero.gold = me.gold; saveHero(hero);
       heroBtn.textContent = pendingPicks(me.prog) > 0 ? '⭐ Level-up reward!' : '🎒 My hero';
       heroBtn.classList.toggle('glowing', pendingPicks(me.prog) > 0);
     }

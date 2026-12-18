@@ -68,6 +68,22 @@ play it on their tablets. See [PLAN.md](PLAN.md) for the design and milestones.
   thieves can steal, and whether the Paladin, Barbarian and Dragonkin must be unlocked by having a hero at
   level 5. Every class and kind does silly things when left standing around.
 
+## Playtest at home
+
+On the computer that will run the table (a Mac or PC on the same Wi-Fi as the tablets):
+
+```sh
+cd story-table
+rm -rf node_modules && npm install      # first time on this computer
+npm run playtest
+```
+
+It builds the game, starts the relay and the preview server, and prints two addresses: one for this
+computer, and one (`http://<this computer's address>:8080/play/story-table/`) to type into each tablet's
+browser. The GM opens the table on any device; kids tap the table in the list. Leave the terminal running
+during play; Ctrl+C stops it. It needs your brother's julicher-games repo next to this folder (the script
+says how to get it if it's missing).
+
 ## Build and run
 
 Needs Node.js 22+ and a checkout of julicher-games next to this folder for the relay and preview server.

@@ -51,7 +51,7 @@ export function checkRules(r: any): TableRules {
   return { classes: classes.length ? classes : ['warrior'], kinds: kinds.length ? kinds : ['human'], steal: !!r.steal, unlocks: r.unlocks !== false };
 }
 
-export interface Hero { id: string; name: string; cls: HeroClass; color: HeroColor; kind?: HeroKind; prog?: HeroProgress; }
+export interface Hero { id: string; name: string; cls: HeroClass; color: HeroColor; kind?: HeroKind; prog?: HeroProgress; gold?: number; }
 export interface PartyMember extends Hero { peer: number; online: boolean; gold: number; prog: HeroProgress; }
 
 const enc = new TextEncoder(), dec = new TextDecoder();
@@ -91,7 +91,8 @@ export function checkHero(h: any): Hero | null {
   const cls = CLASSES.includes(h.cls) ? h.cls as HeroClass : null;
   const color = COLORS.includes(h.color) ? h.color as HeroColor : null;
   const kind: HeroKind = KINDS.includes(h.kind) ? h.kind : 'human';
-  return id && name && cls && color ? { id, name, cls, color, kind, prog: checkProgress(h.prog, cls) } : null;
+  const gold = Number.isInteger(h.gold) && h.gold >= 0 && h.gold < 1e7 ? h.gold : 0;
+  return id && name && cls && color ? { id, name, cls, color, kind, gold, prog: checkProgress(h.prog, cls) } : null;
 }
 
 export function checkParty(p: any): PartyMember[] | null {
