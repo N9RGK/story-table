@@ -38,21 +38,28 @@ jobs:
       - name: Which version
         id: v
         env:
+          GH_TOKEN: ${{ github.token }}
           INPUT_VERSION: ${{ inputs.version || github.event.release.tag_name }}
           INPUT_NOTE: ${{ inputs.note || github.event.release.name }}
         run: |
-          if [ -n "$INPUT_VERSION" ]; then v="${INPUT_VERSION#v}"; note="$INPUT_NOTE";
-          else v="${GITHUB_REF_NAME#v}"; note="$(git tag -l --format='%(contents:subject)' "$GITHUB_REF_NAME")"; fi
-          if ! echo "$v" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then echo "Version must look like 0.2.0, not '$v'"; exit 1; fi
-          echo "version=$v" >> "$GITHUB_OUTPUT"
+          raw="${INPUT_VERSION:-$GITHUB_REF_NAME}"
+          note="$INPUT_NOTE"
+          [ -z "$note" ] && [ -z "$INPUT_VERSION" ] && note="$(git tag -l --format='%(contents:subject)' "$GITHUB_REF_NAME")"
+          # the version number: 0.1 -> 0.1.0, v1.2 -> 1.2.0
+          v="${raw#v}"; IFS=. read -r a b c <<< "$v"
+          v="${a:-0}.${b:-0}.${c:-0}"
+          if ! echo "$v" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then echo "Version must look like 0.2.0, not '$raw'"; exit 1; fi
+          # the release's tag: an existing release's own tag (whatever it's called), else vX.Y.Z
+          if gh release view "$raw" >/dev/null 2>&1; then tag="$raw"; else tag="v$v"; fi
+          echo "version=$v" >> "$GITHUB_OUTPUT"; echo "tag=$tag" >> "$GITHUB_OUTPUT"
           { echo 'note<<EOF'; echo "$note"; echo 'EOF'; } >> "$GITHUB_OUTPUT"
       - name: Build the release
-        run: npm run release -- "${{ steps.v.outputs.version }}" "${{ steps.v.outputs.note }}"
+        run: npm run release -- "${{ steps.v.outputs.version }}" "${{ steps.v.outputs.note }}" "${{ steps.v.outputs.tag }}"
       - name: Publish the GitHub release (or add the files to one made by hand)
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          tag="v${{ steps.v.outputs.version }}"
+          tag="${{ steps.v.outputs.tag }}"
           files="release/story-table-web.zip release/story-table/game.json release/story-table/story-table.jpg"
           if gh release view "$tag" >/dev/null 2>&1; then
             gh release upload "$tag" $files --clobber

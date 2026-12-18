@@ -16,6 +16,7 @@ import { execFileSync } from 'node:child_process';
 const pkg = JSON.parse(fs.readFileSync('package.json', 'utf8'));
 const version = (process.argv[2] || pkg.version).replace(/^v/, '');
 const notes = process.argv[3] || '';
+const tag = process.argv[4] || `v${version}`;           // the GitHub release's tag (the download address uses it)
 const protocol = pkg.storyTable.protocol;
 const repo = pkg.storyTable.repo;
 if (!/^[\w.-]{1,32}$/.test(version)) throw new Error(`bad version "${version}"`);
@@ -37,7 +38,7 @@ const game = {
   contact: `github:${repo.split('/')[0]}`,
   source: `https://github.com/${repo}`,
   license: pkg.license,
-  play: { url: `https://github.com/${repo}/releases/download/v${version}/story-table-web.zip`, size: zip.length, sha256 },
+  play: { url: `https://github.com/${repo}/releases/download/${encodeURIComponent(tag)}/story-table-web.zip`, size: zip.length, sha256 },
   network: { app: 'story-table', versions: [protocol] },
 };
 fs.writeFileSync('release/story-table/game.json', JSON.stringify(game, null, 2) + '\n');

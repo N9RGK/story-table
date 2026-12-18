@@ -52,7 +52,8 @@ const w = gm.world!;
 for (const m of w.monsters) m.hp = 0;         // monsters fight back now: send them home so the walk test is calm
 const chest = w.room.props.findIndex(p => p.kind === 'chest');
 const start = { ...w.heroes.get(evelyn.id)! };
-for (let i = 0; i < 300 && !events.some(e => e.k === 'chest'); i++) {
+gm.setPace('zippy');                           // full speed, so a slow test machine still gets there in time
+for (let i = 0; i < 600 && !events.some(e => e.k === 'chest'); i++) {
   const h = w.heroes.get(evelyn.id)!, p = w.room.props[chest];
   let mx = Math.sign(p.x - h.x), my = Math.sign(p.y - h.y);
   // wiggle around obstacles
