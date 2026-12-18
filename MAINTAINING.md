@@ -1,0 +1,96 @@
+# Maintaining Story Table
+
+For whoever runs releases (Joseph, from the first big playtest on). Everything here works without AI keys,
+accounts or secrets: the game is static files plus the site's Meetpoint relay.
+
+- **Design and plan:** [PLAN.md](PLAN.md): what the game is, decisions made, milestones, what's next.
+- **How it works:** the architecture whiteboard Dan shares with you (three boxes: GM computer = host and
+  the one true copy of the game; the relay just forwards; kids' computers send button presses and draw).
+- **Playtesting:** [PLAYTEST.md](PLAYTEST.md): the checklist before a release and for family sessions.
+
+## Setup
+
+Node 22. Put this repo next to `julicher-games` (the tests and the local playtest use its relay and preview server):
+
+```
+some-folder/
+  julicher-games/     git clone https://github.com/n9wxu/julicher-games
+  story-table/        this repo
+```
+
+```sh
+npm ci
+npm run build          # dist/ (protocol "dev", not minified)
+npm test               # needs the relay running: (cd ../julicher-games/relay && npm install && node server.mjs)
+npm run playtest       # builds, starts the relay and preview server, prints LAN addresses to open
+```
+
+CI (`.github/workflows/ci.yml`) type-checks, builds and runs every test, including real network sessions
+through a relay, on each push and pull request.
+
+## Where things are
+
+| Folder / file | What it does |
+|---|---|
+| `src/main.ts` | All screens: lobby, hero maker, kid table, GM console (rooms, dungeons, quests, dice, rewards) |
+| `src/net/` | `meetpoint.ts` relay client; `protocol.ts` message types and checks; `session.ts` GM host (`GmSession`) and kid client (`KidSession`); `clock.ts` steady 20 Hz ticker |
+| `src/game/sim.ts` | The simulation: movement, abilities, monsters, puzzles, traps, snapshots, events |
+| `src/game/cards.ts` | Room cards: the small JSON every room is built from, and `checkRoomCard` which clamps anything |
+| `src/game/room.ts`, `chunk.ts` | Build a room / a dungeon chunk from card + seed. **Deterministic**: every device builds the same map |
+| `src/game/dungeon.ts` | Dungeon plans: chunk kinds, `makeDungeon`, `respice` (change what's next) |
+| `src/game/progress.ts`, `classes.ts`, `challenge.ts`, `campaigns.ts` | Levels and gear; classes and kinds; dice and challenges; the Missing Prince campaign |
+| `src/play/view.ts` | The isometric renderer, effects, controls, fog of war, mini-map |
+| `src/gfx/hd.ts` | All art, drawn in code at screen resolution and cached |
+| `src/audio/audio.ts` | Speech (browser voices) and synthesized sound effects |
+| `web/index.html` | The page and all CSS |
+| `test/` | Test suites (`npm test`) |
+| `tools/playtest.mjs`, `tools/release.mjs`, `tools/shot/` | Local playtest, release builder, screenshot harness |
+| `site/story-table.jpg` | The picture on games.julicher.net |
+
+## Releasing a new version
+
+1. Make sure `main` is green in CI and you've done the quick checks in PLAYTEST.md.
+2. Decide if the **relay protocol** changes (below). If it does, bump `storyTable.protocol` in `package.json`.
+3. Bump `version` in `package.json`, commit, then tag and push:
+   ```sh
+   git tag -a v0.2.0 -m "Chasms you can fall into. Saved dungeons."
+   git push origin main v0.2.0
+   ```
+   The **Release** workflow builds `story-table-web.zip`, writes `game.json` with the right address, size
+   and checksum, and attaches the zip, `game.json` and `story-table.jpg` to a GitHub release. (Same thing
+   locally: `npm run release -- 0.2.0 "notes"` makes them in `release/`.)
+4. In `julicher-games`: copy the release's `game.json` and `story-table.jpg` into `games/story-table/`, then
+   ```sh
+   node tools/validate.mjs games/story-table --fetch
+   node tools/fetch.mjs games/story-table      # prints the publish.mjs commands
+   ```
+   and publish as usual. Never re-upload a different zip under the same tag; make a new version instead.
+
+## The relay protocol version (important)
+
+Kids and the GM only meet in the relay if they use the same `ver`. Bump `storyTable.protocol` (1 → 2) when an
+old kid build and a new GM build could disagree, which in practice means any change to:
+
+- message types or their contents (`src/net/protocol.ts`, `session.ts`, snapshot or event shapes in `sim.ts`)
+- **map building**: `room.ts`, `chunk.ts`, `dungeon.ts`, `rng`, or card defaults in `cards.ts`. Kids build
+  maps themselves from card + seed, so if the builder changes, an old kid build draws a different map
+  from the GM's (walls in the wrong place). This is the easy one to forget.
+- movement code shared for prediction (`stepHero`, `moveBody`, `solidAt`)
+
+Art, sound, menus and GM-only screens don't need a bump. When in doubt, bump: the only cost is that
+everyone needs to reload the page. Add each new number to `network.versions` (the release script does).
+
+## Limits worth knowing
+
+- One table holds the GM plus up to 8 heroes (the relay allows 32; the GM screen offers 2 to 8).
+- The relay closes a room 10 minutes after its last message; the GM sends a heartbeat every minute.
+- If the GM's page reloads, the table closes and the GM must re-open it; kids rejoin with their heroes
+  (heroes, levels, gear and gold live on each kid's own computer). Dungeon progress is not saved yet.
+- Voice is the browser's built-in speech. It needs a click on the page first (browsers require it).
+
+## Security
+
+No secrets anywhere in this repo. Every network message is size-checked and validated (`check*` functions)
+before use, so a broken or hostile client can't crash the host. The page follows the site's rules: relative
+paths, no `eval`, `connect-src 'self'`. The planned AI helper (PLAN.md section 4) must go through a
+same-site endpoint on the server so no key ever reaches a browser.

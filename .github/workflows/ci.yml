@@ -1,0 +1,29 @@
+name: CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Type check
+        run: npx tsc -p .
+      - name: Build
+        run: npm run build
+      - name: Start a local relay (from julicher-games)
+        run: |
+          git clone --depth 1 https://github.com/n9wxu/julicher-games ../julicher-games
+          (cd ../julicher-games/relay && npm install --no-audit --no-fund && (node server.mjs > /tmp/relay.log 2>&1 &))
+          sleep 2
+      - name: Tests (simulation, dungeons, and real network sessions through the relay)
+        run: npm test

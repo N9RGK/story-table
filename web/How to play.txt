@@ -1,11 +1,23 @@
 STORY TABLE - How to play
 
-One grown-up is the Game Master (GM). Everyone else is a hero.
+One grown-up is the Game Master (GM). Everyone else is a hero. Best on a computer with a keyboard;
+tablets work too. Turn the sound on: everything is read out loud, so you don't need to read.
 
-GM: tap "Be the Game Master", name your table, and read out the 6-letter code.
-Heroes: tap the table in the list (or type the code), make a hero, and go to the table.
+GAME MASTER
+- Press "Be the Game Master", name your table and read out the 6-letter code.
+- Tell the story. Anything you type in "Say something" appears and is spoken on every hero's screen.
+- Start a room from the list, play a chapter of "The Missing Prince", or press "Build a dungeon".
+- In a dungeon the heroes stop at each door or stairs. Say what's next (or change it, "it's the throne room!"),
+  then press "Send them through".
+- Drag the map to look around; double-click it to follow the party again.
+- Use "New challenge" and "Try anything" for dice rolls, and the Rewards box for XP and treasure.
 
-Then the GM tells the story. Whatever the GM says to the table shows up on everyone's screen.
-Battles and adventures are coming soon!
+HEROES
+- Press the table in the list (or type its code), make a hero and pack two things in your pockets.
+- Move: W A S D or the arrow keys (or drag a thumb on a touch screen).
+- Buttons: Space, K, L, I (your hero's powers), U and O (powers from gear). Hold a button to hear what it does.
+- Emotes: 1 wave, 2 cheer, 3 dance, 4 jump.
+- Smash barrels and pots for coins. If you're knocked out you're a ghost: stand next to a friend to come back.
+- Press the backpack to look at your hero, wear gear, give presents and eat snacks.
 
-Works with touch, mouse and keyboard. Play online with anyone using the same table code.
+Playing at several houses: everyone just opens the game on games.julicher.net and joins the same table.

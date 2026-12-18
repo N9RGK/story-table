@@ -1,20 +1,28 @@
 {
   "name": "story-table",
-  "version": "1.0.0",
-  "description": "",
-  "main": "index.js",
+  "version": "0.1.0",
+  "description": "Story Table: a silly party RPG for kids with a human Game Master, played in the browser on games.julicher.net.",
   "scripts": {
-    "test": "node test/run.mjs",
     "build": "node build.mjs",
-    "playtest": "node tools/playtest.mjs"
+    "test": "node test/run.mjs",
+    "playtest": "node tools/playtest.mjs",
+    "release": "node tools/release.mjs"
   },
   "keywords": [],
-  "author": "",
-  "license": "ISC",
+  "author": "Dan Julicher",
+  "license": "MIT",
   "devDependencies": {
     "esbuild": "^0.28.2",
     "typescript": "^7.1.2",
     "ws": "^8.23.3"
   },
-  "type": "module"
+  "type": "module",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/n9wxu/story-table"
+  },
+  "storyTable": {
+    "protocol": "1",
+    "repo": "n9wxu/story-table"
+  }
 }
