@@ -629,10 +629,26 @@ Dan, 2026-12-18: the isometric art is better, but **too cartoon**. It stays as i
 development; the look gets upgraded in steps, each one shippable, so the game is never broken by art work.
 The game logic never changes for art: the simulation runs on the tile grid, and only the drawing changes.
 
-**Target look (to confirm):** "stylized-realistic", like Torchlight II or Diablo III/IV, not toon. That means
-believable materials (stone, wood, iron, cloth), real light and shadow, proportions of roughly 4 to 5 heads
-tall instead of chibi, and no thick black outlines. It is still bright and readable for kids, with funny
-animation and sound doing the silliness instead of the drawing style. Gore stays out.
+**Target look (Dan, 2026-12-18): still chibi and super-deformed, but prettier and richer, not plain.**
+Keep the big heads, short bodies and cute faces (about 2 to 2.5 heads tall). What changes is the finish,
+so it reads as polished, collectible-figure chibi rather than flat clip-art:
+- **Faces:** bigger eyes with coloured irises, two highlights and a darker upper lash line; eyebrows that
+  move with mood; several mouth shapes (grin, O, gritted teeth, smug); blush and freckles; per-kind details.
+- **Hair and headgear:** volume and locks instead of a single cap shape, highlights and strand lines,
+  a few styles per kind to pick from; hats and helmets with rivets, trim, dents and sheen.
+- **Clothes and gear:** layers (tunic over shirt, belt with buckle and pouches, cuffs, boots with laces),
+  stitching and fabric folds, metal with a bright specular edge, wood grain, gems that glint.
+- **Shading:** soft form shading and a rim light from the scene's lights, a contact shadow, ambient
+  occlusion where parts meet; thinner, coloured line art (a darker shade of the fill) instead of thick
+  black outlines.
+- **Silhouettes:** each class instantly recognisable from its outline alone (the paladin's huge plume and
+  pauldrons, the wizard's tall bent hat, the barbarian's wild hair and fur), and props that exaggerate the
+  class (oversized sword, giant spellbook).
+- **Monsters:** the same cute-but-detailed finish: kobolds with scales and scrappy armour, skeletons with
+  cracked, yellowed bone, slimes that are glossy and see-through with things floating inside.
+- **Places:** chibi characters stand in richly textured, well-lit places (steps A1 to A3), like a diorama.
+Good reference points for this mix: Ragnarok Online, Dragon Quest Builders, Ni no Kuni, Trove,
+Cult of the Lamb. The silliness stays in the drawing as well as in the animation and sound.
 
 **How each step is judged:** before/after screenshots from the harness (`tools/shot`) at 1080p and 4K, the
 same rooms every time. The budget is a steady 60 fps at 4K on a mid-range gaming PC (GTX 1660 / RX 6600
@@ -643,11 +659,11 @@ renderer as a fallback for tablets and slow machines.
 |---|---|---|
 | A0 | **Art seams** | One drawing interface per category (ground, walls, props, characters, monsters, effects, lights), so each can be swapped on its own; a Classic/High switch; harness shots of every room, monster and hero for comparison |
 | A1 | **Light and shadow** | A real light map: coloured lights, flicker, light falloff on walls and floor, soft shadows cast by walls, pillars and characters, ambient occlusion in corners, darker unexplored areas. The biggest jump for the least work, and it carries into every later step |
-| A2 | **Materials** | Thinner or no outlines; floors and walls get texture (worn flagstones, mortar, cracks, moss, damp, packed dirt, roots) generated at load or from licensed texture sets, with per-tile variation so nothing repeats; muted, natural palette with colour saved for heroes, loot and magic |
+| A2 | **Materials** | Thinner, coloured outlines; floors and walls get texture (worn flagstones, mortar, cracks, moss, damp, packed dirt, roots) generated at load or from licensed texture sets, with per-tile variation so nothing repeats; muted, natural palette with colour saved for heroes, loot and magic |
 | A3 | **Set dressing** | Decals and clutter that make places feel lived in: cobwebs, bones, broken crates, chains, banners, scorch marks, drips, glowing mushrooms, dust in the light; the new obstacles (rocks, rubble, holes, chasms) drawn to the same standard |
 | A4 | **Effects** | A particle system with additive glow, bloom on bright things, proper fire, frost, lightning, smoke, sparks and hit flashes; screen shake and hit-stop tuned; spell effects that light up the room |
 | A5 | **Pipeline decision (spike)** | Prototype the same room two ways and pick: (a) **pre-rendered sprites** from 3D models rendered headless in Blender to 8-direction sprite sheets at 2 or 3 resolutions (Diablo II style), or (b) **real-time 3D** with WebGL (e.g. three.js) and a fixed isometric camera (Diablo III/IV style). Compare looks, speed, download size, and how easy it is to add new monsters and gear |
-| A6 | **Characters** | New hero bodies at the chosen proportions, 8 facing directions, proper walk, run, attack, cast, hurt, knocked-out and emote animations; gear shows on the body (hats, capes, pads, shoes, weapons) through attachment points; kinds (elf, orc, dragonkin, halfling, mermaid) as body variants |
+| A6 | **Characters** | Polished chibi heroes (faces, hair, layered clothes, shading, as above), 8 facing directions, proper walk, run, attack, cast, hurt, knocked-out and emote animations; gear shows on the body (hats, capes, pads, shoes, weapons) through attachment points; kinds (elf, orc, dragonkin, halfling, mermaid) as body variants |
 | A7 | **Monsters** | The same treatment for monsters, starting with the ones in the playtest campaign (kobolds, goblins, skeletons, slimes, rats, bats, mimic), then the wider list (section 6b). Ties into the paper-doll library (section 5a) |
 | A8 | **Interface** | Menus, cards, dice, loot reveal and HUD restyled to match: carved and gilded frames, parchment, item art instead of emoji |
 
@@ -655,8 +671,8 @@ renderer as a fallback for tablets and slow machines.
 and KayKit, to be checked one by one), commissioned work, or generated and then cleaned up by hand.
 Every asset gets a licence note in the repo. No ripped or look-alike art from existing games.
 
-**Open question:** which games are closest to the look you want? Torchlight II, Diablo II, Diablo IV,
-Path of Exile, Hades, or something else? The answer decides A5.
+**Open question:** which of the reference games above is closest to what you picture? The answer decides A5
+(chibi sprites drawn in code, pre-rendered 3D chibi models, or real-time 3D).
 
 ## 12. Open questions (need answers before or during milestone 1)
 
