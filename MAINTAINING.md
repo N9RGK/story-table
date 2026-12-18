@@ -54,11 +54,10 @@ through a relay, on each push and pull request.
 
 1. Make sure `main` is green in CI, `npm run soak -- --chaos` passes, and you've done the quick checks in PLAYTEST.md.
 2. Decide if the **relay protocol** changes (below). If it does, bump `storyTable.protocol` in `package.json`.
-3. Bump `version` in `package.json`, commit, then tag and push:
-   ```sh
-   git tag -a v0.2.0 -m "Chasms you can fall into. Saved dungeons."
-   git push origin main v0.2.0
-   ```
+3. Bump `version` in `package.json`, commit and push. Then start the release, either way:
+   - on GitHub: **Actions → Release → Run workflow**, type the version (`0.2.0`) and a one-line note, or
+   - from a terminal: `git tag -a v0.2.0 -m "Chasms you can fall into. Saved dungeons." && git push origin main v0.2.0`
+
    The **Release** workflow builds `story-table-web.zip`, writes `game.json` with the right address, size
    and checksum, and attaches the zip, `game.json` and `story-table.jpg` to a GitHub release. (Same thing
    locally: `npm run release -- 0.2.0 "notes"` makes them in `release/`.)

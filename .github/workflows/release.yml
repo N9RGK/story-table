@@ -1,9 +1,20 @@
-# Push a tag like v0.2.0 and this builds the browser zip, makes the site's game.json with the right
-# address, size and checksum, and attaches both to a GitHub release. See MAINTAINING.md.
+# Builds the browser zip, makes the site's game.json with the right address, size and checksum, and
+# attaches both to a GitHub release. Two ways to start it (see MAINTAINING.md):
+#   - on GitHub: Actions -> Release -> Run workflow, type the version (like 0.2.0) and a one-line note
+#   - or push a tag like v0.2.0
 name: Release
 on:
   push:
     tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version number, like 0.2.0 (must be new)'
+        required: true
+      note:
+        description: 'One line about this version'
+        required: false
+        default: ''
 permissions:
   contents: write
 jobs:
@@ -17,12 +28,23 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npx tsc -p .
+      - name: Which version
+        id: v
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+          INPUT_NOTE: ${{ inputs.note }}
+        run: |
+          if [ -n "$INPUT_VERSION" ]; then v="${INPUT_VERSION#v}"; note="$INPUT_NOTE";
+          else v="${GITHUB_REF_NAME#v}"; note="$(git tag -l --format='%(contents:subject)' "$GITHUB_REF_NAME")"; fi
+          if ! echo "$v" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then echo "Version must look like 0.2.0, not '$v'"; exit 1; fi
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+          { echo 'note<<EOF'; echo "$note"; echo 'EOF'; } >> "$GITHUB_OUTPUT"
       - name: Build the release
-        run: npm run release -- "${GITHUB_REF_NAME#v}" "$(git tag -l --format='%(contents:subject)' "$GITHUB_REF_NAME")"
-      - name: Publish the GitHub release
+        run: npm run release -- "${{ steps.v.outputs.version }}" "${{ steps.v.outputs.note }}"
+      - name: Publish the GitHub release (makes the tag too, when started by hand)
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" \
+          gh release create "v${{ steps.v.outputs.version }}" --target "$GITHUB_SHA" \
             release/story-table-web.zip release/story-table/game.json release/story-table/story-table.jpg \
-            --title "Story Table ${GITHUB_REF_NAME#v}" --notes-file release/notes.md
+            --title "Story Table ${{ steps.v.outputs.version }}" --notes-file release/notes.md
