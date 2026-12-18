@@ -1,7 +1,7 @@
 # Story Table
 
 A silly tabletop adventure party game for games.julicher.net: the Game Master tells the story, the kids
-play it on their tablets. See [PLAN.md](PLAN.md) for the design and milestones, [PLAYTEST.md](PLAYTEST.md) for playtesting, and [MAINTAINING.md](MAINTAINING.md) for building and releasing.
+play it on their tablets. See [PLAN.md](PLAN.md) for the design and milestones, [PLAYTEST.md](PLAYTEST.md) for playtesting, [TESTING.md](TESTING.md) for tests and robots, and [MAINTAINING.md](MAINTAINING.md) for building and releasing.
 
 ## Status: milestones 0, 1, 2, voice/sound, challenges/dice, levels/gear, quests/puzzles/traps, more heroes, the isometric HD look, and a first pass at procedural dungeons done
 

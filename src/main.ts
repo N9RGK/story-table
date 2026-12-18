@@ -6,7 +6,7 @@ import type { RoomListing } from './net/meetpoint';
 import { heroPortrait, colorSwatch } from './gfx/sprites';
 import { CLASS_INFO, KIND_INFO, sillyHeroName, sillyTableName } from './game/classes';
 import { RoomView } from './play/view';
-import { BOT, STATS, noteScene, noteSnap, enableBot } from './play/bot';
+import * as TK from './testkit';
 import { StoryOverlay } from './play/story-overlay';
 import { DIFFS, Diff, TableState } from './game/challenge';
 import { revealLoot, levelUpCard, pickUpgrade, myHeroPanel } from './play/hero-ui';
@@ -117,7 +117,7 @@ function lobbyScreen() {
         h('span', { class: 'table-meta' },
           `GM ${info.gm || '?'} · ${heroes} hero${heroes === 1 ? '' : 'es'} · ${info.status === 'playing' ? 'adventuring' : 'gathering'}`)),
       h('button', { class: 'table-side', title: 'Watch without playing', onclick: () => watchTable(target) }, '👀', h('small', {}, 'Watch')),
-      h('button', { class: 'table-side', title: 'Add a robot hero that plays by itself (for testing)', onclick: () => robotPlayer(target) }, '🤖', h('small', {}, 'Robot')));
+      ...TK.robotButton(() => target, 'side'));
   };
   const codeTarget = async (): Promise<Target | null> => {
     const c = code.value.toUpperCase().replace(/[^A-Z0-9]/g, '');
@@ -145,9 +145,10 @@ function lobbyScreen() {
       });
     } }, code, h('button', { class: 'btn' }, 'Join with code'),
       h('button', { class: 'btn ghost', type: 'button', title: 'Watch without playing', onclick: async () => { const t = await codeTarget(); if (t) watchTable(t); } }, '👀 Watch'),
-      h('button', { class: 'btn ghost', type: 'button', title: 'A robot hero that plays by itself (for testing)', onclick: async () => { const t = await codeTarget(); if (t) robotPlayer(t); } }, '🤖 Robot')),
+      ...TK.robotButton(codeTarget, 'ghost')),
     h('div', { class: 'or' }, 'or'),
     h('button', { class: 'btn big gm', onclick: gmSetupScreen }, '🎲 Be the Game Master'),
+    ...TK.advancedPanel(),
   );
   refresh();
   timer = setInterval(refresh, 3000);
@@ -275,17 +276,18 @@ function partyRow(party: PartyMember[]) {
 
 async function kidTable(hero: Hero, target: Target, watch = false) {
   const status = h('div', { class: 'status' }, watch ? 'Finding the table…' : 'Walking to the table…');
-  const toLobby = () => { lobbyScreen(); if (BOT) setTimeout(() => kidBot(), 3000); };
+  const toLobby = () => { lobbyScreen(); TK.kidLeftTable(); };
   const caption = h('div', { class: 'caption' });
   const party = h('div', {});
   const session = new KidSession(hero, undefined, watch);
+  const test = TK.attachKid(session, watch);
   let left = false;
   const leave = () => { left = true; session.leave(); toLobby(); };
 
   const meNow = () => session.party.find(p => p.id === hero.id);
   const openPick = () => {
     const me = meNow(); if (!me || pendingPicks(me.prog) <= 0) return;
-    if (BOT) return session.pick(upgradeChoices(me.prog.picks.length + 2, me.id)[0].id);    // test bots just take the first reward
+    if (test.autoPick) return session.pick(upgradeChoices(me.prog.picks.length + 2, me.id)[0].id);    // robot heroes take the first reward
     pickUpgrade(me, u => session.pick(u.id));
   };
   const openHero = () => {
@@ -313,21 +315,19 @@ async function kidTable(hero: Hero, target: Target, watch = false) {
     story.hidden = true;
     document.body.classList.add('playing');
     view = watch ? new RoomView(room, { party: () => session.party, watcher: true })
-      : new RoomView(room, { party: () => session.party, myHeroId: hero.id, onInput: inp => session.sendInput(inp), steal: session.rules.steal, autopilot: !!BOT });
-    noteScene(_card.title, room.tiles);
+      : new RoomView(room, { party: () => session.party, myHeroId: hero.id, onInput: inp => session.sendInput(inp), steal: session.rules.steal, pilot: test.pilot });
     view.onBagButton = openHero; view.onPickButton = openPick;
     stage.append(view.el);
   });
-  session.on('state', (s: Snapshot) => { noteSnap(); view?.pushState(s); });
-  session.on('event', (e: SimEvent) => { STATS.events++; if (e.k === 'exit') STATS.exits++; view?.event(e); });
-  session.on('endscene', () => { STATS.scene = ''; endView(); });
+  session.on('state', (s: Snapshot) => view?.pushState(s));
+  session.on('event', (e: SimEvent) => view?.event(e));
+  session.on('endscene', endView);
 
   const showCaption = (t: string) => {
     caption.replaceChildren(t ? h('div', { class: 'bubble' }, t) : h('div', { class: 'bubble quiet' }, 'The Game Master is getting ready…'));
   };
   showCaption('');
   session.on('party', (p: PartyMember[]) => {
-    STATS.heroes = p.filter(m => m.online).length;
     party.replaceChildren(partyRow(p));
     const me = p.find(m => m.id === hero.id);
     if (me && !watch) {                                  // keep the hero's progress on this device too
@@ -357,14 +357,13 @@ async function kidTable(hero: Hero, target: Target, watch = false) {
     }
   });
   session.on('caption', (t: string) => { showCaption(t); if (t) { sfx('pop', 0.5); speak(t, Pri.Important); } });
-  session.on('reconnecting', () => { STATS.reconnects++; status.textContent = 'Lost the table, finding it again…'; status.className = 'status warn'; });
-  session.on('rejoined', () => { STATS.rejoins++; status.textContent = `${watch ? '👀 Watching' : 'At'} ${session.table} with GM ${session.gm}`; status.className = 'status'; });
+  session.on('reconnecting', () => { status.textContent = 'Lost the table, finding it again…'; status.className = 'status warn'; });
+  session.on('rejoined', () => { status.textContent = `${watch ? '👀 Watching' : 'At'} ${session.table} with GM ${session.gm}`; status.className = 'status'; });
   session.on('gone', () => { toast('The table has closed.'); toLobby(); });
   session.on('kicked', () => { toast('The Game Master sent you back to the lobby.'); toLobby(); });
 
   try {
     await session.join(target);
-    STATS.table = session.table; STATS.note = '';
     status.textContent = `${watch ? '👀 Watching' : 'At'} ${session.table} with GM ${session.gm}`;
     if (!session.caption && !watch) speak(`Welcome to ${session.table}! Your Game Master is ${session.gm}.`, Pri.Normal);
   } catch (e: any) {
@@ -667,12 +666,9 @@ async function gmTable(opts: { table: string; gm: string; max: number; public: b
     stage.append(view.el);
     renderDungeonBar();
   });
-  session.on('state', (s: Snapshot) => { noteSnap(); view?.pushState(s); });
-  session.on('event', (e: SimEvent) => { STATS.events++; if (e.k === 'exit') STATS.exits++; view?.event(e); });
-  session.on('endscene', () => { STATS.scene = ''; endView(); });
-  session.on('scene', (card: RoomCard, _seed: number, room: Room) => noteScene(card.title, room.tiles));
-  session.on('party', () => { STATS.heroes = [...session.party.values()].filter(p => p.online).length; });
-  STATS.table = opts.table;
+  session.on('state', (s: Snapshot) => view?.pushState(s));
+  session.on('event', (e: SimEvent) => view?.event(e));
+  session.on('endscene', endView);
 
   screen(
     h('div', { class: 'topbar' }, status, h('span', { class: 'topbar-btns' }, audioButton(),
@@ -699,14 +695,15 @@ async function gmTable(opts: { table: string; gm: string; max: number; public: b
   cleanup.push(() => { endView(); gmOverlay.dispose(); if (!stopped) session.stop(); });
   setGmMode(true);
 
-  session.on('hosted', (code: string) => { STATS.code = code; codeBox.textContent = code; status.textContent = 'Table open'; status.className = 'status'; });
+  session.on('hosted', (code: string) => { codeBox.textContent = code; status.textContent = 'Table open'; status.className = 'status'; });
   session.on('party', renderParty);
   const watching = h('p', { class: 'muted center' });
   watching.hidden = true;
   party.after(watching);
   session.on('watchers', (names: string[]) => { watching.hidden = !names.length; watching.textContent = `👀 Watching: ${names.join(', ')}`; });
-  session.on('reconnecting', () => { STATS.reconnects++; status.textContent = 'Connection lost, reopening the table…'; status.className = 'status warn'; codeBox.textContent = '······'; });
-  try { await session.start(); if (BOT?.role === 'gm') gmBot(session); }
+  session.on('reconnecting', () => { status.textContent = 'Connection lost, reopening the table…'; status.className = 'status warn'; codeBox.textContent = '······'; });
+  TK.attachGm(session);
+  try { await session.start(); }
   catch (e: any) {
     if (stopped) return;
     toast(e.code === 'too-many-rooms' ? 'Too many tables open from this network.' : 'Could not open the table. Try again.');
@@ -722,83 +719,7 @@ function watchTable(target: Target) {
   const nobody: Hero = { id: 'watch' + newId().slice(5), name, cls: 'warrior', color: 'blue' };
   kidTable(nobody, target, true);
 }
-/** This page becomes a robot hero at that table (handy for testing with spare computers). */
-function robotPlayer(target: Target) {
-  enableBot({ role: 'kid' });
-  kidBot(target);
-}
-
-// ---------------------------------------------------------------- test bots (?bot=gm / ?bot=kid, see play/bot.ts)
-
-const pause = (ms: number) => new Promise(r => setTimeout(r, ms));
-/** A GM that runs dungeons forever: waits for heroes, starts a dungeon, sends the party on at every break
- *  (sometimes changing what's next), plays a preset room between dungeons, and hands out XP. */
-async function gmBot(session: GmSession) {
-  const flags = { exit: false, cleared: false };
-  session.on('event', (e: SimEvent) => { if (e.k === 'exit') flags.exit = true; if (e.k === 'cleared') flags.cleared = true; });
-  const online = () => [...session.party.values()].filter(p => p.online).length;
-  const until = async (f: () => boolean, ms: number) => { const end = Date.now() + ms; while (Date.now() < end) { if (f()) return true; await pause(250); } return false; };
-  STATS.note = `waiting for ${BOT!.kids} hero(es)`;
-  await until(() => online() >= BOT!.kids, 60000);
-  session.beginAdventure();
-  const lines = ['Welcome, brave heroes!', 'You hear something squeaking in the dark…', 'Smash everything! (Not each other.)', 'The torches flicker. Onward!'];
-  for (let round = 1; ; round++) {
-    session.say(lines[round % lines.length]);
-    const themes = ['dungeon', 'cave', 'forest'] as const;
-    const plan = makeDungeon(themes[round % 3], BOT!.length, Math.floor(Math.random() * 2 ** 31), `Bot Dungeon ${round}`);
-    session.startDungeon(plan); STATS.dungeons++; STATS.chunks++;
-    for (;;) {
-      flags.exit = false; flags.cleared = false;
-      STATS.note = `dungeon ${round}, part ${session.dungeon!.index + 1}/${plan.chunks.length}`;
-      const reached = await until(() => flags.exit, 240000);
-      if (!reached) STATS.note += ' (timed out; moving on)';
-      await pause(3000);
-      if (Math.random() < 0.4) session.respiceNext(CHUNK_KINDS[1 + Math.floor(Math.random() * (CHUNK_KINDS.length - 1))]);
-      session.giveXpAll(30);
-      if (!session.nextChunk()) break;
-      STATS.chunks++;
-    }
-    await until(() => flags.cleared, 60000);
-    session.leaveDungeon(); session.endScene();
-    session.say('Phew! A quick room before the next dungeon.');
-    await pause(4000);
-    flags.cleared = false;
-    session.startScene(PRESET_ROOMS[round % PRESET_ROOMS.length]);
-    await until(() => flags.cleared, 120000);
-    session.endScene();
-    await pause(4000);
-  }
-}
-
-/** A hero that joins a table by itself (the newest public one, or &code=) and plays with the autopilot. */
-async function kidBot(target?: Target) {
-  let hero = heroes().find(x => x.id === sessionStorage.getItem('botHeroId'));     // per tab, so a reload rejoins as the same hero
-  if (!hero) {
-    const classes = DEFAULT_RULES.classes.filter(c => !ADVANCED_CLASSES.includes(c)), kinds = DEFAULT_RULES.kinds.filter(k => !ADVANCED_KINDS.includes(k));
-    const cls = classes[Math.floor(Math.random() * classes.length)];
-    hero = { id: newId(), name: BOT!.name || sillyHeroName(), cls, color: COLORS[Math.floor(Math.random() * COLORS.length)],
-      kind: kinds[Math.floor(Math.random() * kinds.length)], prog: newProgress(cls), gold: 0 };
-    saveHero(hero); sessionStorage.setItem('botHeroId', hero.id);
-  }
-  if (target) return kidTable(hero, target);
-  if (BOT!.code) return kidTable(hero, { code: BOT!.code, table: 'table ' + BOT!.code });
-  const lobby = new Lobby();
-  STATS.note = 'looking for a table…';
-  for (;;) {
-    try {
-      const rooms = (await lobby.rooms()).sort((a, b) => a.age - b.age);
-      const r = rooms[0];
-      if (r) {
-        lobby.close();
-        const info: Partial<TableInfo> = r.info || {};
-        return kidTable(hero, { room: r.room, tid: info.tid, table: r.name, rules: info.rules ? checkRules(info.rules) : undefined });
-      }
-    } catch {}
-    await pause(2000);
-  }
-}
-
 clearTimeout((window as any).__loadFail);
-if (BOT?.role === 'gm') gmTable({ table: 'Bot Table ' + Math.floor(Math.random() * 900 + 100), gm: 'Botty', max: 8, public: true, shared: true, rules: DEFAULT_RULES });
-else if (BOT?.role === 'kid') kidBot();
-else lobbyScreen();
+// The testkit (robots for system testing) gets the app's own screens, so robots join and host like people do.
+const robotTookOver = TK.boot({ heroes, saveHero, kidTable: (hero, target) => kidTable(hero, target), gmTable: o => gmTable({ rules: DEFAULT_RULES, ...o, shared: o.shared ?? true }), lobbyScreen });
+if (!robotTookOver) lobbyScreen();

@@ -4,6 +4,8 @@
 //   npm run soak                                  local relay + preview, 4 kids, 10 minutes
 //   npm run soak -- --kids 6 --minutes 30 --chaos  kids randomly reload or drop off the network and come back
 //   npm run soak -- --url https://games.julicher.net/play/story-table/   against the live site
+//   npm run soak -- --crazy                       the robot GM also does random things every few seconds
+//   npm run soak -- --config "seed=42&act.lock=0"  any robot GM setting (see src/testkit/config.ts or TESTING.md)
 //   npm run soak -- --headed                      watch the browsers
 //   npm run soak -- --gm-elsewhere --code ABCDEF  only bot kids, joining a table a person (or a device) runs
 //
@@ -17,7 +19,7 @@ import { fileURLToPath } from 'node:url';
 const here = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const arg = (name, d) => { const i = process.argv.indexOf('--' + name); return i < 0 ? d : (process.argv[i + 1] && !process.argv[i + 1].startsWith('--') ? process.argv[i + 1] : true); };
 const KIDS = Number(arg('kids', 4)), MINUTES = Number(arg('minutes', 10)), CHAOS = !!arg('chaos', false), HEADED = !!arg('headed', false);
-const GM_ELSEWHERE = !!arg('gm-elsewhere', false), CODE = arg('code', '');
+const GM_ELSEWHERE = !!arg('gm-elsewhere', false), CODE = arg('code', ''), CRAZY = !!arg('crazy', false), EXTRA = arg('config', '');
 let URL_ = arg('url', '');
 const OUT = path.join(here, 'soak-out');
 fs.rmSync(OUT, { recursive: true, force: true }); fs.mkdirSync(OUT);
@@ -61,7 +63,7 @@ const stats = async (p) => { try { return await p.page.evaluate(() => JSON.parse
 
 let code = CODE;
 if (!GM_ELSEWHERE) {
-  const gm = await open('GM', `bot=gm&kids=${KIDS}&length=short`);
+  const gm = await open('GM', `bot=gm&kids=${KIDS}&length=short${CRAZY ? '&mode=crazy' : ''}${EXTRA ? '&' + EXTRA : ''}`);
   for (let i = 0; i < 60 && !code; i++) { await new Promise(r => setTimeout(r, 500)); code = (await stats(gm))?.code || ''; }
   if (!code) { console.log('The GM bot never opened a table. Is the relay reachable?'); await stopAll(1); }
   console.log(`GM opened table ${code}`);
@@ -126,7 +128,7 @@ const final = await Promise.all(players.map(async p => ({ name: p.name, s: await
 const gmFinal = final.find(f => f.name === 'GM')?.s;
 const report = [
   `# Story Table soak test`, '',
-  `- When: ${new Date().toISOString()}`, `- Where: ${URL_}`, `- Players: ${GM_ELSEWHERE ? 'a real GM' : 'bot GM'} + ${KIDS} bot kids, ${MINUTES} min${CHAOS ? ', with chaos' : ''}`,
+  `- When: ${new Date().toISOString()}`, `- Where: ${URL_}`, `- Players: ${GM_ELSEWHERE ? 'a real GM' : CRAZY ? 'CRAZY bot GM' : 'bot GM'}${EXTRA ? ' (' + EXTRA + ')' : ''} + ${KIDS} bot kids, ${MINUTES} min${CHAOS ? ', with chaos' : ''}`,
   gmFinal ? `- GM ran ${gmFinal.dungeons} dungeon(s), ${gmFinal.chunks} part(s), ${gmFinal.exits} break(s) reached, ${gmFinal.scenes} scenes` : '',
   `- Worst gap between updates on a kid: ${(worst.snapGap / 1000).toFixed(2)} s; lowest update rate: ${worst.minRate === 99 ? '-' : worst.minRate + '/s'}`,
   '', `## Result: ${problems.length ? `${problems.length} problem(s)` : 'PASS, no problems'}`, '', ...problems.map(p => `- ${p}`), '',

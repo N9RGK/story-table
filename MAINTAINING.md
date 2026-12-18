@@ -7,6 +7,7 @@ accounts or secrets: the game is static files plus the site's Meetpoint relay.
 - **How it works:** the architecture whiteboard Dan shares with you (three boxes: GM computer = host and
   the one true copy of the game; the relay just forwards; kids' computers send button presses and draw).
 - **Playtesting:** [PLAYTEST.md](PLAYTEST.md): the checklist before a release and for family sessions.
+- **Testing:** [TESTING.md](TESTING.md): tests, robot soak runs, and how the testkit is put together.
 
 ## Setup
 
@@ -46,7 +47,7 @@ through a relay, on each push and pull request.
 | `web/index.html` | The page and all CSS |
 | `test/` | Test suites (`npm test`) |
 | `tools/playtest.mjs`, `tools/release.mjs`, `tools/soak.mjs`, `tools/shot/` | Local playtest, release builder, robot soak test, screenshot harness |
-| `src/play/bot.ts` | Test bots (`?bot=gm`, `?bot=kid`) and the stats box (`?stats`); the kid autopilot is in `view.ts` |
+| `src/testkit/` | Robots and telemetry for system testing, kept separate from the game (see TESTING.md). `TESTKIT=0` leaves it out of a build |
 | `site/story-table.jpg` | The picture on games.julicher.net |
 
 ## Releasing a new version

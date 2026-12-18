@@ -1,0 +1,88 @@
+// The testkit: robot GMs, robot heroes and telemetry for system testing. It is a separate layer: it only
+// uses the game's public pieces (sessions, rooms, the renderer's Pilot hook) and the few app functions the
+// app hands it (TestApp). The game never depends on it, and building with TESTKIT=0 swaps this file for
+// off.ts (same functions, doing nothing), so the robots aren't shipped at all.
+//
+// Configuration: config.ts (one TestConfig, from a link, the Advanced box or tools/soak.mjs).
+import type { GmSession, KidSession } from '../net/session';
+import type { Hero } from '../net/protocol';
+import type { Pilot } from '../play/pilot';
+import { fromQuery, TestConfig } from './config';
+import { STATS, observe, startTelemetry } from './telemetry';
+import { Autopilot } from './autopilot';
+import { runGmBot } from './gm-bot';
+import { startRobotKid, Target, KidApp } from './kid-bot';
+import { advancedPanel as panel } from './panel';
+
+export const ENABLED = true;          // the build swaps in off.ts when TESTKIT=0
+
+/** What the app lends the testkit: its own screens, so robots join and host exactly like people do. */
+export interface TestApp extends KidApp {
+  gmTable(opts: { table: string; gm: string; max: number; public: boolean; shared?: boolean; rules?: any }): void;
+  lobbyScreen(): void;
+}
+
+let cfg: TestConfig = fromQuery(new URLSearchParams(location.search));
+let app: TestApp | null = null;
+if (ENABLED && cfg.stats) startTelemetry(true);
+
+/** Called once at startup. Returns true if a robot took over this page (so the app skips the lobby). */
+export function boot(a: TestApp): boolean {
+  app = a;
+  if (!ENABLED || !cfg.bot) return false;
+  if (cfg.bot === 'gm') startRobotGm(cfg); else startRobotKid(a, cfg);
+  return true;
+}
+
+export function startRobotGm(c: TestConfig) {
+  if (!ENABLED || !app) return;
+  cfg = { ...c, bot: 'gm', stats: true };
+  startTelemetry(true);
+  const crazy = Object.values(cfg.gm.crazy.actions).some(w => w > 0);
+  app.gmTable({ table: (crazy ? 'Crazy Robot Table ' : 'Robot Table ') + Math.floor(Math.random() * 900 + 100), gm: crazy ? 'Wild Botty' : 'Botty',
+    max: 8, public: true, shared: true });
+}
+export function startRobotKid2(target: Target) {
+  if (!ENABLED || !app) return;
+  cfg = { ...cfg, bot: 'kid', stats: true };
+  startTelemetry(true);
+  startRobotKid(app, cfg, target);
+}
+
+/** The GM screen calls this once its session is up: telemetry, and the robot GM if this page is one. */
+export function attachGm(session: GmSession) {
+  if (!ENABLED) return;
+  if (cfg.stats) observe(session, 'gm');
+  if (cfg.bot === 'gm') runGmBot(session, cfg);
+}
+
+/** A hero's table screen calls this: telemetry, and for a robot hero, a pilot and automatic reward picks. */
+export function attachKid(session: KidSession, watch: boolean): { pilot?: Pilot; autoPick: boolean } {
+  if (!ENABLED) return { autoPick: false };
+  if (cfg.stats) observe(session, watch ? 'watcher' : 'kid');
+  return cfg.bot === 'kid' && !watch ? { pilot: new Autopilot(), autoPick: true } : { autoPick: false };
+}
+
+/** A robot hero whose table closed goes looking for another one. */
+export function kidLeftTable() {
+  if (ENABLED && cfg.bot === 'kid' && app) setTimeout(() => startRobotKid(app!, cfg), 3000);
+}
+
+/** The 🤖 button next to a table in the lobby (none when the testkit is left out). */
+export function robotButton(target: () => Promise<Target | null> | Target, look: 'side' | 'ghost'): HTMLElement[] {
+  if (!ENABLED) return [];
+  const b = document.createElement('button');
+  b.type = 'button';
+  b.title = 'Turn this page into a robot hero that plays by itself (for testing)';
+  if (look === 'side') { b.className = 'table-side'; b.append('🤖'); const s = document.createElement('small'); s.textContent = 'Robot'; b.append(s); }
+  else { b.className = 'btn ghost'; b.textContent = '🤖 Robot'; }
+  b.onclick = async () => { const t = await target(); if (t) startRobotKid2(t); };
+  return [b];
+}
+
+export function advancedPanel(): HTMLElement[] {
+  return ENABLED ? [panel(cfg, { gm: startRobotGm })] : [];
+}
+
+export { STATS };
+export type { Target, Hero };

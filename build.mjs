@@ -1,3 +1,4 @@
+import path from 'node:path';
 // Builds the browser game into dist/ with a content hash in the script's name (the site's CDN caches JS
 // for hours, so every build needs a new file name). index.html is never cached and names the current file.
 //   node build.mjs               build (protocol version 'dev')
@@ -18,6 +19,10 @@ fs.writeFileSync(`dist/${workerName}`, worker);
 const out = await esbuild.build({
   entryPoints: ['src/main.ts'], bundle: true, format: 'esm', target: 'es2020', minify: VER !== 'dev',
   sourcemap: VER === 'dev' ? 'inline' : false, write: false,
+  // TESTKIT=0 swaps the testkit (robots, telemetry) for a stub that does nothing, so it isn't shipped at all.
+  plugins: process.env.TESTKIT === '0' ? [{ name: 'no-testkit', setup(b) {
+    b.onResolve({ filter: /^\.\/testkit$/ }, () => ({ path: path.resolve('src/testkit/off.ts') }));
+  } }] : [],
   define: { 'globalThis.__STORY_TABLE_VER__': JSON.stringify(VER), '__TICK_WORKER__': JSON.stringify(workerName) },
 });
 const js = out.outputFiles[0].contents;
