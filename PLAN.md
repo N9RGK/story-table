@@ -671,7 +671,12 @@ renderer as a fallback for tablets and slow machines.
 and KayKit, to be checked one by one), commissioned work, or generated and then cleaned up by hand.
 Every asset gets a licence note in the repo. No ripped or look-alike art from existing games.
 
-**Decided (2026-12-18): closest to Ragnarok Online.** That sets the direction for A5:
+**Decided (2026-12-18): closest to Ragnarok Online, and the main Dragon Quest games** (the numbered series,
+not Builders). From Dragon Quest we take the feel, not the designs: clean, confident shapes, bright
+friendly colour, expressive faces, and monsters that are cute and funny but still look like they could
+bite. Everything stays our own: no look-alikes of Dragon Quest or Ragnarok characters or monsters (for
+example, our slime must never become a teardrop with a pointed top), since those designs are protected.
+That sets the direction for A5:
 - **Characters and monsters stay 2D sprites**, chibi, hand-painted look, shown in 8 directions (front,
   back, sides and diagonals) with Ragnarok-style poses: idle bob, walk, attack, cast, hit, sit, emotes.
   They're drawn at HD and 4K sizes, so no pixel look. Gear and hats layer on as separate sprite parts
