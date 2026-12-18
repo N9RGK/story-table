@@ -88,7 +88,10 @@ export function stopSpeaking() { queue.length = 0; try { speechSynthesis.cancel(
 // ------------------------------------------------------------------ sound effects
 
 type Sfx = 'swing' | 'bonk' | 'zap' | 'boom' | 'smash' | 'coin' | 'hurt' | 'ko' | 'revive' | 'burp' | 'bawk' | 'cheer' | 'click'
-  | 'fanfare' | 'heal' | 'frost' | 'arrow' | 'whoosh' | 'boing' | 'babble' | 'pop';
+  | 'fanfare' | 'heal' | 'frost' | 'arrow' | 'whoosh' | 'boing' | 'babble' | 'pop'
+  // one sound per hero ability, so every button sounds like itself
+  | 'slash' | 'shield' | 'twang' | 'dashwind' | 'bonkstaff' | 'chime' | 'bubbles' | 'missile' | 'fire' | 'warp'
+  | 'smite' | 'horn' | 'dazzle' | 'chop' | 'roar' | 'shing' | 'poof' | 'spin' | 'yoink' | 'breath';
 
 let noiseBuf: AudioBuffer | null = null;
 function noise(c: AudioContext) {
@@ -153,6 +156,26 @@ export function sfx(name: Sfx, vol = 1, pitch = 1) {
     case 'boing': tone('sine', 200, 600, 0, 0.18, 0.6); break;
     case 'pop': tone('sine', 400, 900, 0, 0.07, 0.5); break;
     case 'fanfare': [523, 659, 784, 1047, 784, 1047].forEach((f, i) => tone('square', f, f, i * 0.11, i === 5 ? 0.5 : 0.12, 0.35)); break;
+    case 'slash': hiss(0, 0.14, 2200, 0.9, 0.8); tone('triangle', 1400, 2600, 0.02, 0.09, 0.18); break;
+    case 'shield': tone('square', 140, 70, 0, 0.16, 0.7); hiss(0, 0.08, 400, 1, 0.9, 'lowpass'); tone('triangle', 900, 860, 0.03, 0.25, 0.25); break;
+    case 'twang': tone('triangle', 330, 180, 0, 0.22, 0.6); tone('sine', 660, 360, 0, 0.12, 0.25); hiss(0.03, 0.12, 3500, 2, 0.35); break;
+    case 'dashwind': hiss(0, 0.25, 600, 0.5, 0.6); hiss(0.05, 0.18, 1600, 0.8, 0.5); tone('sine', 300, 700, 0, 0.2, 0.2); break;
+    case 'bonkstaff': tone('sine', 520, 260, 0, 0.12, 0.7); tone('sine', 1040, 900, 0, 0.08, 0.2); break;
+    case 'chime': [1047, 1319, 1568, 2093].forEach((f, i) => tone('sine', f, f, i * 0.06, 0.35, 0.3)); break;
+    case 'bubbles': for (let i = 0; i < 5; i++) { const f = 500 + i * 180 + Math.random() * 100; tone('sine', f, f * 1.8, i * 0.05, 0.06, 0.4); } break;
+    case 'missile': tone('sine', 900, 1800, 0, 0.12, 0.35); tone('triangle', 1800, 2400, 0.04, 0.1, 0.2); hiss(0, 0.12, 6000, 4, 0.2); break;
+    case 'fire': hiss(0, 0.45, 500, 0.5, 1.1, 'lowpass'); hiss(0.05, 0.3, 1400, 1, 0.4); tone('sawtooth', 90, 60, 0, 0.3, 0.25); break;
+    case 'warp': tone('sine', 300, 1800, 0, 0.18, 0.45); tone('sine', 1800, 400, 0.18, 0.12, 0.3); break;
+    case 'smite': [784, 1175].forEach((f, i) => tone('triangle', f, f, i * 0.05, 0.45, 0.35)); hiss(0, 0.12, 2000, 1, 0.5); break;
+    case 'horn': [392, 523, 659].forEach((f, i) => tone('sawtooth', f, f, i * 0.13, i === 2 ? 0.45 : 0.14, 0.25)); break;
+    case 'dazzle': for (let i = 0; i < 7; i++) { const f = 1500 + Math.random() * 2000; tone('sine', f, f, i * 0.035, 0.12, 0.2); } break;
+    case 'chop': hiss(0, 0.1, 1200, 0.8, 0.8); tone('square', 120, 55, 0.05, 0.14, 0.8); break;
+    case 'roar': tone('sawtooth', 160, 90, 0, 0.6, 0.6); tone('sawtooth', 163, 88, 0, 0.6, 0.5); hiss(0, 0.5, 300, 0.7, 0.7, 'lowpass'); break;
+    case 'shing': hiss(0, 0.06, 4000, 2, 0.6); tone('triangle', 2400, 3200, 0, 0.12, 0.2); break;
+    case 'poof': hiss(0, 0.3, 800, 0.6, 0.8, 'lowpass'); tone('sine', 500, 150, 0, 0.2, 0.3); break;
+    case 'spin': for (let i = 0; i < 4; i++) hiss(i * 0.04, 0.05, 2500, 2, 0.4); break;
+    case 'yoink': tone('sine', 400, 1600, 0, 0.18, 0.4); tone('square', 1600, 1600, 0.2, 0.04, 0.2); break;
+    case 'breath': hiss(0, 0.6, 400, 0.5, 1.2, 'lowpass'); hiss(0.1, 0.4, 1000, 0.8, 0.5); tone('sawtooth', 70, 50, 0, 0.5, 0.35); break;
     case 'babble': {                     // a monster "talking": a few random pitched blips
       for (let i = 0; i < 4; i++) { const f = 180 + Math.random() * 260; tone('square', f, f * (0.8 + Math.random() * 0.5), i * 0.07, 0.07, 0.25); }
       break;

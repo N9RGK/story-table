@@ -243,6 +243,9 @@ export function buildRoom(card: RoomCard, seed: number): Room {
 }
 
 /** Is this point inside a solid tile or solid prop? Flying things (arrows, bats) pass over pits. */
+/** Chests, barrels and the like fill most of their tile, but not all of it. */
+export const PROP_HALF = 0.4;
+
 export function solidAt(room: Room, x: number, y: number, fly = false): boolean {
   const tx = Math.floor(x), ty = Math.floor(y);
   if (tx < 0 || ty < 0 || tx >= room.w || ty >= room.h) return true;
@@ -254,7 +257,7 @@ export function solidAt(room: Room, x: number, y: number, fly = false): boolean 
   for (const b of room.blocks) if (b.x === tx && b.y === ty) return true;
   for (let i = 0; i < room.props.length; i++) {
     const p = room.props[i];
-    if (p.solid && Math.floor(p.x) === tx && Math.floor(p.y) === ty && !room.gone?.has(i)) return true;
+    if (p.solid && Math.abs(x - p.x) < PROP_HALF && Math.abs(y - p.y) < PROP_HALF && !room.gone?.has(i)) return true;
   }
   return false;
 }

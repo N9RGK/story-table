@@ -1,6 +1,6 @@
 // Milestone 2: the simulation on its own (no network): fighting, smashing, coins, ghosts, clearing.
 import { World, ABILITIES, Input, SimEvent } from '../src/game/sim';
-import { buildRoom } from '../src/game/room';
+import { buildRoom, solidAt } from '../src/game/room';
 import { checkRoomCard } from '../src/game/cards';
 import { CAMPAIGNS } from '../src/game/campaigns';
 
@@ -39,11 +39,14 @@ for (const shared of [true, false]) {
   run(w, 1);
   let smashed = 0;
   room.props.forEach((p, i) => {
-    if (p.kind !== 'crate') return;
-    sam.x = p.x - 0.8; sam.y = p.y; sam.ax = 1; sam.ay = 0;
+    if (p.kind !== 'crate' || room.gone!.has(i)) return;
+    // stand next to it on whichever side is open (heroes now pop out of walls, so don't stand in one)
+    const free = (x: number, y: number) => [[-.3, -.3], [.3, -.3], [-.3, .3], [.3, .3]].every(([a, b]) => !solidAt(room, x + a, y + b));
+    const [dx, dy] = [[-0.8, 0], [0.8, 0], [0, -0.8], [0, 0.8]].find(([a, b]) => free(p.x + a, p.y + b)) || [-0.8, 0];
+    sam.x = p.x + dx; sam.y = p.y + dy; sam.ax = -Math.sign(dx); sam.ay = -Math.sign(dy);
     w.monsters.length = 0;
     press(w, 'sam', 0); const ev = run(w, 10);
-    if (ev.some(e => e.k === 'smash' && e.p === i)) smashed++;
+    smashed += ev.filter(e => e.k === 'smash').length;          // one swing can catch two crates side by side
   });
   const evy = w.heroes.get('evy')!;
   const crates = room.props.filter(p => p.kind === 'crate').length;
@@ -126,5 +129,31 @@ for (const cls of ['warrior', 'ranger', 'healer', 'wizard'] as const) {
   ok(n >= 5 && good === n, `all ${n} campaign rooms are valid and place every monster`);
 }
 
+// --- never stuck: a hero put inside something solid pops out; bumping a corner slides around it
+{
+  const room = buildRoom(card({ objects: [{ kind: 'chest', count: 2 }] }), 11);
+  const w = new World(room, 11, { shared: true });
+  w.addHero('sam', 'warrior');
+  const sam = w.heroes.get('sam')!, chest = room.props.find(p => p.kind === 'chest')!;
+  sam.x = chest.x; sam.y = chest.y;
+  w.inputs.set('sam', { mx: 0, my: 0, a: [0, 0, 0, 0, 0, 0], e: [0, 0] });
+  run(w, 2);
+  ok(Math.abs(sam.x - chest.x) >= 0.69 || Math.abs(sam.y - chest.y) >= 0.69, 'a hero inside a chest pops out next to it');
+  // walk straight at the chest, a little off-centre: the hero slides round instead of stopping dead
+  let tries = 0, passed = 0;
+  for (const off of [0.3, -0.3, 0.45, -0.45]) {
+    const sx = chest.x - 1.6, sy = chest.y + off;
+    const clear = (x: number, y: number) => [[-.3, -.3], [.3, -.3], [-.3, .3], [.3, .3]].every(([a, b]) => !solidAt(room, x + a, y + b));
+    if (!clear(sx, sy) || !clear(chest.x + 1.4, chest.y + Math.sign(off) * 0.9) || !clear(chest.x, chest.y + Math.sign(off))) continue;
+    tries++;
+    sam.x = sx; sam.y = sy;
+    w.inputs.set('sam', { mx: 1, my: 0, a: [0, 0, 0, 0, 0, 0], e: [0, 0] });
+    run(w, 30);
+    if (sam.x > chest.x + 0.5) passed++;
+  }
+  ok(tries === 0 || passed === tries, `walking into a chest's corner slides around it (${passed}/${tries})`);
+}
+
 console.log(fails ? `${fails} FAILED` : 'all passed');
+
 process.exit(fails ? 1 : 0);

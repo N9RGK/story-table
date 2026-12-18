@@ -16,7 +16,9 @@ import { makeDungeon, CHUNK_KINDS, CHUNK_INFO, kindFromWords, DungeonPlan, Chunk
 import { CAMPAIGNS, Step } from './game/campaigns';
 import { say as speak, Pri, settings as audio, saveSettings, englishVoices, setGmMode, gmMode, sfx, stopSpeaking } from './audio/audio';
 import type { Room } from './game/room';
-import type { Snapshot, SimEvent } from './game/sim';
+import type { Snapshot, SimEvent, PaceName } from './game/sim';
+import { PACES } from './game/sim';
+import { travelScreen, TravelScreen } from './play/travel';
 
 // ---------------------------------------------------------------- tiny DOM helpers
 
@@ -309,15 +311,24 @@ async function kidTable(hero: Hero, target: Target, watch = false) {
   const openPick = () => {
     const me = meNow(); if (!me || pendingPicks(me.prog) <= 0) return;
     if (test.autoPick) return session.pick(upgradeChoices(me.prog.picks.length + 2, me.id)[0].id);    // robot heroes take the first reward
-    pickUpgrade(me, u => session.pick(u.id));
+    pickUpgrade(me, u => {
+      session.pick(u.id);
+      setTimeout(() => { const m2 = meNow(); if (m2 && pendingPicks(m2.prog) > 0) openPick(); }, 1500);   // two levels at once: the next pick
+    });
   };
   const openHero = () => {
     const me = meNow(); if (!me) return;
-    myHeroPanel(me, session.party, { wear: i => session.wearItem(i), use: i => session.usePocket(i), gift: (f, to) => session.gift(f, to), pick: openPick });
+    myHeroPanel(me, session.party, { wear: i => session.wearItem(i), use: i => session.usePocket(i), gift: (f, to) => session.gift(f, to), pick: openPick,
+      rename: n => { if (session.rename(n)) { hero.name = session.hero.name; saveHero(hero); } } });
   };
   const heroBtn = h('button', { class: 'btn', onclick: openHero }, '🎒 My hero');
   heroBtn.hidden = watch;
-  const story = h('div', { class: 'story' }, party, h('div', { class: 'step-btns center' }, heroBtn),
+  const watchName = h('button', { class: 'btn ghost', title: 'Change the name the Game Master sees', onclick: () => {
+    const n = prompt('Your name (the Game Master sees who is watching):', hero.name);
+    if (n && session.rename(n)) { hero.name = session.hero.name; store.set('watcherName', hero.name); watchName.textContent = `✏️ ${hero.name}`; }
+  } }, `✏️ ${hero.name}`);
+  watchName.hidden = !watch;
+  const story = h('div', { class: 'story' }, party, h('div', { class: 'step-btns center' }, heroBtn, watchName),
     h('p', { class: 'muted center' }, watch ? '👀 You\'re watching. The adventure appears here when it starts.' : 'Listen to your Game Master! The adventure appears here.'));
   const stage = h('div', { class: 'stage' });
   screen(
@@ -339,16 +350,49 @@ async function kidTable(hero: Hero, target: Target, watch = false) {
       : new RoomView(room, { party: () => session.party, myHeroId: hero.id, onInput: inp => session.sendInput(inp), steal: session.rules.steal, pilot: test.pilot });
     view.onBagButton = openHero; view.onPickButton = openPick;
     stage.append(view.el);
+    stage.append(kidPauseBtn);
   });
   session.on('state', (s: Snapshot) => view?.pushState(s));
   session.on('event', (e: SimEvent) => view?.event(e));
   session.on('endscene', endView);
+  // Between dungeon rooms: the breather (what everyone did, then the map), until the next room arrives.
+  let trip: TravelScreen | null = null;
+  session.on('travel', (t: any) => {
+    if (trip) { trip.update(t); return; }
+    trip = travelScreen(t, () => session.party, watch ? undefined : hero.id, undefined,
+      watch ? undefined : { myHero: openHero, ready: on => session.ready(on) });
+    document.body.append(trip.el);
+    if (test.pilot && !watch) setTimeout(() => session.ready(true), 3000);     // robot heroes don't shop for long
+  });
+  const endTrip = () => { trip?.close(); trip = null; };
+  session.on('scene', endTrip); session.on('endscene', endTrip);
+  cleanup.push(endTrip);
+  // Anyone at the table can pause (button or P); anyone can start it again.
+  const kidPauseBtn = h('button', { class: 'pause-btn', title: 'Pause the game for everyone (P)', onclick: () => session.pause(!session.paused) }, '⏸');
+  session.on('pause', (on: boolean, by: string) => {
+    kidPauseBtn.textContent = on ? '▶' : '⏸';
+    kidPauseBtn.title = on ? 'Keep playing (P)' : 'Pause the game for everyone (P)';
+    speak(on ? `${by} paused the game.` : 'Back to the adventure!', Pri.Normal);
+    setTimeout(() => view?.pausedBy(by), 50);
+  });
+  const kidKey = (e: KeyboardEvent) => {
+    if ((e.target as HTMLElement)?.tagName === 'INPUT' || (e.target as HTMLElement)?.tagName === 'TEXTAREA') return;
+    if ((e.key === 'p' || e.key === 'P' || e.key === 'Pause') && view && !e.repeat) session.pause(!session.paused);
+  };
+  addEventListener('keydown', kidKey);
+  cleanup.push(() => removeEventListener('keydown', kidKey));
 
   const showCaption = (t: string) => {
     caption.replaceChildren(t ? h('div', { class: 'bubble' }, t) : h('div', { class: 'bubble quiet' }, 'The Game Master is getting ready…'));
   };
   showCaption('');
+  const names = new Map<string, string>();
   session.on('party', (p: PartyMember[]) => {
+    for (const m of p) {                                 // someone changed their name: tell everyone
+      const was = names.get(m.id);
+      if (was && was !== m.name) { toast(`🏷️ ${was} is now called ${m.name}!`); speak(`${was} is now called ${m.name}!`, Pri.Normal); }
+      names.set(m.id, m.name);
+    }
     party.replaceChildren(partyRow(p));
     const me = p.find(m => m.id === hero.id);
     if (me && !watch) {                                  // keep the hero's progress on this device too
@@ -380,6 +424,7 @@ async function kidTable(hero: Hero, target: Target, watch = false) {
   session.on('caption', (t: string) => { showCaption(t); if (t) { sfx('pop', 0.5); speak(t, Pri.Important); } });
   session.on('reconnecting', () => { status.textContent = 'Lost the table, finding it again…'; status.className = 'status warn'; });
   session.on('rejoined', () => { status.textContent = `${watch ? '👀 Watching' : 'At'} ${session.table} with GM ${session.gm}`; status.className = 'status'; });
+  session.on('gm', (g: string) => { status.textContent = `${watch ? '👀 Watching' : 'At'} ${session.table} with GM ${g}`; toast(`🏷️ Your Game Master is now ${g}`); });
   session.on('gone', () => { toast('The table has closed.'); toLobby(); });
   session.on('kicked', () => { toast('The Game Master sent you back to the lobby.'); toLobby(); });
 
@@ -684,6 +729,33 @@ async function gmTable(opts: { table: string; gm: string; max: number; public: b
   session.on('event', (e: SimEvent) => { if (e.k === 'exit') { atBreak = true; renderDungeonBar(); const who = session.party.get(e.id)?.name || 'Someone'; toast(`🚪 ${who} reached the way on. Say what's next, then send them through.`); } });
 
   const sceneBar = h('div', { class: 'scene-bar' });
+  let trip: TravelScreen | null = null;
+  session.on('travel', (t: any) => {
+    if (trip) trip.update(t);
+    else { trip = travelScreen(t, () => [...session.party.values()], undefined, { goNow: () => session.goNow(), hold: () => session.holdTravel() }); document.body.append(trip.el); }
+  });
+  const endTrip = () => { trip?.close(); trip = null; };
+  session.on('scene', endTrip); session.on('endscene', endTrip); session.on('dungeon', (d: any) => { if (!d) endTrip(); });
+  // Pause (P key too) and game speed: both change live, for everyone at the table.
+  const gmPauseBtn = h('button', { class: 'btn', title: 'Pause the game for everyone (P)', onclick: () => session.setPaused(!session.paused) }, '⏸ Pause');
+  const PACE_LABEL: Record<PaceName, string> = { calm: '🐢 Calm', normal: '🚶 Normal', zippy: '🐇 Zippy' };
+  const paceSelect = () => {
+    const sel = h('select', { class: 'pace', title: 'How fast the game runs', onchange: () => { session.setPace(sel.value as PaceName); store.set('pace', sel.value); } },
+      ...(Object.keys(PACES) as PaceName[]).map(p => h('option', { value: p }, PACE_LABEL[p]))) as HTMLSelectElement;
+    sel.value = session.pace;
+    return sel;
+  };
+  { const p = store.get<string>('pace', 'normal'); if (p in PACES) session.setPace(p as PaceName); }
+  session.on('pause', (on: boolean, by: string) => {
+    gmPauseBtn.textContent = on ? '▶ Keep playing' : '⏸ Pause';
+    if (by !== session.opts.gm) toast(on ? `⏸ ${by} paused the game` : `▶ ${by} started the game again`);
+    setTimeout(() => view?.pausedBy(by), 50);
+  });
+  const gmKey = (e: KeyboardEvent) => {
+    if ((e.target as HTMLElement)?.tagName === 'INPUT' || (e.target as HTMLElement)?.tagName === 'TEXTAREA' || (e.target as HTMLElement)?.tagName === 'SELECT') return;
+    if (e.key === 'p' || e.key === 'P' || e.key === 'Pause') { if (session.world) session.setPaused(!session.paused); }
+  };
+  addEventListener('keydown', gmKey);
   const stage = h('div', { class: 'stage gm-stage' });
   let view: RoomView | null = null;
   const endView = () => { view?.dispose(); view = null; sceneBar.replaceChildren(); rooms.hidden = false; renderDungeonBar(); };
@@ -693,6 +765,7 @@ async function gmTable(opts: { table: string; gm: string; max: number; public: b
     sceneBar.replaceChildren(h('b', {}, card.title),
       h('span', { class: 'scene-btns' },
         room.gate ? h('button', { class: 'btn', title: 'If they\'re stuck, open the puzzle gate', onclick: () => session.openGate() }, '🔓 Open the gate') : '',
+        gmPauseBtn, paceSelect(),
         h('button', { class: 'btn ghostly', onclick: () => session.reviveAll() }, '💖 Revive everyone'),
         h('button', { class: 'btn', onclick: () => session.endScene() }, 'End scene')));
     view = new RoomView(room, { party: () => [...session.party.values()] });
@@ -703,6 +776,10 @@ async function gmTable(opts: { table: string; gm: string; max: number; public: b
   session.on('event', (e: SimEvent) => view?.event(e));
   session.on('endscene', endView);
 
+  const gmNameBtn = h('button', { class: 'tiny center-block', title: 'Change your name (kids see it)', onclick: () => {
+    const n = prompt('Your Game Master name:', opts.gm);
+    if (n) { session.renameGm(n); gmNameBtn.textContent = `✏️ GM ${session.opts.gm}`; }
+  } }, `✏️ GM ${opts.gm}`);
   const robotPanel = TK.attachGm(session);     // the testkit's robot GM (if this page is one) and its controls
   screen(
     h('div', { class: 'topbar' }, status, h('span', { class: 'topbar-btns' }, audioButton(),
@@ -720,6 +797,7 @@ async function gmTable(opts: { table: string; gm: string; max: number; public: b
         ...robotPanel,
         h('p', { class: 'muted center' }, 'Table code'),
         codeBox,
+        gmNameBtn,
         party,
         h('div', { class: 'gm-controls' }, begin, h('label', { class: 'check' }, open, ' Let new heroes join')),
         questPanel,
@@ -727,7 +805,7 @@ async function gmTable(opts: { table: string; gm: string; max: number; public: b
         rewards)),
   );
   document.body.classList.add('gm-wide');
-  cleanup.push(() => { endView(); gmOverlay.dispose(); if (!stopped) session.stop(); });
+  cleanup.push(() => { endView(); endTrip(); gmOverlay.dispose(); removeEventListener('keydown', gmKey); if (!stopped) session.stop(); });
   setGmMode(true);
 
   session.on('hosted', (code: string) => { codeBox.textContent = code; status.textContent = 'Table open'; status.className = 'status'; });
@@ -735,6 +813,7 @@ async function gmTable(opts: { table: string; gm: string; max: number; public: b
   const watching = h('p', { class: 'muted center' });
   watching.hidden = true;
   party.after(watching);
+  session.on('renamed', (_id: string, was: string, now: string) => toast(`🏷️ ${was} is now called ${now}`));
   session.on('watchers', (names: string[]) => { watching.hidden = !names.length; watching.textContent = `👀 Watching: ${names.join(', ')}`; });
   session.on('reconnecting', () => { status.textContent = 'Connection lost, reopening the table…'; status.className = 'status warn'; codeBox.textContent = '······'; });
   // Keep a copy of the table on this device, so reloading the page (for a new version of the game, or after

@@ -127,7 +127,11 @@ ok(await until(() => moments.some(m => m.k === 'locked')), 'no key: "It\'s locke
 const kp = w.room.props[w.room.keyProp];
 w.inputs.set(sam.id, input());
 await wait(100);
-hero.x = kp.x - 0.8; hero.y = kp.y; hero.ax = 1; hero.ay = 0;
+{ // stand beside the pot on an open side (heroes pop out of walls)
+  const free = (x: number, y: number) => [[-.3, -.3], [.3, -.3], [-.3, .3], [.3, .3]].every(([p, q]) => !solidAt(w.room, x + p, y + q));
+  const [dx, dy] = [[-0.8, 0], [0.8, 0], [0, -0.8], [0, 0.8]].find(([p, q]) => free(kp.x + p, kp.y + q)) || [-0.8, 0];
+  hero.x = kp.x + dx; hero.y = kp.y + dy; hero.ax = -Math.sign(dx); hero.ay = -Math.sign(dy);
+}
 w.inputs.set(sam.id, input({ a: [1, 0, 0, 0, 0, 0] }));
 ok(await until(() => gm.party.get(sam.id)!.prog.pocket.some(i => i.includes('key'))), 'smashing the right pot finds the key (into the pocket)');
 bump();

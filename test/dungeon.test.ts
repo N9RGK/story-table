@@ -133,8 +133,20 @@ ok(pits > 0 && rocks > 0 && bridges > 0, `obstacles appear: ${pits} pit tiles, $
   ok(await until(() => exits === 1), 'the kid hears that the way on was found');
   gm.respiceNext('throne', 'The Mushroom Throne');
   ok(gm.dungeon!.plan.chunks[1].card.title === 'The Mushroom Throne', 'the GM re-spiced the next part');
-  gm.nextChunk();
-  ok(await until(() => scenes === 2 && kid.room?.card.title === 'The Mushroom Throne'), 'everyone moves on to the re-spiced chunk');
+  // The breather: what everyone did, then the map; the room waits behind it.
+  let trip: any = null; kid.on('travel', (t: any) => { trip = t; });
+  h.gold += 7;
+  gm.breatherMs = 20000;                                       // long: being ready is what ends it
+  ok(gm.nextChunk() && !!gm.travel && scenes === 1, 'going on starts a breather first, not the next room');
+  ok(await until(() => !!trip && trip.to === 1 && trip.route.length === plan.chunks.length && trip.route[1].title === 'The Mushroom Throne'), 'the kid gets the breather with the map of the dungeon');
+  ok(trip?.sum.find((x: any) => x.id === 'pip000000001')?.gold === 7, 'and what each hero found in that room');
+  const tickBefore = gm.world!.tick; await new Promise(r => setTimeout(r, 400));
+  ok(gm.world!.tick === tickBefore, 'the old room stands still during the breather');
+  gm.breatherMinMs = 600;
+  kid.ready(true);
+  ok(await until(() => !!trip && trip.ready.includes('pip000000001')), 'the kid says they\'re ready and everyone sees it');
+  ok(await until(() => scenes === 2 && kid.room?.card.title === 'The Mushroom Throne', 5000), 'every hero ready: everyone moves on to the re-spiced chunk');
+  ok(!gm.travel, 'the breather is over');
   ok(JSON.stringify(kid.room!.tiles) === JSON.stringify(gm.world!.room.tiles), 'and it matches too');
   // Someone watching: sees the scene and the state, isn't a hero, and leaves no trace.
   const watcher = new KidSession({ id: 'watch0000001', name: 'Grandma', cls: 'warrior', color: 'blue' }, URL, true);
@@ -160,7 +172,7 @@ ok(pits > 0 && rocks > 0 && bridges > 0, `obstacles appear: ${pits} pit tiles, $
   await kid.join({ code: gm1.code });
   await until(() => gm1.party.size === 1);
   gm1.startDungeon(makeDungeon('cave', 'short', 5, 'Reload Caves'));
-  gm1.nextChunk();
+  gm1.nextChunk(0);                                            // straight in, no breather
   gm1.setQuest('Find the sock', ['Look']);
   gm1.giveXpAll(70);
   await until(() => !!kid.room);
@@ -176,6 +188,62 @@ ok(pits > 0 && rocks > 0 && bridges > 0, `obstacles appear: ${pits} pit tiles, $
   ok((gm2.party.get('reload000001')?.prog.xp || 0) >= 70, 'the hero keeps its XP');
   ok(await until(() => scenes >= 1 && kid.room?.card.title === gm2.scene?.card.title && JSON.stringify(kid.room!.tiles) === JSON.stringify(gm2.world!.room.tiles)), 'and is back in the same dungeon part');
   gm2.stop(); kid.leave();
+}
+
+// Pause and game speed: anyone can pause, the room stands still, the speed is sent to the kids.
+{
+  const { GmSession, KidSession } = await import('../src/net/session');
+  const URL = process.env.RELAY_URL || 'ws://127.0.0.1:3400/v1/ws';
+  const until = async (f: () => boolean, ms = 8000) => { const end = Date.now() + ms; while (Date.now() < end) { if (f()) return true; await new Promise(r => setTimeout(r, 30)); } return false; };
+  const gm = new GmSession({ table: 'Pause Table', gm: 'Dad', max: 4, public: false, url: URL });
+  await gm.start();
+  const a = new KidSession({ id: 'pause0000001', name: 'Pip', cls: 'ranger', color: 'green' }, URL);
+  await a.join({ code: gm.code });
+  await until(() => gm.party.size === 1);
+  gm.setPace('calm');
+  gm.startScene(makeChunk('cave', 'cave', 0.3, 4));
+  let snap: any = null; a.on('state', (s: any) => { snap = s; });
+  ok(await until(() => snap?.v === 60), 'the kid is told the game speed (calm)');
+  let pausedBy = ''; a.on('pause', (on: boolean, by: string) => { pausedBy = on ? by : ''; });
+  a.pause(true);
+  ok(await until(() => gm.paused && pausedBy === 'Pip' && snap?.pz === 1), 'a kid can pause the game for everyone');
+  const t0 = gm.world!.tick, h = gm.world!.heroes.get('pause0000001')!, x0 = h.x;
+  gm.world!.inputs.set(h.id, { mx: 1, my: 0, a: [0, 0, 0, 0, 0, 0], e: [0, 0] });
+  await new Promise(r => setTimeout(r, 500));
+  ok(h.x === x0, 'nothing moves while paused');
+  a.pause(false);
+  ok(await until(() => !gm.paused && snap?.pz !== 1), 'and anyone can start it again');
+  gm.setPace('zippy');
+  ok(await until(() => snap?.v === 100), 'the GM can change the speed in the middle of a room');
+  gm.stop(); a.leave();
+}
+
+// Changing names after joining: a hero, a watcher and the GM.
+{
+  const { GmSession, KidSession } = await import('../src/net/session');
+  const URL = process.env.RELAY_URL || 'ws://127.0.0.1:3400/v1/ws';
+  const until = async (f: () => boolean, ms = 8000) => { const end = Date.now() + ms; while (Date.now() < end) { if (f()) return true; await new Promise(r => setTimeout(r, 30)); } return false; };
+  const gm = new GmSession({ table: 'Name Table', gm: 'Dad', max: 4, public: false, url: URL });
+  await gm.start();
+  const a = new KidSession({ id: 'name00000001', name: 'Pip', cls: 'ranger', color: 'green' }, URL);
+  const b = new KidSession({ id: 'name00000002', name: 'Bo', cls: 'wizard', color: 'blue' }, URL);
+  const w = new KidSession({ id: 'watch0000009', name: 'A watcher', cls: 'warrior', color: 'blue' }, URL, true);
+  await a.join({ code: gm.code }); await b.join({ code: gm.code }); await w.join({ code: gm.code });
+  a.rename('Sir Sparkles!!<script>');
+  ok(await until(() => gm.party.get('name00000001')?.name === 'Sir Sparkles!!sc'), `the GM sees the new name (cleaned): "${gm.party.get('name00000001')?.name}"`);
+  ok(await until(() => b.party.find(p => p.id === 'name00000001')?.name === gm.party.get('name00000001')?.name), 'the other kids see it too');
+  w.rename('Grandma');
+  ok(await until(() => [...gm.watchers.values()].includes('Grandma')), 'a watcher can change their name');
+  let gmName = ''; a.on('gm', (g: string) => { gmName = g; });
+  gm.renameGm('Uncle Joe');
+  ok(await until(() => gmName === 'Uncle Joe' && a.gm === 'Uncle Joe'), 'the GM can change their name and every kid hears it');
+  a.rename('');
+  await new Promise(r => setTimeout(r, 200));
+  ok(gm.party.get('name00000001')!.name.startsWith('Sir Sparkles'), 'an empty name is ignored');
+  // reconnecting keeps the new name
+  (a as any).mp.close();
+  ok(await until(() => gm.party.get('name00000001')?.online === true && gm.party.get('name00000001')!.name.startsWith('Sir Sparkles'), 15000), 'after reconnecting the hero keeps its new name');
+  gm.stop(); a.leave(); b.leave(); w.leave();
 }
 
 // A full table turns away a new hero (watchers don't count).

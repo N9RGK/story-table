@@ -20,9 +20,9 @@ import {
   ITEM, ITEMS, POCKET, SLOTS, Slot, MAX_LEVEL, gearPowers,
 } from '../game/progress';
 import { KIND_PERKS } from '../game/sim';
-import { World, TICK_HZ, SimEvent, snapshot, checkSnapshot, checkEvent, Input, EMOTES } from '../game/sim';
+import { World, PACES, PaceName, TICK_HZ, SimEvent, snapshot, checkSnapshot, checkEvent, Input, EMOTES } from '../game/sim';
 import {
-  APP, PROTO_VER, HELLO_V, MAX_WATCHERS, Msg, Hero, PartyMember, encode, decode, checkHero, checkParty, cleanText, newId, TableRules, checkRules,
+  APP, PROTO_VER, HELLO_V, MAX_WATCHERS, Msg, Hero, PartyMember, encode, decode, checkHero, checkParty, cleanText, cleanName, newId, TableRules, checkRules,
 } from './protocol';
 
 type Fn = (...a: any[]) => void;
@@ -42,11 +42,21 @@ export function makeMeetpoint(url?: string) { return new Meetpoint({ app: APP, v
 
 // ---------------------------------------------------------------- GM
 
+/** The breather between two dungeon rooms. */
+export interface TravelInfo {
+  route: { kind: string; title: string }[];   // the whole dungeon, in order
+  from: number; to: number;                   // walking from this room to that one
+  ms: number; hold: boolean;                  // how long it lasts; the GM stopped the countdown
+  sum: { id: string; gold: number; bonks: number; smashes: number }[];   // what each hero did in the room just finished
+  ready: string[];                            // heroes who pressed "I'm ready!"
+}
+
 export interface SavedTable {
   v: 1; at: number; tid: string;
   opts: { table: string; gm: string; max: number; public: boolean; shared?: boolean; rules?: TableRules };
   party: PartyMember[]; rules: TableRules; open: boolean; status: TableInfo['status']; caption: string; table: TableState;
   scene: { card: RoomCard; seed: number } | null; dungeon: { plan: DungeonPlan; index: number } | null;
+  pace?: PaceName;
 }
 
 export class GmSession extends Emitter {
@@ -143,6 +153,22 @@ export class GmSession extends Emitter {
     } else if (m.type === Msg.Pick || m.type === Msg.Wear || m.type === Msg.Gift || m.type === Msg.Use) {
       const me = [...this.party.values()].find(p => p.peer === from && p.online);
       if (me) this.onProgressMsg(me, m.type, m.body);
+    } else if (m.type === Msg.Travel) {
+      const me = [...this.party.values()].find(p => p.peer === from && p.online);
+      if (me) this.heroReady(me.id, m.body.ready !== false);
+    } else if (m.type === Msg.Pause) {
+      const who = this.watchers.get(from) ?? [...this.party.values()].find(p => p.peer === from && p.online)?.name;
+      if (who) this.setPaused(!!m.body.on, who);
+    } else if (m.type === Msg.Rename) {
+      const name = cleanName(m.body.name);
+      if (!name) return;
+      if (this.watchers.has(from)) { this.watchers.set(from, name); this.emit('watchers', [...this.watchers.values()]); return; }
+      const me = [...this.party.values()].find(p => p.peer === from && p.online);
+      if (!me || me.name === name) return;
+      const was = me.name;
+      me.name = name;
+      this.changed();
+      this.emit('renamed', me.id, was, name);
     } else if (m.type === Msg.Bye) {
       if (this.watchers.delete(from)) this.emit('watchers', [...this.watchers.values()]);
       for (const [id, p] of this.party) if (p.peer === from) { this.party.delete(id); this.world?.removeHero(id); }
@@ -179,7 +205,9 @@ export class GmSession extends Emitter {
     const seed = Number.isInteger(seedIn) ? seedIn! : Math.floor(Math.random() * 2 ** 31);
     this.scene = { card, seed };
     this.world = new World(buildRoom(card, seed), seed, { shared: this.opts.shared ?? true });
+    this.world.pace = PACES[this.pace];
     for (const p of this.party.values()) if (p.online) this.world.addHero(p.id, p.cls, p.gold, statsOf(p.prog), p.prog.pet === 'hawk', gearPowers(p.prog), p.kind, this.rules.steal);
+    this.roomStart = new Map([...this.world.heroes.values()].map(h => [h.id, h.gold]));
     this.broadcast(Msg.Scene, { card, seed });
     this.emit('scene', card, seed, this.world.room);
     this.sendState();
@@ -416,13 +444,14 @@ export class GmSession extends Emitter {
       v: 1, at: Date.now(), opts: { table: this.opts.table, gm: this.opts.gm, max: this.opts.max, public: this.opts.public, shared: this.opts.shared, rules: this.rules }, tid: this.tid,
       party: [...this.party.values()].map(p => ({ ...p, online: false, peer: -1 })),
       rules: this.rules, open: this.open, status: this.status, caption: this.caption, table: this.table,
-      scene: this.scene, dungeon: this.dungeon,
+      scene: this.scene, dungeon: this.dungeon, pace: this.pace,
     };
   }
   /** Picks up a saved table: same table id (so kids' games find it again by themselves), same heroes and
    *  progress, same quest, same dungeon. Call before start(); the room restarts fresh once hosted. */
   resume(s: SavedTable) {
     this.tid = s.tid;
+    if (s.pace && s.pace in PACES) this.pace = s.pace;
     for (const p of s.party) { const c = checkParty({ heroes: [{ ...p, peer: 0 }] })?.[0]; if (c) this.party.set(c.id, { ...c, online: false, peer: -1 }); }
     this.rules = checkRules(s.rules); this.open = s.open !== false; this.status = s.status === 'playing' ? 'playing' : 'gathering';
     this.caption = cleanText(s.caption); this.table = checkTable(s.table) ?? this.table;
@@ -446,15 +475,72 @@ export class GmSession extends Emitter {
     d.plan = respice(d.plan, d.index + 1, kind, title);
     this.emit('dungeon', d);
   }
-  /** Through the door or down the stairs, into the next chunk. */
-  nextChunk() {
-    const d = this.dungeon; if (!d || d.index + 1 >= d.plan.chunks.length) return false;
+  /** How long the breather between dungeon rooms lasts (a summary, then the walk on the map). 0 = straight in. */
+  breatherMs = 45000;
+  /** The breather lasts at least this long (the summary and the map), then ends as soon as every hero is ready. */
+  breatherMinMs = 9000;
+  private travelAt = 0;
+  /** The breather now showing, if any. */
+  travel: TravelInfo | null = null;
+  private travelTimer: ReturnType<typeof setTimeout> | null = null;
+  private roomStart = new Map<string, number>();     // gold each hero had walking in
+
+  /** Through the door or down the stairs, into the next chunk: first a short breather for everyone, showing
+   *  what each hero did in that room and the party walking along the dungeon map. The GM can go at once or wait. */
+  nextChunk(breatherMs = this.breatherMs) {
+    const d = this.dungeon; if (!d) return false;
+    if (this.travel) { this.goNow(); return true; }                // pressed again during the breather: go now
+    if (d.index + 1 >= d.plan.chunks.length) return false;
+    if (breatherMs <= 0 || !this.world) { this.enterChunk(); return true; }
+    const sum: TravelInfo['sum'] = [...this.world.heroes.values()].map(h => ({ id: h.id, gold: Math.max(0, h.gold - (this.roomStart.get(h.id) ?? h.gold)), bonks: h.bonks, smashes: h.smashes }));
+    this.travel = { route: d.plan.chunks.map(c => ({ kind: c.kind, title: c.card.title })), from: d.index, to: d.index + 1, ms: breatherMs, sum, hold: false, ready: [] };
+    this.travelAt = Date.now();
+    this.broadcast(Msg.Travel, this.travel);
+    this.emit('travel', this.travel);
+    this.travelTimer = setTimeout(() => this.goNow(), breatherMs);
+    return true;
+  }
+  /** During the breather: stop the countdown (the GM wants to talk), or end it and go in. */
+  holdTravel() {
+    if (!this.travel || this.travel.hold) return;
+    if (this.travelTimer) clearTimeout(this.travelTimer); this.travelTimer = null;
+    this.travel = { ...this.travel, hold: true };
+    this.broadcast(Msg.Travel, this.travel);
+    this.emit('travel', this.travel);
+  }
+  goNow() { if (this.travel) this.enterChunk(); }
+  /** A hero says they're done with gear and ready for the next room. Everyone ready (after the summary
+   *  and map have had their moment) and in we go, unless the GM pressed Wait. */
+  private heroReady(id: string, on: boolean) {
+    const t = this.travel; if (!t) return;
+    const ready = new Set(t.ready); if (on) ready.add(id); else ready.delete(id);
+    this.travel = { ...t, ready: [...ready] };
+    this.broadcast(Msg.Travel, this.travel);
+    this.emit('travel', this.travel);
+    this.checkAllReady();
+  }
+  private checkAllReady() {
+    const t = this.travel; if (!t || t.hold) return;
+    const online = this.onlineHeroes();
+    if (!online.length || !online.every(p => t.ready.includes(p.id))) return;
+    const wait = this.breatherMinMs - (Date.now() - this.travelAt);
+    if (wait > 0) { setTimeout(() => this.checkAllReady(), wait + 20); return; }
+    this.goNow();
+  }
+  private enterChunk() {
+    const d = this.dungeon; if (!d) return;
+    if (this.travelTimer) clearTimeout(this.travelTimer); this.travelTimer = null;
+    this.travel = null;
+    if (d.index + 1 >= d.plan.chunks.length) return;
     d.index++;
     this.startScene(d.plan.chunks[d.index].card);
     this.emit('dungeon', d);
-    return true;
   }
-  leaveDungeon() { this.dungeon = null; this.emit('dungeon', null); }
+  leaveDungeon() {
+    if (this.travelTimer) clearTimeout(this.travelTimer); this.travelTimer = null;
+    this.travel = null;
+    this.dungeon = null; this.emit('dungeon', null);
+  }
 
   endScene() {
     this.bank();
@@ -464,8 +550,31 @@ export class GmSession extends Emitter {
     this.emit('endscene');
   }
 
+  private holdTicks = 0;
+  /** Game speed for this table (kept across rooms). */
+  pace: PaceName = 'normal';
+  /** Paused: the room stands still for everyone until someone presses play. */
+  paused = false;
+  setPace(p: PaceName) {
+    if (!(p in PACES)) return;
+    this.pace = p;
+    if (this.world) this.world.pace = PACES[p];
+    this.emit('pace', p);
+    this.sendState();
+  }
+  setPaused(on: boolean, by = this.opts.gm) {
+    if (this.paused === !!on) return;
+    this.paused = !!on;
+    if (this.paused && this.travel) this.holdTravel();            // pausing during the breather stops its countdown too
+    this.broadcast(Msg.Pause, { on: this.paused, by });
+    this.emit('pause', this.paused, by);
+    this.sendState();
+  }
+
   private tick() {
     if (!this.world) return;
+    // Paused, or the breather between rooms: the room holds still, but everyone still hears from us now and then.
+    if (this.paused || this.travel) { if (++this.holdTicks % 4 === 0) this.sendState(); return; }
     const events = this.world.step();
     if (events.length) {
       this.broadcast(Msg.Event, { e: events });                  // one message per tick, however busy
@@ -478,8 +587,17 @@ export class GmSession extends Emitter {
   private sendState() {
     if (!this.world) return;
     const snap = snapshot(this.world);
+    if (this.paused) snap.pz = 1;
     this.broadcast(Msg.State, snap);
     this.emit('state', snap);
+  }
+
+  /** The GM changes their own name: shown in the lobby list and on every kid's screen. */
+  renameGm(name: string) {
+    const n = cleanName(name); if (!n || n === this.opts.gm) return;
+    this.opts.gm = n;
+    this.mp.setInfo(this.info());
+    this.broadcast(Msg.Rename, { gm: n });
   }
 
   setOpen(open: boolean) { this.open = open; this.mp.lock(!open); }
@@ -519,6 +637,7 @@ export class GmSession extends Emitter {
   stop() {
     this.stopped = true;
     clearInterval(this.beat);
+    if (this.travelTimer) clearTimeout(this.travelTimer);
     this.clock.stop();
     this.mp.leave();
     this.mp.close();
@@ -631,6 +750,9 @@ export class KidSession extends Emitter {
         break;
       }
       case Msg.Caption: this.caption = cleanText(m.body.text); this.emit('caption', this.caption); break;
+      case Msg.Travel: { const t = checkTravel(m.body); if (t) { this.travel = t; this.emit('travel', t); } break; }
+      case Msg.Pause: { this.paused = !!m.body.on; this.emit('pause', this.paused, cleanName(m.body.by) || 'Someone'); break; }
+      case Msg.Rename: { const g = cleanName(m.body.gm); if (g) { this.gm = g; this.emit('gm', g); } break; }
     }
   }
 
@@ -644,6 +766,19 @@ export class KidSession extends Emitter {
   }
 
   pick(choice: string) { this.mp.send(0, encode(Msg.Pick, { choice })); }
+  travel: TravelInfo | null = null;
+  /** During the breather: done with gear, ready for the next room. */
+  ready(on = true) { this.mp.send(0, encode(Msg.Travel, { ready: on })); }
+  /** Ask to pause the game (or keep playing). */
+  pause(on: boolean) { this.mp.send(0, encode(Msg.Pause, { on: !!on })); }
+  paused = false;
+  /** Change my name at this table (my hero's name, or my name as a watcher). The GM tells everyone. */
+  rename(name: string) {
+    const n = cleanName(name); if (!n) return false;
+    this.hero = { ...this.hero, name: n };
+    this.mp.send(0, encode(Msg.Rename, { name: n }));
+    return true;
+  }
   wearItem(bag: number) { this.mp.send(0, encode(Msg.Wear, { bag })); }
   gift(from: { bag?: number; slot?: string; pocket?: number }, to: string) { this.mp.send(0, encode(Msg.Gift, { ...from, to })); }
   usePocket(pocket: number) { this.mp.send(0, encode(Msg.Use, { pocket })); }
@@ -709,4 +844,17 @@ export class Lobby {
     return this.mp.list();
   }
   close() { this.mp.close(); }
+}
+
+/** Validates a breather message from the network. */
+export function checkTravel(b: any): TravelInfo | null {
+  if (!b || !Array.isArray(b.route) || b.route.length > 40 || !Array.isArray(b.sum) || b.sum.length > 32) return null;
+  const from = Number(b.from), to = Number(b.to), ms = Number(b.ms);
+  if (!Number.isInteger(from) || !Number.isInteger(to) || from < 0 || to >= b.route.length || !(ms >= 0 && ms <= 120000)) return null;
+  return {
+    route: b.route.map((r: any) => ({ kind: String(r?.kind || '').slice(0, 16), title: cleanText(String(r?.title || '')).slice(0, 60) })),
+    from, to, ms, hold: !!b.hold,
+    ready: Array.isArray(b.ready) ? b.ready.slice(0, 32).map((x: any) => String(x).slice(0, 32)) : [],
+    sum: b.sum.map((x: any) => ({ id: String(x?.id || '').slice(0, 32), gold: Math.max(0, Math.min(99999, Number(x?.gold) | 0)), bonks: Math.max(0, Number(x?.bonks) | 0), smashes: Math.max(0, Number(x?.smashes) | 0) })),
+  };
 }

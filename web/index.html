@@ -56,6 +56,81 @@
   .tune-fab { position: fixed; right: 12px; bottom: 200px; z-index: 150; width: 44px; height: 44px; border-radius: 50%; border: 0; font-size: 22px;
     background: rgba(24,17,38,.85); cursor: pointer; }
   .resume-banner { background: #3a2e14; border: 2px solid #ffd34d; border-radius: var(--r); padding: 12px 14px; margin: 8px 0 16px; display: flex; flex-direction: column; gap: 6px; }
+  /* the breather between dungeon rooms */
+  .travel { position: fixed; inset: 0; z-index: 14; display: grid; place-items: center; background: radial-gradient(ellipse at center, rgba(30,20,50,.86), rgba(10,6,18,.96));
+    animation: trIn .5s ease-out; }
+  .travel.leaving { animation: trOut .45s ease-in forwards; }
+  @keyframes trIn { from { opacity: 0; } to { opacity: 1; } }
+  @keyframes trOut { to { opacity: 0; transform: scale(1.04); } }
+  .tr-box { width: min(96vw, 1100px); display: grid; gap: 16px; text-align: center; zoom: var(--ui-scale, 1); }
+  .tr-part h2 { margin: 0 0 12px; font-size: 34px; color: var(--gold); text-shadow: 0 3px 0 rgba(0,0,0,.4); }
+  .tr-cards { display: flex; flex-wrap: wrap; justify-content: center; gap: 14px; }
+  .tr-card { background: var(--bg2); border: 3px solid #4a3a6a; border-radius: 16px; padding: 10px 14px; display: grid; justify-items: center; gap: 4px;
+    min-width: 150px; animation: trCard .5s cubic-bezier(.3,1.6,.5,1) both; }
+  .tr-card.mine { border-color: var(--gold); }
+  .tr-card b { font-size: 20px; }
+  .tr-stats { display: flex; gap: 10px; font-size: 18px; }
+  @keyframes trCard { from { opacity: 0; transform: translateY(30px) scale(.8); } }
+  .tr-awards { font-size: 20px; color: #fff2b0; }
+  .tr-track { position: relative; overflow-x: auto; padding: 70px 10px 10px; }
+  .tr-path { display: flex; gap: 0; justify-content: center; min-width: max-content; margin: 0 auto; }
+  .tr-node { display: grid; justify-items: center; gap: 6px; width: 110px; position: relative; }
+  .tr-node::before { content: ''; position: absolute; top: 30px; left: -50%; width: 100%; border-top: 6px dotted #6a5a8a; z-index: 0; }
+  .tr-node:first-child::before { display: none; }
+  .tr-node.done::before, .tr-node.next::before { border-top-color: var(--gold); }
+  .tr-dot { position: relative; z-index: 1; width: 64px; height: 64px; border-radius: 50%; display: grid; place-items: center; font-size: 32px;
+    background: #2a2040; border: 4px solid #6a5a8a; }
+  .tr-node.done .tr-dot { opacity: .65; border-color: var(--gold); }
+  .tr-node.next .tr-dot { border-color: var(--gold); box-shadow: 0 0 24px var(--gold); animation: trGlow 1s infinite alternate; }
+  .tr-node small { font-size: 15px; max-width: 110px; color: #f3e9ff; }
+  @keyframes trGlow { to { transform: scale(1.12); } }
+  .tr-marker { position: absolute; left: 0; top: 0; transform: translate(-50%, -100%); z-index: 2; filter: drop-shadow(0 4px 0 rgba(0,0,0,.4)); }
+  .tr-marker canvas { animation: trHop .34s infinite alternate; }
+  @keyframes trHop { to { transform: translateY(-8px); } }
+  .tr-bar { height: 10px; border-radius: 6px; background: #2a2040; overflow: hidden; width: min(80vw, 600px); margin: 0 auto; }
+  .tr-bar i { display: block; height: 100%; width: 100%; background: var(--gold); }
+  .tr-bar.held i { background: #8a7aaa; }
+  .tr-ready { display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; margin-bottom: 10px; }
+  .tr-chip { background: #2a2040; border: 2px solid #6a5a8a; border-radius: 999px; padding: 4px 12px; font-size: 18px; }
+  .tr-chip.ok { border-color: #6fdc6a; }
+  .tr-wait { min-height: 1.2em; font-size: 18px; }
+  .act-btn.fresh { animation: freshBtn .6s ease-in-out 6 alternate; }
+  @keyframes freshBtn { from { box-shadow: 0 0 0 0 rgba(255,224,102,.9); transform: scale(1); } to { box-shadow: 0 0 30px 12px rgba(255,224,102,.9); transform: scale(1.2); } }
+  /* the level-up reward picker: sun rays, bouncing cards */
+  .modal.pick .modal-box { position: relative; overflow: hidden; width: min(96vw, 900px); }
+  .pick-rays { position: absolute; inset: -50%; z-index: 0; pointer-events: none; opacity: .35;
+    background: repeating-conic-gradient(from 0deg, #ffe066 0 10deg, transparent 10deg 20deg); animation: rays 12s linear infinite; }
+  @keyframes rays { to { transform: rotate(360deg); } }
+  .modal.pick .modal-box > *:not(.pick-rays) { position: relative; z-index: 1; }
+  .pick-title { animation: titlePop .6s cubic-bezier(.3,1.8,.5,1); text-shadow: 0 0 18px #ffe066; }
+  @keyframes titlePop { from { transform: scale(.3); opacity: 0; } }
+  .modal.pick .pick-row { flex-wrap: wrap; justify-content: center; }
+  .modal.pick .pick-card { animation: cardIn .5s cubic-bezier(.3,1.7,.5,1) both; position: relative; max-width: 160px; }
+  .modal.pick .pick-card:hover, .modal.pick .pick-card:focus { transform: translateY(-6px) scale(1.06); box-shadow: 0 0 26px #ffe066; }
+  .modal.pick .pick-card small { font-size: 13px; color: var(--muted); line-height: 1.2; }
+  .modal.pick .pick-card kbd { position: absolute; top: 6px; left: 8px; font-size: 12px; opacity: .6; }
+  .modal.pick .pick-icon { animation: iconBob 1.2s ease-in-out infinite alternate; display: inline-block; }
+  @keyframes cardIn { from { opacity: 0; transform: translateY(60px) rotate(-8deg) scale(.6); } }
+  @keyframes iconBob { to { transform: translateY(-6px) rotate(6deg); } }
+  .levelup-flash { position: fixed; inset: 0; z-index: 13; pointer-events: none; display: grid; place-items: center;
+    background: radial-gradient(circle, rgba(255,240,170,.55), rgba(255,200,60,0) 60%); animation: luFlash 1.8s ease-out forwards; }
+  .levelup-flash b { font-size: calc(96px * var(--ui-scale, 1)); color: #fff6c8; text-shadow: 0 0 30px #ffb400, 0 6px 0 #a05a00;
+    animation: luText 1.8s cubic-bezier(.3,1.6,.5,1) forwards; }
+  @keyframes luFlash { 0% { opacity: 0; } 10% { opacity: 1; } 70% { opacity: 1; } 100% { opacity: 0; } }
+  @keyframes luText { 0% { transform: scale(.2) rotate(-10deg); } 25% { transform: scale(1.15) rotate(3deg); } 40% { transform: scale(1); } 100% { transform: scale(1.05) translateY(-20px); } }
+  html.no-zoom, html.no-zoom body { touch-action: none; overscroll-behavior: none; }
+  html.no-zoom button, html.no-zoom .modal, html.no-zoom .travel { touch-action: manipulation; }
+  html.no-zoom .modal-box, html.no-zoom .tr-track { touch-action: pan-x pan-y; }
+  .paused-sign { position: absolute; inset: 0; z-index: 6; display: grid; place-content: center; text-align: center; gap: 6px;
+    background: rgba(15,10,25,.45); pointer-events: none; }
+  .paused-sign b { font-size: calc(64px * var(--ui-scale, 1)); color: #fff; text-shadow: 0 4px 0 rgba(0,0,0,.4); }
+  .paused-sign small { font-size: calc(22px * var(--ui-scale, 1)); color: #f3e9ff; }
+  .pause-btn { position: fixed; top: 6px; right: 132px; z-index: 7; font-size: calc(26px * var(--btn-scale, 1));
+    width: 1.9em; height: 1.9em; border-radius: 50%; border: 3px solid var(--gold); background: var(--bg2); color: #fff; cursor: pointer; }
+  select.pace { font-size: 16px; padding: 6px 8px; border-radius: 10px; }
+  .center-block { display: block; margin: 0 auto; }
+  .name-line { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .name-line .name-input { max-width: 220px; }
   .custom-actions { display: flex; flex-direction: column; gap: 6px; }
   .action-row { display: flex; justify-content: space-between; align-items: center; gap: 10px; font-size: 14px; }
   .action-row select, .seed-input { min-height: 36px; border-radius: 8px; padding: 2px 8px; }
@@ -268,6 +343,10 @@
   .loot-preview .portrait, .hero-head .portrait { margin: 0 auto; }
   .lv-big { font-size: 34px; color: var(--gold); text-shadow: 0 3px 0 var(--gold-d); }
   .modal.levelup .modal-box { overflow: hidden; }
+  /* Found treasure: a card in the corner, so the game keeps going underneath and nobody gets stuck. */
+  .modal.loot { inset: auto 16px 16px auto; background: none; pointer-events: none; place-items: end; }
+  .modal.loot .modal-box { pointer-events: auto; width: min(92vw, 360px); padding: 12px 16px; gap: 6px; }
+  .modal.loot .loot-icon { font-size: 54px; } .modal.loot .loot-preview { display: none; }
   .portrait.spin { animation: spin 0.9s cubic-bezier(.3,1.4,.6,1); }
   @keyframes spin { from { transform: rotate(-360deg) scale(.3); } }
   .flourish { font-size: 48px; animation: boing2 .6s infinite alternate; }

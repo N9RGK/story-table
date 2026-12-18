@@ -39,6 +39,11 @@ if (q.get('walk')) {      // move the party part way along, to show exploring
   for (let y = 0; y < room.h; y++) for (let x = 0; x < room.w; x++) if (room.tiles[y * room.w + x] === 0) { const d = Math.hypot(x - tx, y - ty); if (d < bd) { bd = d; best = { x: x + 0.5, y: y + 0.5 }; } }
   let k = 0; for (const h of (world as any).heroes.values()) { h.x = best.x + (k % 3) * 0.3; h.y = best.y + Math.floor(k / 3) * 0.3; k++; }
 }
+if (q.get('spread')) {    // friends far away (for the off-screen arrows): me at the start, the rest along the way to the exit
+  const sp = room.spawns[0], ex = room.exit!, hs = [...(world as any).heroes.values()];
+  const floorNear = (tx: number, ty: number) => { let best = sp, bd = 1e9; for (let y = 0; y < room.h; y++) for (let x = 0; x < room.w; x++) if (room.tiles[y * room.w + x] === 0) { const d = Math.hypot(x - tx, y - ty); if (d < bd) { bd = d; best = { x: x + 0.5, y: y + 0.5 }; } } return best; };
+  hs.forEach((h: any, k: number) => { const f = h.id === 'b' ? 0 : [0.35, 0.65, 1, 0.5][k % 4]; const p = floorNear(sp.x + (ex.x - sp.x) * f, sp.y + (ex.y - sp.y) * f); h.x = p.x; h.y = p.y; });
+}
 for (let i = 0; i < 4; i++) { world.step(); view.pushState(snapshot(world)); }
 setInterval(() => { world.step(); view.pushState(snapshot(world)); }, 50);
 (window as any).ready = true;

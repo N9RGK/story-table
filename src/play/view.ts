@@ -98,19 +98,62 @@ export class RoomView {
       this.cv.title = 'Drag to look around · double-click to follow the party';
     }
     this.offTune = onTune(k => { if (k === 'zoom') this.resize(); if (k === 'wallHeight' || k === 'zoom') this.floorCache = undefined; if (k === 'miniSize') this.miniDirty = true; });
+    this.noZoom();
     const ro = new ResizeObserver(() => this.resize());
     ro.observe(this.el);
     this.disposers.push(() => ro.disconnect());
     this.raf = requestAnimationFrame(t => this.frame(t));
   }
 
+  /** Tablets: while a room is up, the page must not zoom (a pinch or a double tap used to zoom in, and then every
+   *  touch was taken as "move" so it couldn't be undone). Entering a room also snaps any zoom back to normal. */
+  private noZoom() {
+    const meta = document.querySelector('meta[name=viewport]') as HTMLMetaElement | null;
+    const was = meta?.content;
+    if (meta) meta.content = 'width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no';
+    const stop = (e: Event) => e.preventDefault();
+    let lastTap = 0;
+    const dbl = (e: TouchEvent) => { const now = e.timeStamp; if (now - lastTap < 350 && e.touches.length <= 1) e.preventDefault(); lastTap = now; };
+    const pinch = (e: TouchEvent) => { if (e.touches.length > 1 && !(e.target as HTMLElement)?.closest?.('.act-btn, .pad, .emotes')) e.preventDefault(); };
+    document.addEventListener('gesturestart', stop as any, { passive: false } as any);
+    document.addEventListener('gesturechange', stop as any, { passive: false } as any);
+    document.addEventListener('touchend', dbl, { passive: false });
+    document.addEventListener('touchmove', pinch, { passive: false });
+    document.documentElement.classList.add('no-zoom');
+    this.disposers.push(() => {
+      if (meta && was != null) meta.content = was;
+      document.removeEventListener('gesturestart', stop as any); document.removeEventListener('gesturechange', stop as any);
+      document.removeEventListener('touchend', dbl); document.removeEventListener('touchmove', pinch);
+      document.documentElement.classList.remove('no-zoom');
+    });
+  }
+
+  private pauseEl?: HTMLElement;
+  /** A big "paused" sign over the room. */
+  private showPaused(by?: string) {
+    if (!this.paused) { this.pauseEl?.remove(); this.pauseEl = undefined; return; }
+    if (!this.pauseEl) { this.pauseEl = document.createElement('div'); this.pauseEl.className = 'paused-sign'; this.el.append(this.pauseEl); }
+    this.pauseEl.innerHTML = '';
+    const b = document.createElement('b'); b.textContent = '⏸ Paused';
+    const small = document.createElement('small'); small.textContent = by ? `${by} paused the game` : 'Take a breather!';
+    this.pauseEl.append(b, small);
+  }
+  pausedBy(by: string) { if (this.paused) this.showPaused(by); }
+
   dispose() { cancelAnimationFrame(this.raf); for (const d of this.disposers) d(); this.offTune?.(); this.el.remove(); }
 
   private get counter() { return counters.get(this.opts.myHeroId!)!; }
   private member(id: string) { return this.opts.party().find(m => m.id === id); }
 
+  /** Game speed and pause, from the GM's latest update. */
+  pace = 1;
+  paused = false;
+
   pushState(s: Snapshot) {
     this.snaps.push({ at: performance.now(), s });
+    const v = Number(s.v); this.pace = Number.isFinite(v) && v > 0 ? Math.max(0.3, Math.min(1.5, v / 100)) : 1;
+    const wasPaused = this.paused; this.paused = s.pz === 1;
+    if (wasPaused !== this.paused) this.showPaused();
     if (this.snaps.length > 30) this.snaps.shift();
     if (this.opts.myHeroId) {                       // kids: keep collision in step for prediction (the GM's room is the real one)
       this.room.gone = new Set(s.g);
@@ -157,10 +200,11 @@ export class RoomView {
     const hp = (id: string) => this.drawn.get(id);
     const mine = (id: string) => id === this.opts.myHeroId;
     const SOUND: Record<string, [Parameters<typeof sfx>[0], number]> = {
-      sword: ['swing', 1], bonk: ['swing', 1.3], bash: ['whoosh', 0.8], dash: ['whoosh', 1.2], bow: ['arrow', 1], missile: ['zap', 1],
-      fireball: ['whoosh', 0.6], frost: ['frost', 1], heal: ['heal', 1], bubble: ['pop', 0.8], blink: ['zap', 0.6],
-      smite: ['swing', 0.8], rally: ['fanfare', 1.3], dazzle: ['zap', 1.8], chop: ['swing', 0.7], berserk: ['boom', 0.8], stab: ['swing', 1.6],
-      vanish: ['whoosh', 1.4], toss: ['arrow', 1.3], yoink: ['pop', 1.6], breath: ['whoosh', 0.5],
+      sword: ['slash', 1], bonk: ['bonkstaff', 1], bash: ['shield', 1], dash: ['dashwind', 1.1], bow: ['twang', 1], missile: ['missile', 1],
+      fireball: ['fire', 1], frost: ['frost', 1], heal: ['chime', 1], bubble: ['bubbles', 1], blink: ['warp', 1],
+      smite: ['smite', 1], rally: ['horn', 1], dazzle: ['dazzle', 1], chop: ['chop', 1], berserk: ['roar', 1], stab: ['shing', 1],
+      vanish: ['poof', 1], toss: ['spin', 1], yoink: ['yoink', 1], breath: ['breath', 1],
+      stomp: ['boom', 1.3], flamering: ['fire', 1.3], moonshot: ['missile', 0.7], squeak: ['boing', 1.6], whirl: ['spin', 0.8],
     };
     switch (e.k) {
       case 'atk': {
@@ -342,6 +386,15 @@ export class RoomView {
         this.add({ kind: 'spark', x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s, t: 0, life: 0.9, color: colors[i % colors.length], size: 1.4, grav }); }
     };
     txt(h.x, h.y - 1.4, `LEVEL ${level}!`, '#ffe066', 2.6, 2.4);
+    // Everyone sees it; the hero who levelled gets the whole screen lit up.
+    for (let k = 0; k < 3; k++) this.add({ kind: 'ring', x: h.x, y: h.y - 0.3, t: -k * 0.18, life: 0.9, r: 3 + k * 1.2, color: ['#ffe066', '#ffffff', '#ff8fd8'][k] });
+    for (let k = 0; k < 4; k++) setTimeout(() => { const p = this.drawn.get(id) || h; burst(p.x + (Math.random() - 0.5) * 3, p.y - 1 - Math.random() * 2, ['#ffe066', '#ffffff', '#ff6b8a', '#6fdc6a'], 22, 4, 4); sfx('pop', 0.5, 1 + k * 0.2); }, 300 + k * 250);
+    if (id === this.opts.myHeroId) {
+      this.flash = 0.25; this.shake = Math.max(this.shake, 0.3); sfx('cheer', 0.7);
+      const banner = document.createElement('div'); banner.className = 'levelup-flash';
+      const b = document.createElement('b'); b.textContent = `LEVEL ${level}!`; banner.append(b);
+      this.el.append(banner); setTimeout(() => banner.remove(), 1900);
+    }
     burst(h.x, h.y - 0.6, ['#ff6b8a', '#ffe066', '#6fdc6a', '#4a8cf0', '#b48cff', '#ffffff'], 36, 5, 6);   // confetti
     sfx('fanfare');
     if (m.cls === 'wizard') {                         // fireworks
@@ -470,6 +523,16 @@ export class RoomView {
     this.el.addEventListener('pointermove', move);
     this.el.addEventListener('pointerup', up);
     this.el.addEventListener('pointercancel', up);
+    // A lost release (a popup covering the room, the window losing focus, the mouse let go outside) must never
+    // leave a "stand still" joystick behind: that used to freeze the hero until the next click.
+    const drop = () => { if (this.stick) { this.stick = null; this.stickEl!.style.display = 'none'; } };
+    const anyUp = (e: PointerEvent) => { if (this.stick && e.pointerId === this.stick.id) drop(); };
+    const lost = (e: PointerEvent) => { if (this.stick && e.pointerId === this.stick.id) drop(); };
+    const moved = (e: PointerEvent) => { if (this.stick && e.pointerId === this.stick.id && e.pointerType === 'mouse' && e.buttons === 0) drop(); };
+    addEventListener('pointerup', anyUp, true); addEventListener('pointercancel', anyUp, true); addEventListener('pointermove', moved, true);
+    this.el.addEventListener('lostpointercapture', lost);
+    addEventListener('blur', drop);
+    this.disposers.push(() => { removeEventListener('pointerup', anyUp, true); removeEventListener('pointercancel', anyUp, true); removeEventListener('pointermove', moved, true); removeEventListener('blur', drop); });
 
     // HUD: hearts and coins, ability buttons, emotes.
     this.pad = document.createElement('div');
@@ -504,6 +567,7 @@ export class RoomView {
     const list = this.buttons();
     const key = list.map(b => b.i + b.icon).join();
     if (key === this.padKey || !this.pad) return;
+    const had = new Set(this.padKey ? this.padKey.split(',') : []), first = !this.padKey;
     this.padKey = key;
     this.pad.className = 'pad n' + list.length;
     this.pad.replaceChildren();
@@ -523,6 +587,14 @@ export class RoomView {
       b.addEventListener('pointerleave', release);
       this.pad!.append(b);
       this.abilityBtns.push(b);
+      if (!first && !had.has(a.i + a.icon)) {                        // a brand-new button, mid-room: make a fuss
+        b.classList.add('fresh');
+        setTimeout(() => b.classList.remove('fresh'), 4000);
+        sfx('fanfare', 0.5, 1.4);
+        speak(`New button! ${a.name}!`, Pri.Important);
+        const d = this.drawn.get(this.opts.myHeroId!);
+        if (d) this.add({ kind: 'text', x: d.x, y: d.y - 1.6, vy: -0.4, t: 0, life: 2.2, text: `${a.icon} ${a.name}!`, color: '#ffe066', size: 1.4 });
+      }
     });
   }
 
@@ -530,6 +602,7 @@ export class RoomView {
   private emote(i: number) { this.counter.e = [i, (this.counter.e[1] + 1) % 1e6]; }
 
   private updateHud() {
+    this.buildButtons();                         // new gear power or ability: its button appears right away (no-op if unchanged)
     const s = this.myState; if (!s || !this.hud) return;
     const hearts = '♥'.repeat(Math.max(0, s.hp)) + '♡'.repeat(Math.max(0, s.maxHp - s.hp));
     this.hud.innerHTML = '';
@@ -574,7 +647,8 @@ export class RoomView {
     if (k.has('d') || k.has('arrowright')) mx += 1;
     if (k.has('w') || k.has('arrowup')) my -= 1;
     if (k.has('s') || k.has('arrowdown')) my += 1;
-    if (this.stick) { mx = this.stick.x; my = this.stick.y; if (Math.hypot(mx, my) < 0.2) mx = my = 0; }
+    // The joystick only takes over when it is actually pushed: the keyboard always works.
+    if (this.stick && Math.hypot(this.stick.x, this.stick.y) >= 0.2) { mx = this.stick.x; my = this.stick.y; }
     // The screen is isometric: turn "up the screen" into "north-west in the world", and so on.
     const mag = Math.min(1, Math.hypot(mx, my));
     if (mag > 0) {
@@ -632,10 +706,11 @@ export class RoomView {
       const input = this.opts.pilot ? this.pilotInput(now) : this.readInput();
       this.opts.onInput?.(input);
       const f = this.myState?.flags || 0;
-      if (this.me && !(f & (HF.frozen | HF.ash))) {
+      if (this.me && this.paused) this.me.moving = false;
+      else if (this.me && !(f & (HF.frozen | HF.ash))) {
         const sm = this.me.speedMul; if (f & HF.slow) this.me.speedMul *= 0.45;
         if (f & HF.berserk) this.me.speedMul *= 1.25; else if (f & HF.scrawny) this.me.speedMul *= 0.75;
-        stepHero(this.room, this.me, input, dt);
+        stepHero(this.room, this.me, input, dt * this.pace);
         this.me.speedMul = sm;
       } else if (this.me) this.me.moving = false;
     }
@@ -906,7 +981,57 @@ export class RoomView {
         sfx('pop', 0.4, 2); }
     }
     ctx.drawImage(this.vignette(W, H), 0, 0);
+    if (b) this.edgeArrows(ctx, b.heroes, W, H);
     if (this.flash > 0) { this.flash -= dt; ctx.fillStyle = `rgba(255,255,255,${Math.max(0, this.flash * 3)})`; ctx.fillRect(0, 0, W, H); }
+  }
+
+  /** Friends who are off the screen get a marker on the edge, pointing their way, with their name and how far. */
+  private edgeArrows(ctx: CanvasRenderingContext2D, heroes: HeroDraw[], W: number, H: number) {
+    const k = tune.edgeArrows; if (!k) return;
+    const s = Math.max(14, this.T * 0.22) * k, dpr = W / Math.max(1, this.cv.clientWidth || W);
+    // keep clear of the hearts bar along the top and the buttons in the bottom corners
+    const L = s * 1.8, R = W - s * 1.8, T = Math.max(s * 1.8, 120 * dpr), B = H - Math.max(s * 2.2, 70 * dpr);
+    const cx = (L + R) / 2, cy = (T + B) / 2;
+    const placed: { x: number; y: number }[] = [];
+    for (const hd0 of heroes) {
+      if (hd0.id === this.opts.myHeroId) continue;
+      const x = this.sx(hd0.x, hd0.y), y = this.sy(hd0.x, hd0.y) - this.U * 0.5;
+      if (x > -this.T * 0.3 && x < W + this.T * 0.3 && y > -this.U && y < H + this.U * 0.5) continue;   // on screen: no marker
+      const dx = x - cx, dy = y - cy;
+      const t = Math.min((R - cx) / Math.max(1e-6, Math.abs(dx)), (B - cy) / Math.max(1e-6, Math.abs(dy)));
+      let px = cx + dx * t, py = cy + dy * t;
+      // two friends the same way: slide along the edge so both markers show
+      const alongX = Math.abs(py - T) < 1 || Math.abs(py - B) < 1;
+      for (let n = 0; n < 8 && placed.some(p => Math.hypot(p.x - px, p.y - py) < s * 3.4); n++) {
+        if (alongX) px = Math.max(L, Math.min(R, px + (px > cx ? -1 : 1) * s * 3.4)); else py = Math.max(T, Math.min(B, py + (py > cy ? -1 : 1) * s * 3.4));
+      }
+      placed.push({ x: px, y: py });
+      const ang = Math.atan2(y - py, x - px);
+      const m = this.member(hd0.id), color = m ? hd.HERO_COLORS[m.color] : '#ffffff', ghost = !!(hd0.flags & HF.ghost);
+      const pulse = 1 + Math.sin(performance.now() / 260) * 0.06;
+      ctx.save();
+      ctx.translate(px, py);
+      ctx.globalAlpha = ghost ? 0.6 : 0.95;
+      // the pointer
+      ctx.save(); ctx.rotate(ang); ctx.scale(pulse, pulse);
+      ctx.beginPath(); ctx.moveTo(s * 1.55, 0); ctx.lineTo(s * 0.7, -s * 0.6); ctx.lineTo(s * 0.7, s * 0.6); ctx.closePath();
+      ctx.fillStyle = color; ctx.strokeStyle = '#1a1226'; ctx.lineWidth = Math.max(2, s * 0.14); ctx.stroke(); ctx.fill();
+      ctx.restore();
+      // the bubble with their first letter (or a ghost)
+      ctx.beginPath(); ctx.arc(0, 0, s, 0, Math.PI * 2);
+      ctx.fillStyle = '#1a1226'; ctx.fill();
+      ctx.lineWidth = Math.max(2, s * 0.18); ctx.strokeStyle = color; ctx.stroke();
+      ctx.fillStyle = '#ffffff'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.font = `bold ${Math.round(s * 1.05)}px system-ui, sans-serif`;
+      ctx.fillText(ghost ? '👻' : (m?.name || '?').slice(0, 1).toUpperCase(), 0, s * 0.05);
+      // name and distance, on the side away from the edge
+      const ly = py < H / 2 ? s * 1.9 : -s * 1.7;
+      ctx.font = `bold ${Math.round(s * 0.62)}px system-ui, sans-serif`;
+      ctx.lineWidth = Math.max(3, s * 0.2); ctx.strokeStyle = 'rgba(15,10,25,.85)';
+      const label = m?.name || '';
+      ctx.strokeText(label, 0, ly); ctx.fillText(label, 0, ly);
+      ctx.restore();
+    }
   }
 
   // ---- exploring: fog of war over places nobody has seen yet (kids only), and the mini-map

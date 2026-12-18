@@ -690,6 +690,38 @@ That sets the direction for A5:
   an artist or an image model and cleaned up, or rendered from 3D chibi models with a painted shader.
   Try one hero (the warrior) all three ways before committing.
 
+**Updated (Dan, 2026-12-18, later): aim between today's look and Stardew Valley, keeping the high
+resolution.** This narrows the Ragnarok/Dragon Quest decision above toward something cosier and more
+hand-made. From Stardew Valley we take the feel, not the designs or the pixels:
+- **Warm, cosy, hand-crafted:** every surface looks painted by a person, with a soft, slightly
+  desaturated earthy base (moss greens, warm stone, honey wood) and bright colour kept for heroes, loot,
+  magic and food. Nothing glossy or plastic.
+- **Pixel-art discipline, at HD size:** clean readable shapes, a limited palette per material, crisp
+  1-to-2-pixel-equivalent dark outlines in a deep colour (never pure black), dithered or stepped shading
+  rather than smooth gradients. Drawn at 1080p and 4K sizes, so it reads as "painted pixel art", never
+  blurry upscaled pixels.
+- **Texture everywhere:** grass tufts, wood grain, stone chips, cobbles, flowers and pebbles scattered
+  on floors; walls with visible bricks, beams and plaster. Lots of small cosy detail (barrels, sacks,
+  lanterns, plants in pots) instead of empty floors.
+- **Characters:** stay chibi (about 2 heads tall), with Stardew-style simple faces (dot or small oval
+  eyes, tiny mouths, rosy cheeks) and clear clothes colours; less exaggerated than today's big-eye style.
+  Gear still layers on top.
+- **Lighting:** warm lantern and fire glow, gentle day and night tint, soft shadows; cosy rather than
+  dramatic. Steps A1 (light) and A2 (materials) carry most of the change.
+- Still our own designs only: no Stardew characters, crops, tiles or UI copied or imitated closely.
+
+**Rolling it out in parallel: players pick the style.** The new look ships alongside the current one,
+not instead of it:
+- A **Look** setting on each device (Classic / Cosy), saved per device, switchable any time, even in the
+  middle of a room. The GM's screen and each kid's screen can use different looks at the same table,
+  because the look only changes drawing: the map, the simulation and the network are identical.
+- This is step A0 (art seams) done first: one drawing interface per category (ground, walls, props,
+  heroes, monsters, effects, interface), with a Classic set (today's code) and a Cosy set filled in step by
+  step. Anything the Cosy set hasn't drawn yet falls back to Classic, so Cosy can ship early and improve
+  every week.
+- The harness (`tools/shot`) gets `look=classic|cosy` so every room, hero and monster is compared side by
+  side, and the playtests ask kids which they like better.
+
 ## 12. Open questions (need answers before or during milestone 1)
 
 1. **Name** of the game (and its permanent site id).

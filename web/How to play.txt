@@ -25,3 +25,11 @@ WATCHING
 - 🤖 Robot adds a robot hero that plays by itself, for testing or to fill a seat.
 
 Playing at several houses: everyone just opens the game on games.julicher.net and joins the same table.
+
+New in this version:
+- Pause: press P or the ⏸ button. Anyone at the table can pause, and anyone can start it again.
+  The Game Master can also set the game speed: 🐢 Calm, 🚶 Normal or 🐇 Zippy.
+- Between dungeon rooms there's a breather: what everyone did, the map, then time to change gear or
+  pick rewards. Press ✋ I'm ready! The next room starts when everyone is ready (or the GM says go).
+- Change your name any time: 🎒 My hero, then ✏️ next to your name. The GM can rename themselves too.
+- Arrows on the edge of the screen point to friends who are off screen.

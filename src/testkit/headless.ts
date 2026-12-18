@@ -29,6 +29,8 @@ export class HeadlessRobot {
     this.session.on('scene', (_c: unknown, _s: number, room: Room) => { this.room = room; this.snap = null; });
     this.session.on('endscene', () => { this.room = null; this.snap = null; });
     this.session.on('state', (s: Snapshot) => { this.snap = s; });
+    let readyFor = -1;                                // between rooms: ready after a moment (robots don't shop)
+    this.session.on('travel', (t: { to: number }) => { if (readyFor !== t.to) { readyFor = t.to; setTimeout(() => this.session.ready(true), 1500 + Math.random() * 2000); } });
     this.session.on('party', () => {                  // take level-up rewards straight away
       const me = this.session.party.find(p => p.id === this.hero.id);
       if (me && pendingPicks(me.prog) > 0 && !this.picking) {

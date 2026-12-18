@@ -18,6 +18,7 @@ export const TUNE_DEFS = {
   // Labels and markers
   nameSize:    { group: 'Labels', label: 'Name and text size', min: 0.4, max: 2.5, step: 0.05, def: 1 },
   names:       { group: 'Labels', label: 'Show hero names (0 off, 1 on)', min: 0, max: 1, step: 1, def: 1 },
+  edgeArrows:  { group: 'Labels', label: 'Arrows to heroes off screen (0 off)', min: 0, max: 2.5, step: 0.05, def: 1 },
   heartSize:   { group: 'Labels', label: 'Hearts under heroes', min: 0, max: 2.5, step: 0.05, def: 1 },
   barSize:     { group: 'Labels', label: 'Monster health bars', min: 0, max: 2.5, step: 0.05, def: 1 },
   bubbleSize:  { group: 'Labels', label: 'Speech bubbles', min: 0.4, max: 2.5, step: 0.05, def: 1 },

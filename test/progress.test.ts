@@ -17,7 +17,8 @@ async function until(f: () => boolean, ms = 8000) { const end = Date.now() + ms;
 // --- rules
 ok(levelForXp(0) === 1 && levelForXp(xpForLevel(2)) === 2 && levelForXp(xpForLevel(2) - 1) === 1 && levelForXp(1e9) === 20, 'experience turns into levels');
 const c1 = upgradeChoices(2, 'abc').map(u => u.id), c2 = upgradeChoices(2, 'abc').map(u => u.id);
-ok(c1.length === 3 && new Set(c1).size === 3 && c1.join() === c2.join(), 'three different upgrade choices, the same on every device');
+ok(c1.length === 4 && new Set(c1).size === 4 && c1.join() === c2.join(), 'four different upgrade choices, the same on every device');
+{ const c5 = upgradeChoices(5, 'abc').map(u => u.id); ok(c5.length === 5 && new Set(c5).size === 5, 'five to choose from on every fifth level'); }
 const bad = checkProgress({ xp: -5, picks: ['heart', 'nope'], gear: { hat: 'pads', shoes: 'iron-boots' }, bag: ['x'], pocket: ['rope', 'bomb'] }, 'ranger');
 ok(bad.xp === 0 && bad.picks.length === 0 && !bad.gear.hat && bad.gear.shoes === 'iron-boots' && bad.bag.length === 0 && bad.pocket.join() === 'rope' && bad.pet === 'hawk',
   'saved progress from a device is checked (no fake items, no picks without levels, rangers keep their hawk)');

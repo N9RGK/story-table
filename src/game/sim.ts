@@ -11,7 +11,10 @@ import { Stats, NO_STATS, randomItem, ITEMS, POCKET_ITEMS, GearPower } from './p
 export const TICK_HZ = 20;
 export const DT = 1 / TICK_HZ;
 export const HERO_SPEED = 4.2;     // tiles per second
-export const HERO_R = 0.3;         // collision half-size in tiles
+export const HERO_R = 0.3;
+/** Game speeds the GM can choose. Everything (heroes, monsters, timers) runs at this fraction of full speed. */
+export const PACES = { calm: 0.6, normal: 0.75, zippy: 1 } as const;
+export type PaceName = keyof typeof PACES;         // collision half-size in tiles
 
 // ------------------------------------------------------------------ inputs
 
@@ -126,17 +129,39 @@ function blocked(room: Room, x: number, y: number, r: number, fly = false) {
   return solidAt(room, x - r, y - r, fly) || solidAt(room, x + r, y - r, fly) || solidAt(room, x - r, y + r, fly) || solidAt(room, x + r, y + r, fly);
 }
 
-/** Moves a body with collision, sliding along walls. */
-export function moveBody(room: Room, b: { x: number; y: number }, dx: number, dy: number, r: number, fly = false) {
+/** Moves a body with collision, sliding along walls. With `assist`, a body that bumps the corner of a chest,
+ *  rock or wall is nudged sideways around it (like most action games), so nobody snags on edges. */
+export function moveBody(room: Room, b: { x: number; y: number }, dx: number, dy: number, r: number, fly = false, assist = false) {
   // Split big moves so fast things can't pass through walls.
   const steps = Math.max(1, Math.ceil(Math.max(Math.abs(dx), Math.abs(dy)) / 0.25));
   let hit = false;
   for (let s = 0; s < steps; s++) {
     const sx = dx / steps, sy = dy / steps;
-    if (sx) { if (!blocked(room, b.x + sx, b.y, r, fly)) b.x += sx; else hit = true; }
-    if (sy) { if (!blocked(room, b.x, b.y + sy, r, fly)) b.y += sy; else hit = true; }
+    if (sx) {
+      if (!blocked(room, b.x + sx, b.y, r, fly)) b.x += sx;
+      else { hit = true; if (assist && Math.abs(sy) < Math.abs(sx) * 0.5) slideAround(room, b, sx, 0, r, fly); }
+    }
+    if (sy) {
+      if (!blocked(room, b.x, b.y + sy, r, fly)) b.y += sy;
+      else { hit = true; if (assist && Math.abs(sx) < Math.abs(sy) * 0.5) slideAround(room, b, 0, sy, r, fly); }
+    }
   }
   return hit;
+}
+
+/** Blocked going (sx, sy): look a little to each side for an opening and drift toward the nearer one. */
+function slideAround(room: Room, b: { x: number; y: number }, sx: number, sy: number, r: number, fly: boolean) {
+  const len = Math.abs(sx || sy);
+  for (let off = 0.05; off <= 0.5; off += 0.05)
+    for (const sgn of [1, -1]) {
+      const ox = sx ? 0 : off * sgn, oy = sx ? off * sgn : 0;
+      if (!blocked(room, b.x + ox + sx, b.y + oy + sy, r, fly) && !blocked(room, b.x + ox, b.y + oy, r, fly)) {
+        const n = Math.min(len, off);
+        const nx = b.x + (sx ? 0 : n * sgn), ny = b.y + (sx ? n * sgn : 0);
+        if (!blocked(room, nx, ny, r, fly)) { b.x = nx; b.y = ny; }
+        return;
+      }
+    }
 }
 
 export function stepHero(room: Room, h: { x: number; y: number; face: number; moving: boolean; dash?: HeroState['dash']; ghost?: boolean; speedMul?: number },
@@ -148,6 +173,8 @@ export function stepHero(room: Room, h: { x: number; y: number; face: number; mo
     h.moving = true;
     return;
   }
+  // Somehow inside something solid (a spawn on a crate, a block pushed onto us): pop out to the nearest free spot.
+  if (blocked(room, h.x, h.y, HERO_R)) { const f = freeSpot(room, h.x, h.y); h.x = f.x; h.y = f.y; }
   let { mx, my } = inp;
   const len = Math.hypot(mx, my);
   if (len > 1) { mx /= len; my /= len; }
@@ -155,7 +182,7 @@ export function stepHero(room: Room, h: { x: number; y: number; face: number; mo
   if (!h.moving) return;
   if (Math.abs(mx) > 0.2) h.face = mx < 0 ? -1 : 1;
   const sp = HERO_SPEED * (h.speedMul ?? 1) * (h.ghost ? 0.8 : 1);
-  moveBody(room, h, mx * sp * dt, my * sp * dt, HERO_R);
+  moveBody(room, h, mx * sp * dt, my * sp * dt, HERO_R, false, true);
 }
 
 /** Finds the nearest free spot to (x, y) for a body of half-size r. */
@@ -174,6 +201,9 @@ export function freeSpot(room: Room, x: number, y: number, r = HERO_R) {
 const BREAKABLE = new Set(['barrel', 'crate', 'pot', 'bush', 'rubble']);
 
 export class World {
+  /** How fast the game runs: 1 = full speed. The GM picks it (younger kids like it calmer). Changes live. */
+  pace = 1;                    // the table sets this (see PACES)
+  get dt() { return DT * this.pace; }
   heroes = new Map<string, HeroState>();
   inputs = new Map<string, Input>();
   monsters: MonsterState[] = [];
@@ -288,15 +318,15 @@ export class World {
 
   private stepHero(h: HeroState, ev: SimEvent[]) {
     const inp = this.inputs.get(h.id) || NO_INPUT;
-    h.inv = Math.max(0, h.inv - DT); h.shield = Math.max(0, h.shield - DT);
-    h.emoteT = Math.max(0, h.emoteT - DT);
-    for (let i = 0; i < BUTTONS; i++) h.cd[i] = Math.max(0, h.cd[i] - DT);
+    h.inv = Math.max(0, h.inv - this.dt); h.shield = Math.max(0, h.shield - this.dt);
+    h.emoteT = Math.max(0, h.emoteT - this.dt);
+    for (let i = 0; i < BUTTONS; i++) h.cd[i] = Math.max(0, h.cd[i] - this.dt);
     if (h.stats.regen > 0 && !h.ghost && h.hp < h.maxHp) {
-      h.regenT += DT * h.stats.regen;
+      h.regenT += this.dt * h.stats.regen;
       if (h.regenT >= 10) { h.regenT = 0; h.hp++; ev.push({ k: 'heal', id: h.id }); }
     }
     if (h.hawk && !h.ghost) {                // the Ranger's hawk dive-pecks the nearest monster now and then
-      h.hawkT -= DT;
+      h.hawkT -= this.dt;
       if (h.hawkT <= 0) {
         h.hawkT = 3.5;
         let best: MonsterState | null = null, bd = 4.5;
@@ -305,17 +335,17 @@ export class World {
       }
     }
     if (Math.hypot(inp.mx, inp.my) > 0.3) { const l = Math.hypot(inp.mx, inp.my); h.ax = inp.mx / l; h.ay = inp.my / l; }
-    h.slow = Math.max(0, h.slow - DT); h.lockedT = Math.max(0, h.lockedT - DT); h.vanish = Math.max(0, h.vanish - DT);
-    if (h.berserk > 0) { h.berserk -= DT; if (h.berserk <= 0) { h.scrawny = 4; ev.push({ k: 'scrawny', id: h.id }); } }
-    else if (h.scrawny > 0) h.scrawny = Math.max(0, h.scrawny - DT);
+    h.slow = Math.max(0, h.slow - this.dt); h.lockedT = Math.max(0, h.lockedT - this.dt); h.vanish = Math.max(0, h.vanish - this.dt);
+    if (h.berserk > 0) { h.berserk -= this.dt; if (h.berserk <= 0) { h.scrawny = 4; ev.push({ k: 'scrawny', id: h.id }); } }
+    else if (h.scrawny > 0) h.scrawny = Math.max(0, h.scrawny - this.dt);
     const stuck = h.frozen > 0 || h.ash > 0;
-    if (h.frozen > 0) { h.frozen -= DT; if (h.frozen <= 0) ev.push({ k: 'unfreeze', id: h.id }); }
-    if (h.ash > 0) h.ash -= DT;
+    if (h.frozen > 0) { h.frozen -= this.dt; if (h.frozen <= 0) ev.push({ k: 'unfreeze', id: h.id }); }
+    if (h.ash > 0) h.ash -= this.dt;
     const before = { x: h.x, y: h.y };
     if (!stuck) {
       const sm = h.speedMul; if (h.slow > 0) h.speedMul *= 0.45;
       if (h.berserk > 0) h.speedMul *= 1.25; else if (h.scrawny > 0) h.speedMul *= 0.75;
-      stepHero(this.room, h, inp, DT);
+      stepHero(this.room, h, inp, this.dt);
       h.speedMul = sm;
       this.pushBlocks(h, inp, before, ev);
       this.tryGate(h, inp, ev);
@@ -459,7 +489,7 @@ export class World {
   private stepProjectiles(ev: SimEvent[]) {
     const keep: Projectile[] = [];
     for (const p of this.projectiles) {
-      p.life -= DT;
+      p.life -= this.dt;
       if (p.kind === 'missile') {      // a gentle homing curve
         let best: MonsterState | null = null, bd = 4;
         for (const m of this.monsters) if (m.hp > 0 && m.kind !== 'chicken') { const d = Math.hypot(m.x - p.x, m.y - p.y); if (d < bd) { bd = d; best = m; } }
@@ -469,7 +499,7 @@ export class World {
         }
       }
       const owner = this.heroes.get(p.owner);
-      const hitWall = moveBody(this.room, p, p.vx * DT, p.vy * DT, 0.08, true);
+      const hitWall = moveBody(this.room, p, p.vx * this.dt, p.vy * this.dt, 0.08, true);
       let hit = hitWall || p.life <= 0;
       if (!hit) for (const m of this.monsters) {
         if (m.hp > 0 && Math.hypot(m.x - p.x, m.y - 0.2 - p.y) < (m.boss ? 0.75 : 0.5)) {
@@ -565,14 +595,14 @@ export class World {
 
   private stepMonster(m: MonsterState, ev: SimEvent[]) {
     const st = STATS[m.kind];
-    m.hitT = Math.max(0, m.hitT - DT);
+    m.hitT = Math.max(0, m.hitT - this.dt);
     const R = m.boss ? 0.45 : 0.3;
     if (m.kx || m.ky) {
-      moveBody(this.room, m, m.kx * DT, m.ky * DT, R, m.kind === 'bat');
+      moveBody(this.room, m, m.kx * this.dt, m.ky * this.dt, R, m.kind === 'bat');
       m.kx *= 0.75; m.ky *= 0.75;
       if (Math.abs(m.kx) + Math.abs(m.ky) < 0.05) m.kx = m.ky = 0;
     }
-    if (m.frozen > 0) { m.frozen -= DT; return; }
+    if (m.frozen > 0) { m.frozen -= this.dt; return; }
     if (m.state === 'disguised') {                     // a mimic pretending to be a chest, until someone gets close
       for (const h of this.heroes.values()) if (!h.ghost && Math.hypot(h.x - m.x, h.y - m.y) < 1.25) { m.state = 'chase'; ev.push({ k: 'mimic', i: m.i }); break; }
       return;
@@ -580,12 +610,12 @@ export class World {
 
     // Runaways (tiny goblins) and startled chickens.
     if (m.state === 'flee') {
-      m.life -= DT;
+      m.life -= this.dt;
       const near = this.nearestHero(m, 99);
       let dx = this.r() - 0.5, dy = this.r() - 0.5;
       if (near) { const d = Math.hypot(m.x - near.x, m.y - near.y) || 1; dx = (m.x - near.x) / d + dx * 0.6; dy = (m.y - near.y) / d + dy * 0.6; }
       const l = Math.hypot(dx, dy) || 1;
-      moveBody(this.room, m, dx / l * st.speed * 1.2 * DT, dy / l * st.speed * 1.2 * DT, R, m.kind === 'bat');
+      moveBody(this.room, m, dx / l * st.speed * 1.2 * this.dt, dy / l * st.speed * 1.2 * this.dt, R, m.kind === 'bat');
       if (Math.abs(dx) > 0.1) m.face = dx < 0 ? -1 : 1;
       if (m.life <= 0) {
         if (m.tiny) { m.hp = 0; ev.push({ k: 'escape', i: m.i }); }      // runaway goblins vanish
@@ -597,7 +627,7 @@ export class World {
     const target = m.kind === 'chicken' ? null : this.nearestHero(m, m.state === 'wander' ? 6.5 : 11);
     if (m.state === 'wander') {
       if (target) { m.state = 'chase'; return; }
-      if (m.t > 0) { m.t -= DT; return; }
+      if (m.t > 0) { m.t -= this.dt; return; }
       const dx = m.tx - m.x, dy = m.ty - m.y, d = Math.hypot(dx, dy);
       if (d < 0.1) {
         m.t = 0.5 + this.r() * 2;
@@ -605,7 +635,7 @@ export class World {
         m.tx = m.x + Math.cos(a) * dist; m.ty = m.y + Math.sin(a) * dist;
         return;
       }
-      const sp = st.speed * 0.6 * DT;
+      const sp = st.speed * 0.6 * this.dt;
       if (moveBody(this.room, m, (dx / d) * Math.min(sp, d), (dy / d) * Math.min(sp, d), R, m.kind === 'bat')) { m.tx = m.x; m.ty = m.y; }
       if (Math.abs(dx) > 0.05) m.face = dx < 0 ? -1 : 1;
       return;
@@ -621,19 +651,19 @@ export class World {
       let vx = dx / d, vy = dy / d;
       if (m.kind === 'bat') { vx += Math.sin(this.tick * 0.7 + m.i * 3) * 0.9; vy += Math.cos(this.tick * 0.6 + m.i) * 0.9; }
       const l = Math.hypot(vx, vy) || 1;
-      if (moveBody(this.room, m, vx / l * sp * DT, vy / l * sp * DT, R, m.kind === 'bat')) {
+      if (moveBody(this.room, m, vx / l * sp * this.dt, vy / l * sp * this.dt, R, m.kind === 'bat')) {
         // Bumped a wall: sidestep.
-        moveBody(this.room, m, -vy / l * sp * DT * (m.i % 2 ? 1 : -1), vx / l * sp * DT * (m.i % 2 ? 1 : -1), R, m.kind === 'bat');
+        moveBody(this.room, m, -vy / l * sp * this.dt * (m.i % 2 ? 1 : -1), vx / l * sp * this.dt * (m.i % 2 ? 1 : -1), R, m.kind === 'bat');
       }
     } else if (m.state === 'windup') {
-      m.t -= DT;
+      m.t -= this.dt;
       if (m.t <= 0) {
         if (d < range + 0.35) this.hurt(target, m.boss ? 2 : 1, dx / d, dy / d, ev);
         if (m.boss) for (const h of this.heroes.values()) if (h !== target && Math.hypot(h.x - m.x, h.y - m.y) < range + 0.35) this.hurt(h, 1, (h.x - m.x), (h.y - m.y), ev);
         m.state = 'recover'; m.t = 0.9;
       }
     } else if (m.state === 'recover') {
-      m.t -= DT;
+      m.t -= this.dt;
       if (m.t <= 0) m.state = 'chase';
     }
   }
@@ -687,7 +717,7 @@ export class World {
     const pushing = (dx || dy) && Math.hypot(h.x - before.x, h.y - before.y) < 0.02;
     const bi = pushing ? this.room.blocks.findIndex(b => Math.floor(h.x + dx * (HERO_R + 0.35)) === b.x && Math.floor(h.y + dy * (HERO_R + 0.35)) === b.y) : -1;
     if (bi < 0) { h.pushT = 0; return; }
-    h.pushT += DT;
+    h.pushT += this.dt;
     if (h.pushT < 0.3) return;
     h.pushT = 0;
     const b = this.room.blocks[bi], nx = b.x + dx, ny = b.y + dy;
@@ -718,7 +748,7 @@ export class World {
     }
     if (on !== this.lastPlates) { this.lastPlates = on; ev.push({ k: 'plate', on, of: r.plates.length }); }
     // All plates held together for a moment opens the gate for good (teamwork!).
-    this.platesHeldT = on === r.plates.length ? this.platesHeldT + DT : 0;
+    this.platesHeldT = on === r.plates.length ? this.platesHeldT + this.dt : 0;
     if (this.platesHeldT > 0.8) this.openGate();
   }
 
@@ -758,12 +788,12 @@ export class World {
     // A friend standing next to a ghost brings them back.
     for (const g of ghosts) {
       const friend = hs.some(h => !h.ghost && Math.hypot(h.x - g.x, h.y - g.y) < 1.3);
-      g.revive = friend ? g.revive + DT : Math.max(0, g.revive - DT * 0.5);
+      g.revive = friend ? g.revive + this.dt : Math.max(0, g.revive - this.dt * 0.5);
       if (g.revive >= 1.5) { g.ghost = false; g.hp = Math.ceil(g.maxHp / 2); g.inv = 1.5; g.revive = 0; ev.push({ k: 'rev', id: g.id }); }
     }
     // Everyone's a ghost: after a moment the whole party bounces back.
     if (ghosts.length === hs.length) {
-      this.allGhostT += DT;
+      this.allGhostT += this.dt;
       if (this.allGhostT > 3) {
         this.allGhostT = 0;
         for (const h of hs) { h.ghost = false; h.hp = h.maxHp; h.inv = 2; const s = freeSpot(this.room, this.room.spawns[0].x, this.room.spawns[0].y); h.x = s.x; h.y = s.y; }
@@ -785,6 +815,8 @@ export interface Snapshot {
   g: number[];                               // gone (smashed) prop indexes
   c: number[];                               // open chests
   z: { o: number; l: number[]; b: [number, number][]; t: number[] };   // puzzle: gate open, levers flipped, block tiles, traps fired
+  v?: number;                                // game pace in hundredths (kids predict their own hero at this speed)
+  pz?: number;                               // 1 while the game is paused
 }
 export const HF = { moving: 1, ghost: 2, inv: 4, shield: 8, dash: 16, frozen: 32, ash: 64, slow: 128, berserk: 256, scrawny: 512, vanish: 1024 };
 export const MF = { hit: 1, windup: 2, frozen: 4, boss: 8, tiny: 16, flee: 32, disguised: 64 };
@@ -805,6 +837,7 @@ export function snapshot(w: World): Snapshot {
     g: [...w.room.gone!],
     c: [...w.opened],
     z: { o: w.room.gateOpen ? 1 : 0, l: w.levers.map(v => (v ? 1 : 0)), b: w.room.blocks.map(b => [b.x, b.y] as [number, number]), t: w.trapsFired.map(v => (v ? 1 : 0)) },
+    v: Math.round(w.pace * 100),
   };
 }
 

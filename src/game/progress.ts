@@ -113,16 +113,24 @@ export const UPGRADES: Upgrade[] = [
   { id: 'haste', name: 'Quicker buttons', icon: '⚡', says: 'Your buttons come back quicker!', stats: { haste: 1 } },
   { id: 'luck', name: 'Lucky dice', icon: '🍀', says: 'Your dice rolls get a little luckier!', stats: { luck: 1 } },
   { id: 'speed', name: 'Zoomy feet', icon: '👟', says: 'You run faster!', stats: { speed: 0.1 } },
+  { id: 'regen', name: 'Healing sprout', icon: '🌱', says: 'Your hearts slowly grow back by themselves!', stats: { regen: 1 } },
+  { id: 'sneak', name: 'Sneaky steps', icon: '🐾', says: 'Monsters notice you later. Shhh!', stats: { sneak: 1 } },
+  { id: 'lion', name: 'Lion heart', icon: '🦁', says: 'Brave and tough: a heart, and a little healing too!', stats: { hearts: 1, regen: 0.5 } },
+  { id: 'mighty', name: 'Mighty muscles', icon: '🔨', says: 'Huge hits! (You\'re a tiny bit slower.)', stats: { power: 1.5, speed: -0.05 } },
+  { id: 'whirl', name: 'Whirlwind', icon: '🌪️', says: 'Quick buttons AND quick feet!', stats: { haste: 0.6, speed: 0.06 } },
+  { id: 'clover', name: 'Four-leaf clover', icon: '☘️', says: 'Luck and a spring in your step!', stats: { luck: 1, speed: 0.04 } },
 ];
 export const UPGRADE = new Map(UPGRADES.map(u => [u.id, u]));
 
-/** Three choices for a level-up, different each level but the same on every device. */
+/** How many rewards to choose from at a level: four, and five on every fifth level. */
+export const choiceCount = (level: number) => (level % 5 === 0 ? 5 : 4);
+/** The choices for a level-up, different each level but the same on every device. */
 export function upgradeChoices(level: number, heroId: string): Upgrade[] {
   let h = level * 7919;
   for (const ch of heroId) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
   const list = [...UPGRADES];
   const out: Upgrade[] = [];
-  while (out.length < 3) { out.push(list.splice(h % list.length, 1)[0]); h = (h * 1103515245 + 12345) >>> 0; }
+  while (out.length < Math.min(list.length + out.length, choiceCount(level))) { out.push(list.splice(h % list.length, 1)[0]); h = (h * 1103515245 + 12345) >>> 0; }
   return out;
 }
 

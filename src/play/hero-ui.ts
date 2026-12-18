@@ -88,17 +88,46 @@ export function pickUpgrade(me: PartyMember, onPick: (u: Upgrade) => void) {
   const level = me.prog.picks.length + 2;
   const choices = upgradeChoices(level, me.id);
   say(`Pick a reward! ${choices.map(c => c.name).join(', or ')}.`, Pri.Important);
+  sfx('fanfare', 0.7, 1.2);
+  // Never a trap: tap a reward, press 1-5, or "Later" / Escape / tapping outside closes it (the ⭐ comes back).
+  const close = () => { m.remove(); removeEventListener('keydown', key, true); };
+  const choose = (u: Upgrade) => { sfx('revive'); sfx('cheer', 0.6); say(u.says, Pri.Important); close(); onPick(u); };
+  const key = (e: KeyboardEvent) => {
+    const n = Number(e.key);
+    if (n >= 1 && n <= choices.length) { e.preventDefault(); e.stopPropagation(); choose(choices[n - 1]); }
+    else if (e.key === 'Escape') { e.preventDefault(); close(); }
+  };
+  addEventListener('keydown', key, true);
   const m = modal('pick',
-    h('b', { class: 'lv-big' }, '⭐ Pick a reward! ⭐'),
-    h('div', { class: 'pick-row' }, ...choices.map(u =>
-      h('button', { class: 'pick-card', onclick: () => { sfx('revive'); say(u.says, Pri.Important); onPick(u); m.remove(); } },
-        h('span', { class: 'pick-icon' }, u.icon), h('b', {}, u.name)))),
-    h('button', { class: 'tiny', onclick: () => m.remove() }, 'Later'));
+    h('div', { class: 'pick-rays' }),
+    h('b', { class: 'lv-big pick-title' }, `⭐ Level ${level}! Pick a reward! ⭐`),
+    h('div', { class: 'pick-row' }, ...choices.map((u, i) =>
+      h('button', { class: 'pick-card', style: `animation-delay:${0.08 * i}s`, onclick: () => choose(u), title: u.says },
+        h('span', { class: 'pick-icon' }, u.icon), h('b', {}, u.name), h('small', {}, u.says), h('kbd', {}, String(i + 1))))),
+    h('button', { class: 'tiny', onclick: close }, 'Later'));
+  m.addEventListener('pointerdown', e => { if (e.target === m) close(); });
 }
 
 /** "My hero": level, gear, bag, pocket, and giving things to friends. */
+/** The hero's name with a ✏️ to change it (typing right there, Enter or ✔ to keep it). */
+function nameLine(name: string, lv: number, rename?: (n: string) => void): HTMLElement {
+  const line = h('div', { class: 'name-line' });
+  const show = (n: string) => line.replaceChildren(h('b', { class: 'lv-big' }, `${n} ★ ${lv}`),
+    rename ? h('button', { class: 'tiny', title: 'Change your name', onclick: () => edit(n) }, '✏️') : '');
+  const edit = (n: string) => {
+    const input = h('input', { class: 'name-input', value: n, maxLength: 16, autocomplete: 'off', spellcheck: false });
+    const done = () => { const v = input.value.trim(); if (v && v !== n) { rename!(v); say(`Hello, ${v}!`, Pri.Important); show(v); } else show(n); };
+    input.addEventListener('keydown', e => { if (e.key === 'Enter') done(); if (e.key === 'Escape') show(n); e.stopPropagation(); });
+    line.replaceChildren(input, h('button', { class: 'tiny', title: 'Keep this name', onclick: done }, '✔'));
+    input.focus(); input.select();
+  };
+  show(name);
+  return line;
+}
+
 export function myHeroPanel(me: PartyMember, friends: PartyMember[], act: {
   wear: (bag: number) => void; use: (pocket: number) => void; gift: (from: { bag?: number; slot?: string; pocket?: number }, to: string) => void; pick: () => void;
+  rename?: (name: string) => void;
 }) {
   const p: HeroProgress = me.prog;
   const lv = levelForXp(p.xp), lo = xpForLevel(lv), hi = xpForLevel(lv + 1);
@@ -116,7 +145,7 @@ export function myHeroPanel(me: PartyMember, friends: PartyMember[], act: {
     h('button', { class: 'inv-icon', title: itemName(id), onclick: () => tell(id) }, itemIcon(id)), h('small', {}, itemName(id)), ...extra);
   const m = modal('hero',
     h('div', { class: 'hero-head' }, heroPortrait(me.cls, me.color, 6, 0, p.gear, me.kind),
-      h('div', {}, h('b', { class: 'lv-big' }, `${me.name} ★ ${lv}`),
+      h('div', {}, nameLine(me.name, lv, act.rename),
         h('div', { class: 'xpbar' }, h('i', { style: `width:${Math.min(100, ((p.xp - lo) / Math.max(1, hi - lo)) * 100)}%` })),
         h('small', { class: 'muted' }, `${p.xp - lo} / ${hi - lo} to level ${lv + 1}`),
         pendingPicks(p) > 0 ? h('button', { class: 'btn', onclick: () => { m.remove(); act.pick(); } }, '⭐ Pick your level-up reward!') : null)),
