@@ -13,6 +13,8 @@ const FOES: Record<Theme, MonsterKind[]> = {
   dungeon: ['kobold', 'skeleton', 'rat', 'slime', 'bat'],
   cave: ['bat', 'slime', 'kobold', 'goblin', 'rat'],
   forest: ['goblin', 'rat', 'bat', 'kobold', 'slime'],
+  desert: ['goblin', 'skeleton', 'rat', 'bat', 'kobold'],
+  mountain: ['goblin', 'bat', 'kobold', 'skeleton', 'slime'],
 };
 const INTROS = [
   'You step inside. It smells like old socks and adventure.', 'Shhh... did something just move?', 'Torches flicker. Somebody lit these recently...',
@@ -79,12 +81,12 @@ class Grid {
 }
 
 export interface Result { ok: boolean; msg: string; }
-export type SuggestKind = 'monsters' | 'treasure' | 'trap' | 'secret' | 'puzzle' | 'ambush' | 'story' | 'teleport' | 'sign' | 'decor';
+export type SuggestKind = 'monsters' | 'treasure' | 'trap' | 'secret' | 'puzzle' | 'ambush' | 'story' | 'teleport' | 'sign' | 'decor' | 'river';
 export const SUGGESTIONS: { kind: SuggestKind; icon: string; label: string }[] = [
   { kind: 'monsters', icon: '👹', label: 'Monsters' }, { kind: 'treasure', icon: '💰', label: 'Treasure' }, { kind: 'trap', icon: '⚠️', label: 'A trap' },
   { kind: 'secret', icon: '🧱', label: 'Secret room' }, { kind: 'puzzle', icon: '🚪', label: 'Gate puzzle' }, { kind: 'ambush', icon: '😱', label: 'Ambush' },
   { kind: 'story', icon: '📜', label: 'Story spots' }, { kind: 'teleport', icon: '🌀', label: 'Teleporters' }, { kind: 'sign', icon: '🪧', label: 'Sign or friend' },
-  { kind: 'decor', icon: '🕯️', label: 'Torches and stuff' },
+  { kind: 'decor', icon: '🕯️', label: 'Torches and stuff' }, { kind: 'river', icon: '🌊', label: 'A river' },
 ];
 
 /** Adds one suggested thing to the map (changes it in place). */
@@ -223,11 +225,33 @@ export function suggest(m: RoomMap, kind: SuggestKind, theme: Theme, seed = Date
       if (r() < 0.5) g.add('sign', p, { text: pick(SIGNS) }); else g.add('npc', p, { text: pick(NPCS) });
       return { ok: true, msg: 'Added someone (or something) to talk to. Click it to change what it says.' };
     }
+    case 'river': {
+      // a winding band of water across the room, at right angles to the way through, with a bridge where the path crosses
+      if (!path.length) return { ok: false, msg: 'Put in an exit first, so the river can cross the way through (with a bridge).' };
+      const across = Math.abs(m.exit!.x - m.start.x) >= Math.abs(m.exit!.y - m.start.y);   // walking mostly left-right: the river runs top-bottom
+      const len = across ? m.w : m.h, c0 = Math.round(len * (0.35 + r() * 0.3)), ph = r() * 6.28, wide = r() < 0.5 ? 3 : 2;
+      let n = 0;
+      const pathSet = new Set(path.map(p => p.x + ',' + p.y));
+      for (let t = 1; t < (across ? m.h : m.w) - 1; t++) {
+        const c = Math.round(c0 + Math.sin(t * 0.33 + ph) * 2 + Math.sin(t * 0.11 + ph * 2) * 1.2);
+        for (let k = 0; k < wide; k++) {
+          const x = across ? c + k : t, y = across ? t : c + k;
+          if (x < 1 || y < 1 || x > m.w - 2 || y > m.h - 2 || g.ch(x, y) !== '.' || !g.empty(x, y)) continue;
+          g.set(x, y, pathSet.has(x + ',' + y) ? '=' : '~'); n++;
+        }
+      }
+      // make the bridge at least two wide, and check the way through still works
+      for (const p of path) if (g.ch(p.x, p.y) === '=') for (const [dx, dy] of across ? [[0, 1], [0, -1]] : [[1, 0], [-1, 0]]) if (g.ch(p.x + dx, p.y + dy) === '~') { g.set(p.x + dx, p.y + dy, '='); break; }
+      if (!n) return { ok: false, msg: 'No open floor for a river to run through.' };
+      if (!g.path().length) return { ok: false, msg: 'The river blocked the way through. Undo and paint a bridge.' };
+      return { ok: true, msg: 'Added a river with a bridge where the way crosses it. Paint 🌉 Bridge for more crossings.' };
+    }
     case 'decor': {
       const walls = g.floorTiles((x, y) => g.empty(x, y) && g.nearWall(x, y) && !onPath.has(x + ',' + y));
       let n = 0;
       const want = Math.max(4, Math.round(walls.length / 14));
-      const kinds: PropKind[] = theme === 'forest' ? ['bush', 'mushroom', 'rubble', 'barrel'] : theme === 'cave' ? ['rubble', 'mushroom', 'pot', 'barrel'] : ['barrel', 'crate', 'pot', 'rubble'];
+      const kinds: PropKind[] = theme === 'forest' ? ['bush', 'mushroom', 'rubble', 'barrel'] : theme === 'cave' ? ['rubble', 'mushroom', 'pot', 'barrel']
+        : theme === 'desert' ? ['pot', 'rubble', 'crate', 'pot'] : theme === 'mountain' ? ['rubble', 'bush', 'barrel', 'crate'] : ['barrel', 'crate', 'pot', 'rubble'];
       for (let k = 0; k < want && walls.length; k++) {
         const p = walls.splice(Math.floor(r() * walls.length), 1)[0];
         m.props.push({ kind: k % 3 === 0 && theme !== 'forest' ? 'torch' : pick(kinds), x: p.x, y: p.y }); n++;

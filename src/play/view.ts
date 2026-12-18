@@ -40,7 +40,7 @@ export class RoomView {
   private cv: HTMLCanvasElement;
   private ctx: CanvasRenderingContext2D;
   private snaps: { at: number; s: Snapshot }[] = [];
-  private me?: { x: number; y: number; face: number; moving: boolean; dash: HeroState['dash']; ghost: boolean; speedMul: number };
+  private me?: { x: number; y: number; face: number; moving: boolean; dash: HeroState['dash']; ghost: boolean; speedMul: number; kind?: string };
   private myState?: HeroDraw;
   private keys = new Set<string>();
   private stick: { id: number; ox: number; oy: number; x: number; y: number } | null = null;
@@ -166,8 +166,9 @@ export class RoomView {
     if (mine) {
       const sx = mine[1] / 100, sy = mine[2] / 100, flags = mine[4];
       this.myState = { id: mine[0], x: sx, y: sy, face: mine[3], flags, hp: mine[5], maxHp: mine[6], emote: mine[7], emoteT: mine[8] / 10, revive: mine[9] / 10, gold: mine[10], cd: mine[11] };
-      if (!this.me) this.me = { x: sx, y: sy, face: mine[3], moving: false, dash: null, ghost: false, speedMul: 1 };
+      if (!this.me) this.me = { x: sx, y: sy, face: mine[3], moving: false, dash: null, ghost: false, speedMul: 1, kind: this.member(mine[0])?.kind };
       else {
+        this.me.kind = this.member(mine[0])?.kind;
         this.me.ghost = !!(flags & HF.ghost);
         const mem = this.member(mine[0]);
         if (mem) this.me.speedMul = 1 + Math.max(-0.5, Math.min(0.6, statsOf(mem.prog).speed + (KIND_PERKS[mem.kind || 'human'].speed || 0)));
@@ -823,13 +824,16 @@ export class RoomView {
     const order: [number, number][] = [];
     for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) order.push([x, y]);
     order.sort((a, b) => a[0] + a[1] - (b[0] + b[1]));
-    const hole = (x: number, y: number) => { const t = this.tileAt(x, y); return t === T.Pit || t === T.Bridge; };
+    const hole = (x: number, y: number) => { const t = this.tileAt(x, y); return t === T.Pit || t === T.Bridge || t === T.Water; };
+    const wet = this.waterInfo();
     const ex = room.exit;
     for (const [x, y] of order) {                                 // the ground
       const t = this.tileAt(x, y), k = this.wallKind![y * w + x];
       if ((t === T.Wall || t === T.Door) && k === 0) continue;
-      if (t === T.Wall && theme !== 'forest' && k !== 3) continue;
+      const plantPillar = k === 2 && (theme === 'desert' || (theme === 'mountain' && room.deco[y * w + x] % 3 !== 0));   // cacti and pines stand on the ground
+      if (t === T.Wall && theme !== 'forest' && k !== 3 && !plantPillar) continue;
       const p = at(x, y);
+      if (t === T.Water || (t === T.Bridge && wet.bridges.has(y * w + x))) { blit(g, hd.riverbed(theme, Tw), p.x, p.y); continue; }   // the water itself moves: drawn every frame
       if (t === T.Pit || t === T.Bridge) {
         blit(g, hd.pit(theme, Tw, !hole(x, y - 1), !hole(x - 1, y)), p.x, p.y);
         if (t === T.Bridge) blit(g, hd.bridge(Tw), p.x, p.y);
@@ -887,7 +891,7 @@ export class RoomView {
     const { ctx, room } = this;
     const W = this.cv.width, H = this.cv.height, Tw = this.T, U = this.U;
     ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
-    const bgc = room.card.theme === 'forest' ? '#1d3a22' : room.card.theme === 'cave' ? '#1e150f' : '#141020';
+    const bgc = ({ forest: '#1d3a22', cave: '#1e150f', desert: '#3a2c18', mountain: '#1c222c' } as Record<string, string>)[room.card.theme] || '#141020';
     ctx.fillStyle = bgc; ctx.fillRect(0, 0, W, H);
     const b = this.bodies(now);
     const zs = this.snaps[this.snaps.length - 1]?.s.z;
@@ -908,6 +912,8 @@ export class RoomView {
     ctx.drawImage(fl.cv, this.ox - fl.x0, this.oy - fl.y0);
     const w0 = room.w;
     if (b) this.explore(b.heroes, fl);
+
+    this.drawWater(ctx, now, w0);
 
     // Floor things: plates, traps, puddles and mouse holes.
     const heroAt = (x: number, y: number) => b?.heroes.some(h => !(h.flags & HF.ghost) && Math.floor((h.id === this.opts.myHeroId && this.me ? this.me : h).x) === x
@@ -979,6 +985,8 @@ export class RoomView {
         const hidden = !low && heroScreens.some(s => s.d < x + y + 1 && Math.abs(s.x - px) < Tw * 0.6 && s.y < py + Tw * 0.5 && s.y > py - tall);
         const a = hidden ? 0.4 : 1;
         if (theme === 'forest') blit(ctx, hd.tree(Tw, room.deco[y * w + x], low), this.sx(x + 0.5, y + 0.5), this.sy(x + 0.5, y + 0.5), false, a);
+        else if (theme === 'desert' && !low) blit(ctx, hd.cactus(Tw, room.deco[y * w + x]), this.sx(x + 0.5, y + 0.5), this.sy(x + 0.5, y + 0.5), false, a);
+        else if (theme === 'mountain' && !low && room.deco[y * w + x] % 3 !== 0) blit(ctx, hd.pine(Tw, room.deco[y * w + x], false), this.sx(x + 0.5, y + 0.5), this.sy(x + 0.5, y + 0.5), false, a);
         else blit(ctx, hd.wallBlock(theme, room.deco[y * w + x], Tw, tall), px, py, false, a);
       } });
     }
@@ -1210,7 +1218,7 @@ export class RoomView {
           col = 'rgba(120,110,150,0.9)';
         } else {
           if (!seen(x, y)) continue;
-          col = t === T.Pit ? '#050308' : t === T.Rock ? '#8a84a0' : t === T.Bridge ? '#b98448' : this.explored![y * w + x] ? 'rgba(220,212,240,0.85)' : 'rgba(170,160,200,0.45)';
+          col = t === T.Pit ? '#050308' : t === T.Water ? '#3a8ad0' : t === T.Rock ? '#8a84a0' : t === T.Bridge ? '#b98448' : this.explored![y * w + x] ? 'rgba(220,212,240,0.85)' : 'rgba(170,160,200,0.45)';
         }
         g.fillStyle = col;
         const cx = X(x + 0.5, y + 0.5), cy = Y(x + 0.5, y + 0.5);
@@ -1538,6 +1546,99 @@ export class RoomView {
   }
 
   /** Draw a cached sprite at its foot point, with optional flip, squash, tilt, grow and tint. */
+  // ---- rivers: flowing water, foam along the banks, and bridges over the top
+  private water?: { rev: number; tiles: { x: number; y: number; fx: number; fy: number; banks: number }[]; bridges: Set<number> };
+  /** Which tiles are water, which way each flows (down the river's length), and which bridges cross water. */
+  private waterInfo() {
+    const room = this.room, rev = room.rev || 0;
+    if (this.water && this.water.rev === rev) return this.water;
+    const { w, h } = room, t = (x: number, y: number) => (x < 0 || y < 0 || x >= w || y >= h ? T.Wall : room.tiles[y * w + x]);
+    const isW = (x: number, y: number) => t(x, y) === T.Water, wetish = (x: number, y: number) => isW(x, y) || t(x, y) === T.Bridge;
+    const tiles: { x: number; y: number; fx: number; fy: number; banks: number }[] = [];
+    let minX = 1e9, maxX = -1, minY = 1e9, maxY = -1;
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (isW(x, y)) { minX = Math.min(minX, x); maxX = Math.max(maxX, x); minY = Math.min(minY, y); maxY = Math.max(maxY, y); }
+    const longY = maxY - minY >= maxX - minX;              // the river's overall direction
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      if (!isW(x, y)) continue;
+      const lr = wetish(x - 1, y) || wetish(x + 1, y), ud = wetish(x, y - 1) || wetish(x, y + 1);
+      let fx = 0, fy = 0;
+      if (ud && !lr) fy = 1; else if (lr && !ud) fx = 1; else if (longY) fy = 1; else fx = 1;
+      // a bend: lean towards where the water goes next
+      if (fy && isW(x + 1, y + 1) && !isW(x, y + 1)) fx = 0.6; if (fy && isW(x - 1, y + 1) && !isW(x, y + 1)) fx = -0.6;
+      const banks = (wetish(x, y - 1) ? 0 : 1) | (wetish(x + 1, y) ? 0 : 2) | (wetish(x, y + 1) ? 0 : 4) | (wetish(x - 1, y) ? 0 : 8);
+      tiles.push({ x, y, fx, fy, banks });
+    }
+    const bridges = new Set<number>();
+    const seen = new Uint8Array(w * h);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {          // bridge pieces that touch water (or touch those)
+      if (t(x, y) !== T.Bridge || seen[y * w + x]) continue;
+      const comp: number[] = [], q = [y * w + x]; seen[y * w + x] = 1; let touches = false;
+      while (q.length) {
+        const i = q.pop()!, cx = i % w, cy = (i / w) | 0; comp.push(i);
+        for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+          const nx = cx + dx, ny = cy + dy, tt = t(nx, ny);
+          if (tt === T.Water) touches = true;
+          if (tt === T.Bridge && !seen[ny * w + nx]) { seen[ny * w + nx] = 1; q.push(ny * w + nx); }
+        }
+      }
+      if (touches) for (const i of comp) bridges.add(i);
+    }
+    this.water = { rev, tiles, bridges };
+    return this.water;
+  }
+
+  private drawWater(ctx: CanvasRenderingContext2D, now: number, w0: number) {
+    const info = this.waterInfo();
+    if (!info.tiles.length && !info.bridges.size) return;
+    const Tw = this.T, t = now / 1000, theme = this.room.card.theme;
+    const deep = ({ cave: '#1f5a72', dungeon: '#23507a', desert: '#1f86a8', mountain: '#2a6fa8', forest: '#2a7a9a' } as Record<string, string>)[theme] || '#2a7a9a';
+    const P = (x: number, y: number) => [this.sx(x, y), this.sy(x, y)] as const;
+    const vis = (x: number, y: number) => !this.fogOn || !!this.explored?.[y * w0 + x];
+    const dia = (x: number, y: number) => { const [ax, ay] = P(x, y), [bx, by] = P(x + 1, y), [cx, cy] = P(x + 1, y + 1), [dx, dy] = P(x, y + 1); ctx.beginPath(); ctx.moveTo(ax, ay); ctx.lineTo(bx, by); ctx.lineTo(cx, cy); ctx.lineTo(dx, dy); ctx.closePath(); };
+    const wetTiles = [...info.tiles, ...[...info.bridges].map(i => ({ x: i % this.room.w, y: (i / this.room.w) | 0, fx: 1, fy: 0, banks: 0 }))];
+    ctx.save();
+    for (const wt of wetTiles) {                                     // the water's body: deep colour, gently shimmering
+      if (!vis(wt.x, wt.y)) continue;
+      dia(wt.x, wt.y);
+      ctx.fillStyle = deep; ctx.globalAlpha = 0.88; ctx.fill();
+      ctx.globalAlpha = 0.08 + 0.06 * Math.sin(t * 1.6 + wt.x * 0.9 + wt.y * 0.6);
+      ctx.fillStyle = '#bfe9ff'; ctx.fill();
+    }
+    ctx.globalAlpha = 1; ctx.lineCap = 'round';
+    ctx.lineWidth = Math.max(1.5, Tw * 0.018);
+    for (const wt of info.tiles) {                                   // flowing streaks, moving downstream
+      if (!vis(wt.x, wt.y)) continue;
+      const L = Math.hypot(wt.fx, wt.fy) || 1, fx = wt.fx / L, fy = wt.fy / L;
+      for (let k = 0; k < 2; k++) {
+        const seed = (wt.x * 13 + wt.y * 7 + k * 5) % 10 / 10;
+        const u = (t * 0.55 + seed) % 1;
+        const ox = 0.25 + ((wt.x * 3 + k * 7) % 5) / 10, oy = 0.25 + ((wt.y * 5 + k * 3) % 5) / 10;
+        // start position slides along the flow; the streak fades in and out
+        const sx0 = wt.x + ox * (fx ? 0.3 : 1) + fx * (u * 0.7 - 0.1), sy0 = wt.y + oy * (fy ? 0.3 : 1) + fy * (u * 0.7 - 0.1);
+        const [ax, ay] = P(sx0, sy0), [bx, by] = P(sx0 + fx * 0.28, sy0 + fy * 0.28);
+        ctx.strokeStyle = `rgba(225,245,255,${0.55 * Math.sin(Math.PI * u)})`;
+        ctx.beginPath(); ctx.moveTo(ax, ay); ctx.quadraticCurveTo((ax + bx) / 2 + Tw * 0.02, (ay + by) / 2 - Tw * 0.015, bx, by); ctx.stroke();
+      }
+      if ((wt.x * 31 + wt.y * 17 + Math.floor(t * 2)) % 23 === 0) { const [px, py] = P(wt.x + 0.5, wt.y + 0.5); ctx.fillStyle = 'rgba(255,255,255,0.9)'; ctx.fillRect(px - 1.5, py - 1.5, 3, 3); }   // glints
+      // foam where the water meets the bank
+      if (wt.banks) {
+        ctx.strokeStyle = `rgba(255,255,255,${0.45 + 0.2 * Math.sin(t * 3 + wt.x + wt.y)})`; ctx.lineWidth = Math.max(2, Tw * 0.03);
+        const edge = (x1: number, y1: number, x2: number, y2: number) => { const [a, b] = P(x1, y1), [c, d] = P(x2, y2); ctx.beginPath(); ctx.moveTo(a, b); ctx.lineTo(c, d); ctx.stroke(); };
+        const e = 0.06;
+        if (wt.banks & 1) edge(wt.x, wt.y + e, wt.x + 1, wt.y + e);
+        if (wt.banks & 2) edge(wt.x + 1 - e, wt.y, wt.x + 1 - e, wt.y + 1);
+        if (wt.banks & 4) edge(wt.x, wt.y + 1 - e, wt.x + 1, wt.y + 1 - e);
+        if (wt.banks & 8) edge(wt.x + e, wt.y, wt.x + e, wt.y + 1);
+        ctx.lineWidth = Math.max(1.5, Tw * 0.018);
+      }
+    }
+    ctx.restore();
+    for (const i of info.bridges) {                                   // bridges float on top of it all
+      const x = i % this.room.w, y = (i / this.room.w) | 0;
+      if (vis(x, y)) blit(ctx, hd.bridge(Tw), this.sx(x, y), this.sy(x, y));
+    }
+  }
+
   /** A little wooden signpost (hand-made maps). */
   private signPost(x: number, y: number, Tw: number) {
     const ctx = this.ctx, s = Tw * 0.5;

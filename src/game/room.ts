@@ -3,7 +3,7 @@
 
 import type { RoomCard, PropKind, MonsterKind, Side } from './cards';
 
-export const enum T { Floor = 0, Wall = 1, Door = 2, Gate = 3, Pit = 4, Rock = 5, Bridge = 6 }
+export const enum T { Floor = 0, Wall = 1, Door = 2, Gate = 3, Pit = 4, Rock = 5, Bridge = 6, Water = 7 }
 import { buildChunk } from './chunk';
 import { buildMapped, checkMap } from './mapdef';
 import type { Thing, TrapKind, LootKind } from './mapdef';
@@ -256,13 +256,14 @@ export function buildRoom(card: RoomCard, seed: number): Room {
 /** Chests, barrels and the like fill most of their tile, but not all of it. */
 export const PROP_HALF = 0.4;
 
-export function solidAt(room: Room, x: number, y: number, fly = false): boolean {
+export function solidAt(room: Room, x: number, y: number, fly = false, swim = false): boolean {
   const tx = Math.floor(x), ty = Math.floor(y);
   if (tx < 0 || ty < 0 || tx >= room.w || ty >= room.h) return true;
   const t = room.tiles[ty * room.w + tx];
   if (t === T.Wall || t === T.Rock) return true;
   if (room.solidMask && room.solidMask[ty * room.w + tx]) return true;
   if (t === T.Pit && !fly) return true;
+  if (t === T.Water && !fly && !swim) return true;            // rivers: bats and arrows cross, mermaids swim
   if (room.tiles[ty * room.w + tx] === T.Door) return true;   // doors are closed for now
   if (room.tiles[ty * room.w + tx] === T.Gate && !room.gateOpen) return true;
   for (const b of room.blocks) if (b.x === tx && b.y === ty) return true;

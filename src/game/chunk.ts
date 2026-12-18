@@ -205,6 +205,47 @@ export function buildChunk(card: RoomCard, seed: number): Room {
     }
     if (!connected()) tiles.set(before);
   }
+  // A river: a winding band of flowing water across the way through, with a bridge where the path crosses
+  // (and sometimes a second bridge), and any bit of land it cuts off joined back with another bridge.
+  if (ob.river) {
+    const before = tiles.slice();
+    const x0 = Math.round(w * (0.3 + r() * 0.4)), ph = r() * 6.28, wide = r() < 0.5 ? 3 : 2;
+    for (let y = 1; y < h - 1; y++) {
+      const c = Math.round(x0 + Math.sin(y * 0.33 + ph) * 2.2 + Math.sin(y * 0.11 + ph * 2) * 1.5);
+      const ww = wide + (Math.sin(y * 0.5 + ph) > 0.6 ? 1 : 0);
+      for (let x = c; x < c + ww; x++) if (inside(x, y) && (tiles[y * w + x] === T.Floor || tiles[y * w + x] === T.Rock))
+        tiles[y * w + x] = onPath[y * w + x] ? T.Bridge : T.Water;
+    }
+    // bridges two planks wide, so they're easy to cross
+    for (let i = 0; i < N; i++) if (before[i] !== T.Bridge && tiles[i] === T.Bridge) {
+      const x = i % w, y = (i / w) | 0;
+      const side = tiles[(y + 1) * w + x] === T.Water ? y + 1 : tiles[(y - 1) * w + x] === T.Water ? y - 1 : -1;
+      if (side > 0) tiles[side * w + x] = T.Bridge;
+    }
+    // sometimes a second crossing further along the river
+    if (r() < 0.55) {
+      const rows: number[] = [];
+      for (let y = 2; y < h - 2; y++) { let n = 0; for (let x = 0; x < w; x++) if (tiles[y * w + x] === T.Water) n++; if (n >= 2 && ![...Array(9)].some((_, k) => { const yy = y - 4 + k; return yy > 0 && yy < h && tiles.slice(yy * w, yy * w + w).includes(T.Bridge); })) rows.push(y); }
+      const y = rows[Math.floor(r() * rows.length)];
+      if (y) for (let x = 0; x < w; x++) if (tiles[y * w + x] === T.Water) tiles[y * w + x] = T.Bridge;
+    }
+    // join any land the river cut off: a bridge across from the reachable side
+    for (let tries = 0; tries < 6 && !connected(); tries++) {
+      const d = flood(entry, i => !walkable(i) || !!solidProp[i]);
+      const cut = new Uint8Array(N); for (let i = 0; i < N; i++) if (walkable(i) && d[i] < 0) cut[i] = 1;
+      const prev = new Int32Array(N).fill(-2), q: number[] = [];
+      for (let i = 0; i < N; i++) if (tiles[i] === T.Water && DIRS4.some(([dx, dy]) => { const j = i + dy * w + dx; return d[j] >= 0; })) { prev[i] = -1; q.push(i); }
+      let hit = -1;
+      for (let qi = 0; qi < q.length && hit < 0; qi++) {
+        const i = q[qi];
+        if (DIRS4.some(([dx, dy]) => cut[i + dy * w + dx])) { hit = i; break; }
+        for (const [dx, dy] of DIRS4) { const j = i + dy * w + dx; if (j >= 0 && j < N && tiles[j] === T.Water && prev[j] === -2) { prev[j] = i; q.push(j); } }
+      }
+      if (hit < 0) break;
+      for (let i = hit; i >= 0; i = prev[i]) tiles[i] = T.Bridge;
+    }
+    if (!connected()) tiles.set(before);
+  }
   const tryPlace = (cells: [number, number][], t: T) => {
     const old = cells.map(([x, y]) => tiles[y * w + x]);
     if (cells.some(([x, y]) => !isFloor(x, y) || reserved[y * w + x] || onPath[y * w + x] || solidProp[y * w + x])) return false;

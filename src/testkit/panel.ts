@@ -58,7 +58,7 @@ export function advancedPanel(cfg: TestConfig, start: { gm(c: TestConfig): void;
         k => k === 'manual' ? '▶ When I press Start' : k === 0 ? 'Right away' : `When ${k} hero${k === 1 ? ' is' : 'es are'} in`,
         k => { if (k === 'manual') g.start = 'manual'; else { g.start = 'heroes'; g.kids = k; } }),
       chips(['short', 'medium', 'long'] as const, () => g.length, l => ({ short: 'Short dungeons', medium: 'Medium', long: 'Long' })[l], l => { g.length = l; }),
-      chips(['mixed', 'dungeon', 'cave', 'forest'] as const, () => g.theme, t => ({ mixed: 'All places', dungeon: '🏰', cave: '🪨', forest: '🌲' })[t], t => { g.theme = t; }),
+      chips(['mixed', 'dungeon', 'cave', 'forest', 'desert', 'mountain'] as const, () => g.theme, t => ({ mixed: 'All places', dungeon: '🏰', cave: '🪨', forest: '🌲', desert: '🏜️', mountain: '🏔️' })[t], t => { g.theme = t; }),
       el('label', { class: 'action-row' }, el('span', {}, 'Repeatable run (seed number, blank = random)'),
         el('input', { class: 'seed-input', value: cfg.seed === null ? '' : String(cfg.seed), inputMode: 'numeric', placeholder: 'random',
           oninput: (e: Event) => { const v = (e.target as HTMLInputElement).value.trim(); cfg.seed = v === '' || !Number.isFinite(Number(v)) ? null : Math.floor(Number(v)); } })),

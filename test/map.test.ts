@@ -114,6 +114,18 @@ const room = (m: RoomMap) => buildRoom(checkRoomCard({ title: 'Test map', theme:
   ok(ev3.some(e => e.k === 'trap' && (e as any).trap === 'ice'), 'a plate fires the ice trap it\'s linked to');
 }
 
+// --- water painted in the Map Maker
+{
+  const m = blankMap(14, 10);
+  m.tiles = m.tiles.split('').map((c, i) => (i % 14 === 7 && c === '.' ? '~' : c)).join('');
+  const r = room(m), w = new World(r, 1);
+  ok(r.tiles[1 * 14 + 7] === T.Water && solidAt(r, 7.5, 3.5), 'painted water is a river that blocks walking');
+  w.addHero('m', 'healer', 0, undefined, false, [], 'mermaid'); w.addHero('k', 'warrior');
+  for (const id of ['m', 'k']) { const h = w.heroes.get(id)!; h.x = 6.0; h.y = id === 'm' ? 3.5 : 6.5; w.inputs.set(id, input(1, 0)); }
+  run(w, 30);
+  ok(w.heroes.get('m')!.x > 8 && w.heroes.get('k')!.x < 7, 'a mermaid swims across; a warrior can\'t');
+}
+
 // --- loot chosen by the map maker
 {
   const m = blankMap(12, 10);

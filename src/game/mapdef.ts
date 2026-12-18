@@ -13,10 +13,10 @@ import type { MonsterKind, PropKind, Theme } from './cards';
 
 // ------------------------------------------------------------------ the format
 
-/** Tiles, one character each, row by row: floor . wall # pit O rock R bridge = */
+/** Tiles, one character each, row by row: floor . wall # pit O rock R bridge = water ~ */
 // (plain numbers, the same as room.ts's T: this file and room.ts import each other, so no T at load time)
-export const TILE_CHARS: Record<string, number> = { '.': 0, '#': 1, 'O': 4, 'R': 5, '=': 6 };
-const CHAR_OF: Record<number, string> = { 0: '.', 1: '#', 2: '#', 3: '.', 4: 'O', 5: 'R', 6: '=' };
+export const TILE_CHARS: Record<string, number> = { '.': 0, '#': 1, 'O': 4, 'R': 5, '=': 6, '~': 7 };
+const CHAR_OF: Record<number, string> = { 0: '.', 1: '#', 2: '#', 3: '.', 4: 'O', 5: 'R', 6: '=', 7: '~' };
 
 export const THING_KINDS = ['plate', 'lever', 'gate', 'secret', 'trap', 'teleport', 'story', 'sign', 'npc', 'ambush', 'block'] as const;
 export type ThingKind = typeof THING_KINDS[number];

@@ -45,3 +45,10 @@ The Map Maker (🗺️ on the first screen):
 - Game Masters: in "Build a dungeon", pick one of your own under "Or play one of your own".
 - Keys: V select, L link, E erase, F floor, W wall, R box painting, Ctrl+Z undo, Delete removes, space-drag or
   right-drag to move around, mouse wheel to zoom.
+
+New places:
+- 🏜️ Desert (sand, sandstone and cacti) and 🏔️ Mountain (granite, snow and pine trees), next to Dungeon, Caves and Forest.
+- Rivers flow through caves, forests and mountains, with bridges to cross. Bats, arrows and spells go over
+  the water, and mermaids can swim across (and they're fast in the water).
+- GMs: say "a rushing river!" at a door and the next part becomes a 🌊 River crossing.
+- In the Map Maker, paint 🌊 Water and 🌉 Bridges, or try the 💡 "A river" idea.

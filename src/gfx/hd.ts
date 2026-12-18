@@ -81,6 +81,8 @@ export const THEME: Record<Theme, ThemePal> = {
   dungeon: { floor: '#6a6585', floor2: '#5d5878', wallTop: '#9b94bb', wallL: '#5b5474', wallR: '#4a4462', line: '#3d3854' },
   cave:    { floor: '#8a6a4e', floor2: '#7c5e44', wallTop: '#a9876a', wallL: '#6e523d', wallR: '#5b4331', line: '#4a3627' },
   forest:  { floor: '#62b257', floor2: '#58a54e', wallTop: '#3f9a4c', wallL: '#2f7a3c', wallR: '#276833', line: '#1f5229' },
+  desert:  { floor: '#e2c48c', floor2: '#d9b97f', wallTop: '#efcf96', wallL: '#c99a5e', wallR: '#b3864e', line: '#9a6c3c' },
+  mountain:{ floor: '#8b9486', floor2: '#7f897a', wallTop: '#f2f5fa', wallL: '#6f7684', wallR: '#5c6370', line: '#474d59' },
 };
 
 function rng(seed: number) { let a = seed >>> 0; return () => { a = (a + 0x6d2b79f5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
@@ -101,6 +103,36 @@ export function floorTile(theme: Theme, variant: number, T: number) {
       if (v === 3) { g.strokeStyle = 'rgba(30,25,45,0.5)'; g.beginPath(); g.moveTo(-T * 0.1, H * 0.45); g.lineTo(T * 0.02, H * 0.55); g.lineTo(T * 0.12, H * 0.5); g.stroke(); }
     } else if (theme === 'cave') {
       for (let i = 0; i < 7; i++) { ell(g, (r() - 0.5) * T * 0.8, r() * H, T * (0.02 + r() * 0.03), T * (0.01 + r() * 0.015)); g.fillStyle = r() < 0.5 ? 'rgba(60,40,25,0.35)' : 'rgba(255,220,180,0.15)'; g.fill(); }
+    } else if (theme === 'desert') {
+      // wind ripples in the sand, a few pebbles, now and then a bleached bone or a tuft of dry grass
+      g.strokeStyle = 'rgba(160,110,60,0.28)'; g.lineWidth = Math.max(1, T / 70);
+      for (let k = 0; k < 3; k++) {
+        const y = H * (0.25 + k * 0.25) + (r() - 0.5) * H * 0.08;
+        g.beginPath(); g.moveTo(-T * 0.4, y + H * 0.06);
+        g.bezierCurveTo(-T * 0.15, y - H * 0.08, T * 0.1, y + H * 0.1, T * 0.4, y - H * 0.04); g.stroke();
+      }
+      g.strokeStyle = 'rgba(255,245,220,0.25)';
+      g.beginPath(); g.moveTo(-T * 0.35, H * 0.42); g.bezierCurveTo(-T * 0.1, H * 0.3, T * 0.1, H * 0.52, T * 0.35, H * 0.4); g.stroke();
+      for (let i = 0; i < 4; i++) { ell(g, (r() - 0.5) * T * 0.7, r() * H * 0.8 + H * 0.1, T * 0.012, T * 0.007); g.fillStyle = r() < 0.5 ? 'rgba(140,95,55,0.5)' : 'rgba(255,240,210,0.5)'; g.fill(); }
+      if (v === 5) {                             // dry grass
+        const x = (r() - 0.5) * T * 0.4, y = H * 0.6;
+        g.strokeStyle = '#b39250'; g.lineWidth = Math.max(1, T / 80);
+        for (let k = -2; k <= 2; k++) { g.beginPath(); g.moveTo(x, y); g.lineTo(x + k * T * 0.012, y - T * 0.05); g.stroke(); }
+      }
+    } else if (theme === 'mountain') {
+      // stony ground: flat slabs, gravel, a patch of hardy grass, and a dusting of snow on some tiles
+      g.strokeStyle = 'rgba(50,56,66,0.35)'; g.lineWidth = Math.max(1, T / 70);
+      g.beginPath(); g.moveTo(-T * 0.3, H * 0.35); g.lineTo(-T * 0.05, H * 0.5); g.lineTo(T * 0.2, H * 0.38); g.moveTo(-T * 0.05, H * 0.5); g.lineTo(0, H * 0.85); g.stroke();
+      for (let i = 0; i < 8; i++) { ell(g, (r() - 0.5) * T * 0.8, r() * H, T * (0.01 + r() * 0.015), T * (0.006 + r() * 0.008)); g.fillStyle = r() < 0.5 ? 'rgba(60,64,72,0.45)' : 'rgba(200,205,212,0.35)'; g.fill(); }
+      if (v % 3 === 1) for (let i = 0; i < 5; i++) {          // grass
+        const x = (r() - 0.5) * T * 0.6, y = r() * H * 0.7 + H * 0.15;
+        g.strokeStyle = r() < 0.5 ? '#5f8a4a' : '#86a85e'; g.lineWidth = Math.max(1, T / 75);
+        g.beginPath(); g.moveTo(x, y); g.lineTo(x - T * 0.01, y - T * 0.03); g.moveTo(x, y); g.lineTo(x + T * 0.01, y - T * 0.03); g.stroke();
+      }
+      if (v === 2 || v === 7) {                  // snow
+        ell(g, (r() - 0.5) * T * 0.3, H * 0.5, T * 0.2, T * 0.07); g.fillStyle = 'rgba(245,248,255,0.75)'; g.fill();
+        ell(g, (r() - 0.5) * T * 0.3 + T * 0.12, H * 0.62, T * 0.08, T * 0.03); g.fillStyle = 'rgba(245,248,255,0.6)'; g.fill();
+      }
     } else {
       for (let i = 0; i < 9; i++) {           // grass tufts
         const x = (r() - 0.5) * T * 0.8, y = r() * H * 0.9 + H * 0.05;
@@ -150,6 +182,36 @@ export function wallBlock(theme: Theme, variant: number, T: number, height: numb
         ell(g, x, y, T * 0.06, T * 0.04); g.fillStyle = 'rgba(40,25,15,0.3)'; g.fill();
         ell(g, x - T * 0.01, y - T * 0.01, T * 0.04, T * 0.025); g.fillStyle = 'rgba(255,220,180,0.12)'; g.fill();
       }
+    } else if (theme === 'desert') {
+      // sandstone: soft horizontal bands of colour, and a few wind-carved hollows
+      const bands = Math.max(3, Math.round(WH / (T * 0.1)));
+      for (let i = 1; i < bands; i++) {
+        const y = -WH + (WH / bands) * i;
+        g.strokeStyle = i % 2 ? 'rgba(150,95,45,0.35)' : 'rgba(255,230,180,0.25)'; g.lineWidth = Math.max(1, T / (i % 2 ? 70 : 110));
+        g.beginPath(); g.moveTo(-T / 2, H / 2 + y); g.lineTo(0, H + y); g.lineTo(T / 2, H / 2 + y); g.stroke();
+      }
+      const r = rng(variant * 41 + 3);
+      for (let i = 0; i < 3; i++) {
+        const sd = r() < 0.5 ? -1 : 1, fx = r() * 0.6 + 0.2, fy = r() * 0.6 + 0.25;
+        ell(g, sd * T / 2 * fx, (H / 2 + (H / 2) * (1 - fx)) - WH * fy, T * 0.05, T * 0.03); g.fillStyle = 'rgba(120,75,35,0.3)'; g.fill();
+      }
+    } else if (theme === 'mountain') {
+      // granite: cracks and lichen on the faces; the top is snow (in the palette), with a drift over the edge
+      const r = rng(variant * 37 + 11);
+      g.strokeStyle = 'rgba(40,44,52,0.45)'; g.lineWidth = Math.max(1, T / 80);
+      for (let i = 0; i < 4; i++) {
+        const sd = r() < 0.5 ? -1 : 1, fx = r() * 0.7 + 0.15, fy = r() * 0.5 + 0.3;
+        const x = sd * T / 2 * fx, y = (H / 2 + (H / 2) * (1 - fx)) - WH * fy;
+        g.beginPath(); g.moveTo(x, y); g.lineTo(x + sd * T * 0.03, y + WH * 0.12); g.lineTo(x + sd * T * 0.01, y + WH * 0.22); g.stroke();
+      }
+      for (let i = 0; i < 2; i++) { const sd = r() < 0.5 ? -1 : 1, fx = r() * 0.6 + 0.2; ell(g, sd * T / 2 * fx, (H / 2 + (H / 2) * (1 - fx)) - WH * (0.2 + r() * 0.4), T * 0.03, T * 0.02); g.fillStyle = 'rgba(160,190,110,0.45)'; g.fill(); }
+      // snow drifting down over the top edges
+      g.fillStyle = '#f2f5fa';
+      for (const sd of [-1, 1]) {
+        g.beginPath(); g.moveTo(sd * T / 2, H / 2 - WH); g.lineTo(0, H - WH);
+        for (let k = 0; k <= 6; k++) { const f = k / 6, x = sd * T / 2 * (1 - f), y = H / 2 - WH + (H / 2) * f + WH * (0.05 + 0.06 * Math.abs(Math.sin(k * 1.9 + variant))); g.lineTo(x, y); }
+        g.closePath(); g.fill();
+      }
     }
     g.restore();
     // edges
@@ -178,6 +240,48 @@ export function doorBlock(theme: Theme, T: number, height: number, face: 'L' | '
     for (const u of [0.38, 0.5, 0.62]) { g.beginPath(); g.moveTo(u, 0); g.lineTo(u, -WH * 0.62); g.stroke(); }
     g.fillStyle = '#f6c94c'; g.beginPath(); g.ellipse(0.66, -WH * 0.28, 0.025, WH * 0.03, 0, 0, Math.PI * 2); g.fill();
     g.restore();
+  });
+}
+
+/** A cactus (desert pillars), anchored at the ground centre of its tile. */
+export function cactus(T: number, variant: number) {
+  return cached(`cactus:${variant % 4}:${T}`, T * 1.0, T * 1.4, T * 0.5, T * 1.25, g => {
+    const r = rng(variant * 17 + 9), lw = Math.max(1.5, T * 0.012);
+    ell(g, 0, 0, T * 0.26, T * 0.11); g.fillStyle = 'rgba(0,0,0,0.25)'; g.fill();
+    const green = ['#4f9a4a', '#5aa652', '#468f44'][variant % 3];
+    const trunkH = T * (0.9 + r() * 0.25), tw = T * 0.11;
+    const limb = (x0: number, y0: number, dir: number, len: number, up: number) => {
+      g.beginPath(); g.moveTo(x0, y0); g.lineTo(x0 + dir * len, y0); g.lineTo(x0 + dir * len, y0 - up);
+      g.lineWidth = tw * 1.4; g.lineCap = 'round'; g.lineJoin = 'round'; g.strokeStyle = shade(green, -0.25); g.stroke();
+      g.lineWidth = tw * 1.1; g.strokeStyle = green; g.stroke();
+    };
+    if (variant % 4 !== 3) limb(0, -trunkH * 0.45, -1, T * 0.16, T * 0.22);
+    if (variant % 2 === 0) limb(0, -trunkH * 0.6, 1, T * 0.14, T * 0.18);
+    rr(g, -tw, -trunkH, tw * 2, trunkH, tw); paint(g, green, lw, 0.3, -0.35, -trunkH, 0);
+    g.strokeStyle = 'rgba(30,70,30,0.45)'; g.lineWidth = Math.max(1, T / 120);
+    for (const x of [-tw * 0.45, 0, tw * 0.45]) { g.beginPath(); g.moveTo(x, -trunkH + tw); g.lineTo(x, -T * 0.04); g.stroke(); }
+    g.fillStyle = 'rgba(255,255,230,0.8)';
+    for (let i = 0; i < 10; i++) { const y = -trunkH * (0.1 + r() * 0.8), x = (r() - 0.5) * tw * 1.8; g.fillRect(x, y, Math.max(1, T / 140), Math.max(1, T / 140)); }
+    if (variant % 3 === 0) { ell(g, 0, -trunkH - T * 0.02, T * 0.045, T * 0.035); flat(g, '#ff7aa8', lw * 0.6); ell(g, 0, -trunkH - T * 0.02, T * 0.015, T * 0.012); g.fillStyle = '#ffe066'; g.fill(); }
+  });
+}
+
+/** A snowy pine (mountain pillars and tree lines), anchored at the ground centre of its tile. */
+export function pine(T: number, variant: number, low: boolean) {
+  const s = low ? 0.55 : 1;
+  return cached(`pine:${variant % 4}:${T}:${low}`, T * 1.1, T * 1.7 * s + T * 0.3, T * 0.55, T * 1.7 * s, g => {
+    const r = rng(variant * 29 + 7), lw = Math.max(1.5, T * 0.012);
+    ell(g, 0, 0, T * 0.3, T * 0.13); g.fillStyle = 'rgba(0,0,0,0.25)'; g.fill();
+    rr(g, -T * 0.05, -T * 0.25 * s, T * 0.1, T * 0.25 * s, T * 0.02); paint(g, '#7a4e2a', lw, 0.15, -0.3, -T * 0.25 * s, 0);
+    const greens = ['#2f6f4a', '#2a6442', '#357a52'];
+    for (let k = 0; k < 3; k++) {
+      const y0 = -T * (0.2 + k * 0.42) * s, wdt = T * (0.42 - k * 0.1) * (0.9 + r() * 0.2), ht = T * 0.62 * s;
+      g.beginPath(); g.moveTo(-wdt, y0); g.lineTo(0, y0 - ht); g.lineTo(wdt, y0); g.quadraticCurveTo(0, y0 + T * 0.06, -wdt, y0); g.closePath();
+      paint(g, greens[(variant + k) % 3], lw, 0.25, -0.3, y0 - ht, y0);
+      // snow on the branches
+      g.beginPath(); g.moveTo(-wdt * 0.55, y0 - ht * 0.42); g.lineTo(0, y0 - ht); g.lineTo(wdt * 0.6, y0 - ht * 0.4);
+      g.quadraticCurveTo(wdt * 0.1, y0 - ht * 0.28, -wdt * 0.55, y0 - ht * 0.42); g.closePath(); g.fillStyle = 'rgba(245,248,255,0.92)'; g.fill();
+    }
   });
 }
 
@@ -846,7 +950,7 @@ export function portrait(look: Look, cssW: number, cssH: number, phase = Math.ra
 export function rock(theme: Theme, T: number, variant: number) {
   return cached(`rock:${theme}:${T}:${variant % 6}`, T * 1.1, T * 1.0, T * 0.55, T * 0.75, g => {
     const r = rng(variant * 53 + 5), lw = Math.max(1.5, T * 0.014);
-    const base = theme === 'forest' ? '#8d93a0' : theme === 'cave' ? '#9a7c62' : '#8a86a0';
+    const base = theme === 'forest' ? '#8d93a0' : theme === 'cave' ? '#9a7c62' : theme === 'desert' ? '#c98e56' : theme === 'mountain' ? '#7d8594' : '#8a86a0';
     ell(g, 0, 0, T * 0.4, T * 0.17); g.fillStyle = 'rgba(0,0,0,0.3)'; g.fill();
     const n = 1 + (variant % 3 === 0 ? 1 : 0) + (variant % 5 === 0 ? 1 : 0);
     for (let k = 0; k < n; k++) {
@@ -861,7 +965,9 @@ export function rock(theme: Theme, T: number, variant: number) {
       g.strokeStyle = 'rgba(40,30,40,0.35)'; g.lineWidth = lw * 0.7;
       g.beginPath(); g.moveTo(ox - rw * 0.2, oy - rh * 0.9); g.lineTo(ox, oy - rh * 0.55); g.lineTo(ox + rw * 0.25, oy - rh * 0.6); g.stroke();
       shine(g, ox - rw * 0.35, oy - rh * 0.85, rw * 0.22, rh * 0.12, 0.3);
-      if (theme === 'forest' || r() < 0.3) { ell(g, ox + rw * 0.1, oy - rh * 1.1, rw * 0.4, rh * 0.15); g.fillStyle = 'rgba(90,170,80,0.55)'; g.fill(); }
+      if (theme === 'mountain') { ell(g, ox + rw * 0.05, oy - rh * 1.08, rw * 0.55, rh * 0.18); g.fillStyle = 'rgba(245,248,255,0.9)'; g.fill(); }
+      else if (theme === 'desert') { /* bare, sun-baked */ }
+      else if (theme === 'forest' || r() < 0.3) { ell(g, ox + rw * 0.1, oy - rh * 1.1, rw * 0.4, rh * 0.15); g.fillStyle = 'rgba(90,170,80,0.55)'; g.fill(); }
     }
   });
 }
@@ -903,6 +1009,16 @@ export function bridge(T: number) {
     // rope rails at both edges
     g.strokeStyle = '#d8c08a'; g.lineWidth = Math.max(1.5, T / 70);
     for (const v of [0.04, 0.98]) { const [x1, y1] = a(0, v), [x2, y2] = a(1, v); g.beginPath(); g.moveTo(x1, y1 - T * 0.12); g.quadraticCurveTo((x1 + x2) / 2, (y1 + y2) / 2 - T * 0.06, x2, y2 - T * 0.12); g.stroke(); }
+  });
+}
+
+/** The bed under a river tile (the moving water is drawn over it every frame). Anchored at the top corner. */
+export function riverbed(theme: Theme, T: number) {
+  const H = T / 2;
+  return cached(`bed:${theme}:${T}`, T + 2, H + 2, T / 2 + 1, 1, g => {
+    poly(g, [0, 0, T / 2, H / 2, 0, H, -T / 2, H / 2]);
+    const gr = g.createLinearGradient(0, 0, 0, H); gr.addColorStop(0, '#0d2a3a'); gr.addColorStop(1, '#16405a');
+    g.fillStyle = gr; g.fill();
   });
 }
 

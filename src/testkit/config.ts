@@ -7,7 +7,7 @@
 //   mode=normal|crazy   a preset (below)                                     seed=123    repeat the GM's choices exactly
 //   kids=3          robot GM: start when this many heroes are in            length=short|medium|long   dungeon size
 //   start=manual    robot GM: wait for the Start button instead              robots=3    robot GM: add 3 robot heroes itself
-//   theme=mixed|dungeon|cave|forest                                         part=240    seconds before the GM moves on anyway
+//   theme=mixed|dungeon|cave|forest|desert|mountain                                       part=240    seconds before the GM moves on anyway
 //   respice=0.4     chance the GM changes what's next at each break         xp=30       XP for everyone at each break
 //   rooms=1         play a preset room between dungeons (0 = no)
 //   every=2-6       crazy: seconds between random actions                   act.say=5   crazy: weight of one action (0 = off)

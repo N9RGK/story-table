@@ -38,9 +38,11 @@ function h<K extends keyof HTMLElementTagNameMap>(tag: K, props: Record<string, 
 // ------------------------------------------------------------------ what everything looks like on the grid
 
 const TILE_COLOR: Record<Theme, Record<string, string>> = {
-  dungeon: { '.': '#5d5672', '#': '#241d31', 'O': '#07050b', 'R': '#8d857a', '=': '#8a5a32' },
-  cave: { '.': '#6c5c4a', '#': '#2a2119', 'O': '#07050b', 'R': '#9a8d7c', '=': '#8a5a32' },
-  forest: { '.': '#557f41', '#': '#1f3a22', 'O': '#07050b', 'R': '#8d8a7c', '=': '#8a5a32' },
+  dungeon: { '.': '#5d5672', '#': '#241d31', 'O': '#07050b', 'R': '#8d857a', '=': '#8a5a32', '~': '#2a6aa8' },
+  cave: { '.': '#6c5c4a', '#': '#2a2119', 'O': '#07050b', 'R': '#9a8d7c', '=': '#8a5a32', '~': '#2a74a8' },
+  forest: { '.': '#557f41', '#': '#1f3a22', 'O': '#07050b', 'R': '#8d8a7c', '=': '#8a5a32', '~': '#2f86c4' },
+  desert: { '.': '#c9ad78', '#': '#6e4f2c', 'O': '#07050b', 'R': '#b07e4c', '=': '#8a5a32', '~': '#2f9ac4' },
+  mountain: { '.': '#78817a', '#': '#3a404c', 'O': '#07050b', 'R': '#9aa2ae', '=': '#8a5a32', '~': '#3a8ad0' },
 };
 export const THING_ICON: Record<ThingKind, string> = {
   plate: '🔘', lever: '🕹️', gate: '🚧', secret: '🧱', trap: '⚠️', teleport: '🌀', story: '📜', sign: '🪧', npc: '🧙', ambush: '😱', block: '🟫',
@@ -138,6 +140,12 @@ export function mapMakerScreen(o: { back: () => void; hero?: Hero }): { el: HTML
       const c = m.tiles[y * m.w + x];
       ctx.fillStyle = col[c] || col['.']; ctx.fillRect(X(x), Y(y), s, s);
       if (c === '.' && (x + y) % 2) { ctx.fillStyle = 'rgba(255,255,255,0.03)'; ctx.fillRect(X(x), Y(y), s, s); }
+      if (c === '~' && s >= 14) {                  // little waves, so water reads as water
+        ctx.strokeStyle = 'rgba(200,235,255,0.55)'; ctx.lineWidth = 1.5; ctx.beginPath();
+        const ph = ((x * 7 + y * 3) % 5) / 5;
+        ctx.moveTo(X(x) + s * 0.15, Y(y) + s * (0.4 + ph * 0.2)); ctx.quadraticCurveTo(X(x) + s * 0.35, Y(y) + s * (0.28 + ph * 0.2), X(x) + s * 0.55, Y(y) + s * (0.4 + ph * 0.2));
+        ctx.quadraticCurveTo(X(x) + s * 0.72, Y(y) + s * (0.52 + ph * 0.2), X(x) + s * 0.88, Y(y) + s * (0.4 + ph * 0.2)); ctx.stroke();
+      }
     }
     if (s >= 12) {
       ctx.strokeStyle = 'rgba(255,255,255,0.06)'; ctx.lineWidth = 1; ctx.beginPath();
@@ -391,7 +399,7 @@ export function mapMakerScreen(o: { back: () => void; hero?: Hero }): { el: HTML
     toolsEl.replaceChildren(
       group('Tools', btn({ k: 'select' }, '👆', 'Select', 'Select and move (V)'), btn({ k: 'link' }, '🔗', 'Link', 'Wire a trigger to an effect (L)'), btn({ k: 'erase' }, '🧽', 'Erase', 'Erase things (E)'),
         h('button', { class: 'mm-tool' + (rectMode ? ' on' : ''), title: 'Paint in boxes (R)', onclick: () => { rectMode = !rectMode; renderTools(); } }, h('span', {}, '▭'), h('small', {}, 'Box paint'))),
-      group('Ground', btn({ k: 'paint', c: '.' }, '⬜', 'Floor', 'Floor (F)'), btn({ k: 'paint', c: '#' }, '⬛', 'Wall', 'Wall (W)'), btn({ k: 'paint', c: 'O' }, '🕳️', 'Pit'), btn({ k: 'paint', c: 'R' }, '🪨', 'Rock'), btn({ k: 'paint', c: '=' }, '🌉', 'Bridge')),
+      group('Ground', btn({ k: 'paint', c: '.' }, '⬜', 'Floor', 'Floor (F)'), btn({ k: 'paint', c: '#' }, '⬛', 'Wall', 'Wall (W)'), btn({ k: 'paint', c: 'O' }, '🕳️', 'Pit'), btn({ k: 'paint', c: 'R' }, '🪨', 'Rock'), btn({ k: 'paint', c: '~' }, '🌊', 'Water', 'Flowing water: blocks walking (bats, arrows and mermaids cross). Paint a bridge over it to cross.'), btn({ k: 'paint', c: '=' }, '🌉', 'Bridge')),
       group('Start and exit', btn({ k: 'start' }, '⭐', 'Start'), btn({ k: 'exit', kind: 'stairs' }, '🪜', 'Stairs'), btn({ k: 'exit', kind: 'door' }, '🚪', 'Door')),
       group('Triggers', ...(['plate', 'lever', 'story', 'sign', 'npc'] as ThingKind[]).map(k => btn({ k: 'thing', kind: k }, THING_ICON[k], THING_NAME[k], THING_HELP[k]))),
       group('Effects', btn({ k: 'thing', kind: 'gate' }, '🚧', 'Gate', THING_HELP.gate), btn({ k: 'thing', kind: 'gate', extra: { locked: true } }, '🔒', 'Locked gate', 'A gate that needs a key (hide one in a pot or chest)'),
@@ -502,13 +510,13 @@ export function mapMakerScreen(o: { back: () => void; hero?: Hero }): { el: HTML
     helpEl.replaceChildren(
       h('h4', {}, '💡 Ideas'),
       h('div', { class: 'mm-grid' }, ...SUGGESTIONS.map(sg => h('button', { class: 'mm-tool', title: `Suggest: ${sg.label}`, onclick: () => {
-        before(); const r = suggest(m, sg.kind, dg.theme);
-        if (r.ok) { changed(); sfx('pop', 0.6, 1.3); } else hist().back.pop();
+        before(); const r = suggest(map(), sg.kind, dg.theme);
+        if (r.ok) { changed(); sfx('pop', 0.6, 1.3); } else { const b = hist().back.pop(); if (b) room().map = JSON.parse(b); draw(); }   // nothing half-done is left behind
         say(r.msg, r.ok);
       } }, h('span', {}, sg.icon), h('small', {}, sg.label)))),
       h('div', { class: 'step-btns' },
-        h('button', { class: 'btn', onclick: () => { before(); const did = completeRoom(m, dg.theme); changed(); say(did.join(' ')); sfx('fanfare', 0.5, 1.4); } }, '✨ Complete room'),
-        h('button', { class: 'btn ghost', onclick: () => { problems = checkRoom(m); draw(); renderProblems(); } }, '✔ Check')),
+        h('button', { class: 'btn', onclick: () => { before(); const did = completeRoom(map(), dg.theme); changed(); say(did.join(' ')); sfx('fanfare', 0.5, 1.4); } }, '✨ Complete room'),
+        h('button', { class: 'btn ghost', onclick: () => { problems = checkRoom(map()); draw(); renderProblems(); } }, '✔ Check')),
       problemsEl,
     );
   }
@@ -560,7 +568,7 @@ export function mapMakerScreen(o: { back: () => void; hero?: Hero }): { el: HTML
   function renderTop() {
     const name = h('input', { class: 'mm-name', maxLength: 50, value: dg.name, title: 'Dungeon name' });
     name.addEventListener('change', () => { dg.name = name.value.trim() || 'My dungeon'; dirty = true; renderTop(); });
-    const theme = h('select', { title: 'Look', onchange: () => { dg.theme = theme.value as Theme; dirty = true; draw(); } }, ...THEMES.map(t => h('option', { value: t }, ({ dungeon: '🏰 Dungeon', cave: '🪨 Caves', forest: '🌲 Forest' } as Record<string, string>)[t])));
+    const theme = h('select', { title: 'Look', onchange: () => { dg.theme = theme.value as Theme; dirty = true; draw(); } }, ...THEMES.map(t => h('option', { value: t }, ({ dungeon: '🏰 Dungeon', cave: '🪨 Caves', forest: '🌲 Forest', desert: '🏜️ Desert', mountain: '🏔️ Mountain' } as Record<string, string>)[t])));
     theme.value = dg.theme;
     topEl.replaceChildren(
       h('button', { class: 'tiny', onclick: () => { if (dirty && !confirm('Leave without saving?')) return; o.back(); } }, '← Back'),

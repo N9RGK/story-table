@@ -11,7 +11,7 @@ import { heroPortrait } from '../gfx/sprites';
 import { say, Pri, sfx } from '../audio/audio';
 
 const ICON: Record<string, string> = {
-  entrance: '🚪', hall: '🏛️', tunnels: '🕳️', cave: '🪨', chasm: '🌉', nest: '🪺', vault: '💰', throne: '👑', lair: '🐉',
+  entrance: '🚪', hall: '🏛️', tunnels: '🕳️', cave: '🪨', chasm: '🌉', river: '🌊', nest: '🪺', vault: '💰', throne: '👑', lair: '🐉',
 };
 
 type Kids = (Node | string | null | undefined | false)[];

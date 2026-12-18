@@ -710,6 +710,12 @@ hand-made. From Stardew Valley we take the feel, not the designs or the pixels:
   dramatic. Steps A1 (light) and A2 (materials) carry most of the change.
 - Still our own designs only: no Stardew characters, crops, tiles or UI copied or imitated closely.
 
+**Places (2026-12-18):** five tilesets now: dungeon, caves, forest, desert (sand, sandstone strata, cacti) and
+mountain (granite with snow caps, snowy pines, stony ground). Flowing rivers (an animated water tile with foam at
+the banks, bridges over it) run through caves, forests and mountains, and there's a River crossing chunk kind.
+The Cosy look should give rivers reflections, ripples round anything standing in them, and little waterfalls
+where a river meets a ledge.
+
 **Rolling it out in parallel: players pick the style.** The new look ships alongside the current one,
 not instead of it:
 - A **Look** setting on each device (Classic / Cosy), saved per device, switchable any time, even in the

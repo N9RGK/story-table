@@ -7,7 +7,7 @@ import type { RoomCard, Theme, MonsterKind, Layout } from './cards';
 import { checkRoomCard } from './cards';
 import { rng } from './room';
 
-export const CHUNK_KINDS = ['entrance', 'hall', 'tunnels', 'cave', 'chasm', 'nest', 'vault', 'throne', 'lair'] as const;
+export const CHUNK_KINDS = ['entrance', 'hall', 'tunnels', 'cave', 'chasm', 'river', 'nest', 'vault', 'throne', 'lair'] as const;
 export type ChunkKind = typeof CHUNK_KINDS[number];
 
 export const CHUNK_INFO: Record<ChunkKind, { name: string; icon: string; words: string[] }> = {
@@ -16,6 +16,7 @@ export const CHUNK_INFO: Record<ChunkKind, { name: string; icon: string; words: 
   tunnels:  { name: 'Tunnels', icon: '🕳️', words: ['tunnel', 'passage', 'corridor', 'sewer', 'maze', 'mine'] },
   cave:     { name: 'Cavern', icon: '🪨', words: ['cave', 'cavern', 'grotto', 'clearing', 'woods'] },
   chasm:    { name: 'Chasm crossing', icon: '🌉', words: ['chasm', 'bridge', 'pit', 'cliff', 'canyon', 'abyss'] },
+  river:    { name: 'River crossing', icon: '🌊', words: ['river', 'stream', 'creek', 'ford', 'waterfall', 'rapids', 'lake'] },
   nest:     { name: 'Monster nest', icon: '🪺', words: ['nest', 'den', 'lair of', 'swarm', 'hive'] },
   vault:    { name: 'Treasure vault', icon: '💰', words: ['vault', 'treasure', 'treasury', 'hoard', 'gold'] },
   throne:   { name: 'Throne room', icon: '👑', words: ['throne', 'king', 'queen', 'court', 'royal'] },
@@ -25,7 +26,7 @@ export const CHUNK_INFO: Record<ChunkKind, { name: string; icon: string; words: 
 /** Guesses a chunk kind from the GM's words ("you push open the doors... it's the throne room!"). */
 export function kindFromWords(text: string): ChunkKind | null {
   const t = text.toLowerCase();
-  for (const k of ['throne', 'vault', 'chasm', 'lair', 'nest', 'tunnels', 'cave', 'hall', 'entrance'] as ChunkKind[])
+  for (const k of ['throne', 'vault', 'river', 'chasm', 'lair', 'nest', 'tunnels', 'cave', 'hall', 'entrance'] as ChunkKind[])
     if (CHUNK_INFO[k].words.some(w => t.includes(w))) return k;
   return null;
 }
@@ -34,6 +35,8 @@ const FOES: Record<Theme, MonsterKind[]> = {
   dungeon: ['kobold', 'skeleton', 'rat', 'slime', 'bat'],
   cave: ['bat', 'slime', 'kobold', 'goblin', 'rat'],
   forest: ['goblin', 'rat', 'bat', 'kobold', 'slime'],
+  desert: ['goblin', 'skeleton', 'rat', 'bat', 'kobold'],
+  mountain: ['goblin', 'bat', 'kobold', 'skeleton', 'slime'],
 };
 const BOSS_NAMES: Partial<Record<MonsterKind, string[]>> = {
   kobold: ['The Kobold King', 'Big Chief Snout'], skeleton: ['Sir Rattlebones', 'The Bone Baron'], goblin: ['The Goblin Queen', 'Grabnose the Great'],
@@ -53,25 +56,26 @@ export function makeChunk(kind: ChunkKind, theme: Theme, depth: number, seed: nu
   const foes = FOES[theme];
   const pickFoe = () => foes[Math.floor(r() * foes.length)];
   const n = (lo: number, hi: number) => lo + Math.floor(r() * (hi - lo + 1) + depth * 2);
-  const L: Record<ChunkKind, Layout> = { entrance: 'halls', hall: 'halls', tunnels: 'tunnels', cave: 'cave', chasm: 'cave', nest: 'cave', vault: 'halls', throne: 'throne', lair: 'lair' };
+  const L: Record<ChunkKind, Layout> = { entrance: 'halls', hall: 'halls', tunnels: 'tunnels', cave: 'cave', chasm: 'cave', river: 'cave', nest: 'cave', vault: 'halls', throne: 'throne', lair: 'lair' };
   const size: Record<ChunkKind, [number, number]> = {
-    entrance: [40, 26], hall: [48, 30], tunnels: [54, 30], cave: [50, 32], chasm: [46, 30], nest: [44, 30], vault: [40, 26], throne: [40, 30], lair: [46, 32],
+    entrance: [40, 26], hall: [48, 30], tunnels: [54, 30], cave: [50, 32], chasm: [46, 30], river: [50, 30], nest: [44, 30], vault: [40, 26], throne: [40, 30], lair: [46, 32],
   };
   const a = pickFoe(), b = pickFoe();
   const creatures: RoomCard['creatures'] = [];
   const objects: RoomCard['objects'] = [];
-  const obstacles = { rocks: 6, rubble: 4, holes: 2, chasm: false, pillars: 0 };
+  const obstacles = { rocks: 6, rubble: 4, holes: 2, chasm: false, pillars: 0, river: false };
   let traps = 0, clutter: RoomCard['clutter'] = 'some', night = false, exitKind: RoomCard['exitKind'] = r() < 0.5 ? 'door' : 'stairs';
   switch (kind) {
     case 'entrance': creatures.push({ kind: 'rat', count: n(2, 3), boss: false }, { kind: 'bat', count: n(1, 2), boss: false }); objects.push({ kind: 'chest', count: 1 }); obstacles.rubble = 6; break;
     case 'hall': creatures.push({ kind: a, count: n(3, 4), boss: false }, { kind: b, count: n(2, 4), boss: false }); objects.push({ kind: 'chest', count: 1 }, { kind: 'campfire', count: 1 }); obstacles.pillars = 8; break;
     case 'tunnels': creatures.push({ kind: a, count: n(3, 5), boss: false }, { kind: 'rat', count: n(2, 3), boss: false }); traps = 3; obstacles.rocks = 4; obstacles.holes = 1; clutter = 'lots'; break;
     case 'cave': creatures.push({ kind: 'bat', count: n(2, 4), boss: false }, { kind: a, count: n(2, 4), boss: false }); obstacles.rocks = 14; obstacles.holes = 4; objects.push({ kind: 'mushroom', count: 4 }, { kind: 'chest', count: 1 }); clutter = 'none'; break;
-    case 'chasm': creatures.push({ kind: 'bat', count: n(3, 4), boss: false }, { kind: a, count: n(2, 3), boss: false }); obstacles.chasm = true; obstacles.rocks = 8; obstacles.holes = 3; break;
+    case 'chasm': creatures.push({ kind: 'bat', count: n(3, 4), boss: false }, { kind: a, count: n(2, 3), boss: false }); obstacles.chasm = theme !== 'forest'; obstacles.river = theme === 'forest'; obstacles.rocks = 8; obstacles.holes = 3; break;
+    case 'river': creatures.push({ kind: 'bat', count: n(2, 3), boss: false }, { kind: a, count: n(3, 4), boss: false }); obstacles.river = true; obstacles.rocks = 8; obstacles.holes = 0; objects.push({ kind: 'chest', count: 1 }); break;
     case 'nest': creatures.push({ kind: a, count: n(6, 8), boss: false }, { kind: 'rat', count: n(3, 5), boss: false }); obstacles.rubble = 8; clutter = 'lots'; break;
     case 'vault': creatures.push({ kind: 'mimic', count: 1, boss: false }, { kind: a, count: n(2, 3), boss: false }); objects.push({ kind: 'chest', count: 4 }, { kind: 'torch', count: 3 }); traps = 4; obstacles.pillars = 4; break;
     case 'throne': {
-      const king = theme === 'forest' ? 'goblin' : r() < 0.5 ? 'kobold' : 'skeleton';
+      const king = theme === 'forest' || theme === 'mountain' ? 'goblin' : r() < 0.5 ? 'kobold' : 'skeleton';
       creatures.push({ kind: king, count: 1, boss: true, name: (BOSS_NAMES[king] || ['The King'])[Math.floor(r() * 2) % (BOSS_NAMES[king] || ['x']).length] }, { kind: king, count: n(4, 6), boss: false });
       objects.push({ kind: 'chest', count: 2 }, { kind: 'torch', count: 4 }); obstacles.rocks = 0; obstacles.holes = 0; obstacles.rubble = 2; clutter = 'none'; exitKind = 'door';
       break;
@@ -83,6 +87,8 @@ export function makeChunk(kind: ChunkKind, theme: Theme, depth: number, seed: nu
       break;
     }
   }
+  // Caves, forests and mountains often have a river running through (rolled last, so other rooms stay the same).
+  if (['cave', 'forest', 'mountain'].includes(theme) && ['cave', 'hall', 'tunnels', 'nest', 'entrance'].includes(kind) && r() < (theme === 'cave' ? 0.3 : 0.4)) obstacles.river = true;
   return checkRoomCard({
     type: 'room', title: title || CHUNK_INFO[kind].name, theme, night, size: size[kind], exits: ['E'], creatures, objects, clutter, traps,
     layout: L[kind], exitKind, obstacles,
@@ -93,7 +99,7 @@ export function makeChunk(kind: ChunkKind, theme: Theme, depth: number, seed: nu
 export function makeDungeon(theme: Theme, length: 'short' | 'medium' | 'long', seed: number, title = 'The Dungeon'): DungeonPlan {
   const r = rng(seed);
   const middle = length === 'short' ? 1 : length === 'medium' ? 3 : 5;
-  const pool: ChunkKind[] = ['hall', 'tunnels', 'cave', 'chasm', 'nest', 'vault'];
+  const pool: ChunkKind[] = theme === 'desert' ? ['hall', 'tunnels', 'cave', 'chasm', 'nest', 'vault'] : ['hall', 'tunnels', 'cave', 'chasm', 'river', 'nest', 'vault'];
   const kinds: ChunkKind[] = ['entrance'];
   for (let i = 0; i < middle; i++) {
     let k: ChunkKind;

@@ -705,7 +705,7 @@ async function gmTable(opts: { table: string; gm: string; max: number; public: b
     dungeonMaker.replaceChildren(
       h('h2', {}, '🏰 Build a dungeon'),
       h('p', { class: 'muted' }, 'A run of big places, one after another. At each door or stairs the party waits for you, and you can change what\'s next.'),
-      chips(THEMES, dTheme, t => ({ dungeon: '🏰 Dungeon', cave: '🪨 Caves', forest: '🌲 Forest' } as Record<string, string>)[t], t => { dTheme = t; dPlan = null; }),
+      chips(THEMES, dTheme, t => ({ dungeon: '🏰 Dungeon', cave: '🪨 Caves', forest: '🌲 Forest', desert: '🏜️ Desert', mountain: '🏔️ Mountain' } as Record<string, string>)[t], t => { dTheme = t; dPlan = null; }),
       chips(['short', 'medium', 'long'] as const, dLen, t => ({ short: 'Short (3 parts)', medium: 'Medium (5)', long: 'Long (7)' })[t], t => { dLen = t; dPlan = null; }),
       dName,
       h('div', { class: 'step-btns' },

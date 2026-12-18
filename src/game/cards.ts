@@ -4,7 +4,7 @@ import type { RoomMap } from './mapdef';
 // the prompt pack and later the AI all produce these). Everything is checked and clamped here,
 // so a hand-written or AI-written card can never make the game misbehave.
 
-export const THEMES = ['dungeon', 'cave', 'forest'] as const;
+export const THEMES = ['dungeon', 'cave', 'forest', 'desert', 'mountain'] as const;
 export type Theme = typeof THEMES[number];
 export const MONSTERS = ['kobold', 'slime', 'skeleton', 'goblin', 'rat', 'bat', 'mimic'] as const;
 export type MonsterKind = typeof MONSTERS[number];
@@ -31,7 +31,7 @@ export interface RoomCard {
    *  It ends at a break (a door or stairs) where the GM decides what comes next. See dungeon.ts. */
   layout?: Layout;
   exitKind?: ExitKind;
-  obstacles?: { rocks: number; rubble: number; holes: number; chasm: boolean; pillars: number };
+  obstacles?: { rocks: number; rubble: number; holes: number; chasm: boolean; pillars: number; river?: boolean };
   /** A hand-made room from the Map Maker: every tile, thing and link drawn by someone (see mapdef.ts). */
   map?: RoomMap;
 }
@@ -94,6 +94,7 @@ export function checkRoomCard(c: any): RoomCard {
       obstacles: {
         rocks: clamp(c.obstacles?.rocks, 0, 30, 6), rubble: clamp(c.obstacles?.rubble, 0, 20, 4),
         holes: clamp(c.obstacles?.holes, 0, 12, 2), chasm: !!c.obstacles?.chasm, pillars: clamp(c.obstacles?.pillars, 0, 24, 0),
+        ...(c.obstacles?.river ? { river: true } : {}),
       },
     } : {}),
   };

@@ -23,8 +23,8 @@ function reach(room: ReturnType<typeof buildRoom>) {
   return seen;
 }
 
-let good = 0, total = 0, monsters = 0, pits = 0, rocks = 0, bridges = 0;
-for (const theme of ['dungeon', 'cave', 'forest'] as const) for (const kind of CHUNK_KINDS) for (let seed = 1; seed <= 12; seed++) {
+let good = 0, total = 0, monsters = 0, pits = 0, rocks = 0, bridges = 0, water = 0;
+for (const theme of ['dungeon', 'cave', 'forest', 'desert', 'mountain'] as const) for (const kind of CHUNK_KINDS) for (let seed = 1; seed <= 12; seed++) {
   total++;
   const card = makeChunk(kind, theme, 0.5, seed * 7919);
   const room = buildRoom(card, seed);
@@ -33,7 +33,7 @@ for (const theme of ['dungeon', 'cave', 'forest'] as const) for (const kind of C
   let floor = 0, unreached = 0;
   for (let i = 0; i < room.w * room.h; i++) {
     const t = room.tiles[i];
-    if (t === T.Pit) pits++; if (t === T.Rock) rocks++; if (t === T.Bridge) bridges++;
+    if (t === T.Pit) pits++; if (t === T.Rock) rocks++; if (t === T.Bridge) bridges++; if (t === T.Water) water++;
     if ((t === T.Floor || t === T.Bridge) && !room.props.some(p => p.solid && Math.floor(p.y) * room.w + Math.floor(p.x) === i)) { floor++; if (!seen[i]) unreached++; }
   }
   const exitOk = !!ex && seen[ex.y * room.w + ex.x] === 1;
@@ -45,7 +45,24 @@ for (const theme of ['dungeon', 'cave', 'forest'] as const) for (const kind of C
   else console.log('  bad', theme, kind, seed, { exitOk, unreached, spawnsOk, bossOk, floor, m: room.monsters.length, wanted });
 }
 ok(good === total, `${good}/${total} chunks connected from the way in to the way on, with monsters placed`);
-ok(pits > 0 && rocks > 0 && bridges > 0, `obstacles appear: ${pits} pit tiles, ${rocks} rocks, ${bridges} bridge planks`);
+ok(pits > 0 && rocks > 0 && bridges > 0 && water > 0, `obstacles appear: ${pits} pit tiles, ${rocks} rocks, ${bridges} bridge planks, ${water} river tiles`);
+
+// Rivers: every river crossing has water and a bridge; water stops walkers but not bats, arrows or mermaids.
+{
+  let ok1 = 0;
+  for (let seed = 1; seed <= 10; seed++) {
+    const room = buildRoom(makeChunk('river', 'forest', 0.4, seed * 31), seed);
+    const t = Array.from(room.tiles);
+    if (t.includes(T.Water) && t.includes(T.Bridge)) ok1++;
+  }
+  ok(ok1 === 10, `river crossings always have a river and a bridge (${ok1}/10)`);
+  const room = buildRoom(makeChunk('river', 'cave', 0.4, 77), 77);
+  const i = Array.from(room.tiles).indexOf(T.Water), x = i % room.w + 0.5, y = ((i / room.w) | 0) + 0.5;
+  ok(solidAt(room, x, y) && !solidAt(room, x, y, true) && !solidAt(room, x, y, false, true), 'water: solid to walkers, open to flyers and swimmers');
+  ok(kindFromWords('a rushing river blocks the way!') === 'river', 'the GM saying "river" picks a river crossing');
+  const plan = makeDungeon('desert', 'long', 3), plan2 = makeDungeon('mountain', 'long', 3);
+  ok(plan.chunks.every(c => c.card.theme === 'desert' && !c.card.obstacles?.river) && plan2.chunks.every(c => c.card.theme === 'mountain'), 'desert and mountain dungeons (no rivers in the desert)');
+}
 
 // Same card + seed builds the same chunk (every device must agree).
 {

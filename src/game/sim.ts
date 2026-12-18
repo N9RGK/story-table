@@ -134,64 +134,66 @@ export const EVENT_KINDS = new Set(['exit', 'atk', 'hit', 'hurt', 'ko', 'rev', '
 
 // ------------------------------------------------------------------ movement (shared with prediction)
 
-function blocked(room: Room, x: number, y: number, r: number, fly = false) {
-  return solidAt(room, x - r, y - r, fly) || solidAt(room, x + r, y - r, fly) || solidAt(room, x - r, y + r, fly) || solidAt(room, x + r, y + r, fly);
+function blocked(room: Room, x: number, y: number, r: number, fly = false, swim = false) {
+  return solidAt(room, x - r, y - r, fly, swim) || solidAt(room, x + r, y - r, fly, swim) || solidAt(room, x - r, y + r, fly, swim) || solidAt(room, x + r, y + r, fly, swim);
 }
 
 /** Moves a body with collision, sliding along walls. With `assist`, a body that bumps the corner of a chest,
  *  rock or wall is nudged sideways around it (like most action games), so nobody snags on edges. */
-export function moveBody(room: Room, b: { x: number; y: number }, dx: number, dy: number, r: number, fly = false, assist = false) {
+export function moveBody(room: Room, b: { x: number; y: number }, dx: number, dy: number, r: number, fly = false, assist = false, swim = false) {
   // Split big moves so fast things can't pass through walls.
   const steps = Math.max(1, Math.ceil(Math.max(Math.abs(dx), Math.abs(dy)) / 0.25));
   let hit = false;
   for (let s = 0; s < steps; s++) {
     const sx = dx / steps, sy = dy / steps;
     if (sx) {
-      if (!blocked(room, b.x + sx, b.y, r, fly)) b.x += sx;
-      else { hit = true; if (assist && Math.abs(sy) < Math.abs(sx) * 0.5) slideAround(room, b, sx, 0, r, fly); }
+      if (!blocked(room, b.x + sx, b.y, r, fly, swim)) b.x += sx;
+      else { hit = true; if (assist && Math.abs(sy) < Math.abs(sx) * 0.5) slideAround(room, b, sx, 0, r, fly, swim); }
     }
     if (sy) {
-      if (!blocked(room, b.x, b.y + sy, r, fly)) b.y += sy;
-      else { hit = true; if (assist && Math.abs(sx) < Math.abs(sy) * 0.5) slideAround(room, b, 0, sy, r, fly); }
+      if (!blocked(room, b.x, b.y + sy, r, fly, swim)) b.y += sy;
+      else { hit = true; if (assist && Math.abs(sx) < Math.abs(sy) * 0.5) slideAround(room, b, 0, sy, r, fly, swim); }
     }
   }
   return hit;
 }
 
 /** Blocked going (sx, sy): look a little to each side for an opening and drift toward the nearer one. */
-function slideAround(room: Room, b: { x: number; y: number }, sx: number, sy: number, r: number, fly: boolean) {
+function slideAround(room: Room, b: { x: number; y: number }, sx: number, sy: number, r: number, fly: boolean, swim = false) {
   const len = Math.abs(sx || sy);
   for (let off = 0.05; off <= 0.5; off += 0.05)
     for (const sgn of [1, -1]) {
       const ox = sx ? 0 : off * sgn, oy = sx ? off * sgn : 0;
-      if (!blocked(room, b.x + ox + sx, b.y + oy + sy, r, fly) && !blocked(room, b.x + ox, b.y + oy, r, fly)) {
+      if (!blocked(room, b.x + ox + sx, b.y + oy + sy, r, fly, swim) && !blocked(room, b.x + ox, b.y + oy, r, fly, swim)) {
         const n = Math.min(len, off);
         const nx = b.x + (sx ? 0 : n * sgn), ny = b.y + (sx ? n * sgn : 0);
-        if (!blocked(room, nx, ny, r, fly)) { b.x = nx; b.y = ny; }
+        if (!blocked(room, nx, ny, r, fly, swim)) { b.x = nx; b.y = ny; }
         return;
       }
     }
 }
 
-export function stepHero(room: Room, h: { x: number; y: number; face: number; moving: boolean; dash?: HeroState['dash']; ghost?: boolean; speedMul?: number },
+export function stepHero(room: Room, h: { x: number; y: number; face: number; moving: boolean; dash?: HeroState['dash']; ghost?: boolean; speedMul?: number; kind?: string },
   inp: { mx: number; my: number }, dt: number) {
+  const swim = h.kind === 'mermaid';                    // mermaids swim in rivers (and are quick in the water)
   if (h.dash) {
-    moveBody(room, h, h.dash.vx * dt, h.dash.vy * dt, HERO_R);
+    moveBody(room, h, h.dash.vx * dt, h.dash.vy * dt, HERO_R, false, false, swim);
     h.dash.t -= dt;
     if (h.dash.t <= 0) h.dash = null;
     h.moving = true;
     return;
   }
   // Somehow inside something solid (a spawn on a crate, a block pushed onto us): pop out to the nearest free spot.
-  if (blocked(room, h.x, h.y, HERO_R)) { const f = freeSpot(room, h.x, h.y); h.x = f.x; h.y = f.y; }
+  if (blocked(room, h.x, h.y, HERO_R, false, swim)) { const f = freeSpot(room, h.x, h.y); h.x = f.x; h.y = f.y; }
   let { mx, my } = inp;
   const len = Math.hypot(mx, my);
   if (len > 1) { mx /= len; my /= len; }
   h.moving = len > 0.15;
   if (!h.moving) return;
   if (Math.abs(mx) > 0.2) h.face = mx < 0 ? -1 : 1;
-  const sp = HERO_SPEED * (h.speedMul ?? 1) * (h.ghost ? 0.8 : 1);
-  moveBody(room, h, mx * sp * dt, my * sp * dt, HERO_R, false, true);
+  const inWater = swim && room.tiles[Math.floor(h.y) * room.w + Math.floor(h.x)] === T.Water;
+  const sp = HERO_SPEED * (h.speedMul ?? 1) * (h.ghost ? 0.8 : 1) * (inWater ? 1.9 : 1);
+  moveBody(room, h, mx * sp * dt, my * sp * dt, HERO_R, false, true, swim);
 }
 
 /** Finds the nearest free spot to (x, y) for a body of half-size r. */
