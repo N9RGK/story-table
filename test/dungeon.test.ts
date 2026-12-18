@@ -136,6 +136,34 @@ ok(pits > 0 && rocks > 0 && bridges > 0, `obstacles appear: ${pits} pit tiles, $
   gm.nextChunk();
   ok(await until(() => scenes === 2 && kid.room?.card.title === 'The Mushroom Throne'), 'everyone moves on to the re-spiced chunk');
   ok(JSON.stringify(kid.room!.tiles) === JSON.stringify(gm.world!.room.tiles), 'and it matches too');
+  // Someone watching: sees the scene and the state, isn't a hero, and leaves no trace.
+  const watcher = new KidSession({ id: 'watch0000001', name: 'Grandma', cls: 'warrior', color: 'blue' }, URL, true);
+  let wScenes = 0, wStates = 0;
+  watcher.on('scene', () => wScenes++); watcher.on('state', () => wStates++);
+  await watcher.join({ code: gm.code });
+  ok(await until(() => wScenes === 1 && wStates > 5), 'a watcher sees the current room and live state');
+  ok(gm.party.size === 1 && gm.watchers.size === 1 && [...gm.watchers.values()][0] === 'Grandma', 'a watcher is not a hero, but the GM sees who is watching');
+  ok(JSON.stringify(watcher.room!.tiles) === JSON.stringify(gm.world!.room.tiles), 'the watcher builds the same map');
+  watcher.leave();
+  ok(await until(() => gm.watchers.size === 0), 'the watcher leaving is noticed');
   gm.stop(); kid.leave?.();
+}
+
+// A full table turns away a new hero (watchers don't count).
+{
+  const { GmSession, KidSession } = await import('../src/net/session');
+  const URL = process.env.RELAY_URL || 'ws://127.0.0.1:3400/v1/ws';
+  const gm = new GmSession({ table: 'Tiny Table', gm: 'Dad', max: 1, public: false, url: URL });
+  await gm.start();
+  const a = new KidSession({ id: 'aaaa00000001', name: 'A', cls: 'ranger', color: 'green' }, URL);
+  await a.join({ code: gm.code });
+  const b = new KidSession({ id: 'bbbb00000001', name: 'B', cls: 'wizard', color: 'blue' }, URL);
+  let why = '';
+  try { await b.join({ code: gm.code }); } catch (e: any) { why = e.code; }
+  ok(why === 'full', 'a second hero at a one-hero table is told it is full');
+  const w = new KidSession({ id: 'watch0000002', name: 'Uncle', cls: 'warrior', color: 'blue' }, URL, true);
+  let wOk = true; try { await w.join({ code: gm.code }); } catch { wOk = false; }
+  ok(wOk, 'but someone can still watch');
+  gm.stop(); a.leave(); w.leave();
 }
 if (fails) { console.log(`${fails} FAILED`); process.exit(1); } else { console.log('all passed'); process.exit(0); }

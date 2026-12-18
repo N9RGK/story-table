@@ -7,11 +7,17 @@
 export interface Bot { role: 'gm' | 'kid'; code: string; kids: number; name: string; length: 'short' | 'medium' | 'long'; }
 const q = new URLSearchParams(location.search);
 const role = q.get('bot');
-export const BOT: Bot | null = role === 'gm' || role === 'kid' ? {
+export let BOT: Bot | null = role === 'gm' || role === 'kid' ? {
   role, code: (q.get('code') || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6), kids: Math.max(1, Math.min(8, Number(q.get('kids')) || 1)),
   name: (q.get('name') || '').slice(0, 16), length: (['short', 'medium', 'long'].includes(q.get('length') || '') ? q.get('length') : 'short') as Bot['length'],
 } : null;
 const SHOW = !!BOT || q.has('stats');
+/** Turns this page into a test bot without a special address (the lobby's "Robot player" button). */
+export function enableBot(b: Partial<Bot> & { role: Bot['role'] }) {
+  BOT = { code: '', kids: 1, name: '', length: 'short', ...b };
+  STATS.role = b.role;
+  startStats(true);
+}
 
 /** Everything a soak test checks. Also on window.__story for scripts. */
 export const STATS = {
@@ -31,14 +37,17 @@ export function hashTiles(t: Uint8Array) { let h = 2166136261; for (let i = 0; i
 export function noteScene(title: string, tiles: Uint8Array) { STATS.scene = title; STATS.scenes++; STATS.mapHash = hashTiles(tiles); }
 export function noteSnap() { STATS.snaps++; STATS.lastSnapAt = performance.now(); }
 
-if (SHOW || BOT) {
+let statsOn = false;
+function startStats(show: boolean) {
+  if (statsOn) return;
+  statsOn = true;
   addEventListener('error', e => { STATS.errors.push(String(e.message || e)); });
   addEventListener('unhandledrejection', e => { STATS.errors.push('promise: ' + String((e as PromiseRejectionEvent).reason?.message || (e as PromiseRejectionEvent).reason)); });
   let frames = 0, last = performance.now(), lastSnaps = 0;
   const tick = (t: number) => { frames++; requestAnimationFrame(tick); if (t - last >= 1000) { STATS.fps = Math.round(frames * 1000 / (t - last)); frames = 0; last = t; } };
   requestAnimationFrame(tick);
   setInterval(() => { STATS.snapRate = STATS.snaps - lastSnaps; lastSnaps = STATS.snaps; }, 1000);
-  if (SHOW) {
+  if (show) {
     const box = document.createElement('pre');
     box.className = 'stats-box';
     document.body.append(box);
@@ -57,3 +66,4 @@ if (SHOW || BOT) {
     }, 500);
   }
 }
+if (SHOW) startStats(true);

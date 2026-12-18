@@ -36,6 +36,13 @@
   .back { align-self: flex-start; border: 0; background: none; color: var(--muted); min-height: 44px; cursor: pointer; padding: 0; }
   .or { text-align: center; color: var(--muted); }
   .tables { display: flex; flex-direction: column; gap: 8px; }
+  .table-line { display: flex; gap: 8px; align-items: stretch; }
+  .table-line .table-row { flex: 1; min-width: 0; }
+  .table-side { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; min-width: 64px; min-height: 44px;
+    border: 0; border-radius: var(--r); background: var(--card); color: inherit; font-size: 22px; cursor: pointer; }
+  .table-side small { font-size: 11px; color: var(--muted); }
+  .table-side:hover { filter: brightness(1.15); }
+  .btn.ghost { background: transparent; color: #fff; box-shadow: inset 0 0 0 2px rgba(255,255,255,.22); }
   .table-row { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; text-align: left;
     padding: 14px 16px; border: 0; border-radius: var(--r); background: var(--card); cursor: pointer; min-height: 64px;
     box-shadow: 0 4px 0 rgba(0,0,0,.25); }

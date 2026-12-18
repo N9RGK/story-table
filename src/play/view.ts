@@ -69,6 +69,7 @@ export class RoomView {
     shared?: boolean;
     steal?: boolean;                         // the table allows pickpocketing (thief's third button)
     autopilot?: boolean;                     // test bots: the hero plays by itself (?bot=kid)
+    watcher?: boolean;                       // watching without a hero: sees the map like the GM, but no GM secrets
   }) {
     this.el = document.createElement('div');
     this.el.className = 'room-view';
@@ -858,7 +859,7 @@ export class RoomView {
     const heldBy = (x: number, y: number) => this.puzzle.b.some(([bx, by]) => bx === x && by === y) || heroAt(x, y);
     for (const p of room.plates) blit(ctx, hd.plate(Tw, this.puzzle.o || heldBy(p.x, p.y)), this.sx(p.x + 0.5, p.y + 0.5), this.sy(p.x + 0.5, p.y + 0.5));
     const meM = this.opts.myHeroId ? this.member(this.opts.myHeroId) : undefined;
-    const sharp = !this.opts.myHeroId || meM?.cls === 'thief' || !!(meM && KIND_PERKS[meM.kind || 'human'].see);   // the GM, thieves, elves and halflings spot traps
+    const sharp = (!this.opts.myHeroId && !this.opts.watcher) || meM?.cls === 'thief' || !!(meM && KIND_PERKS[meM.kind || 'human'].see);   // the GM, thieves, elves and halflings spot traps
     room.traps.forEach((t, i) => {
       const cx = this.sx(t.x + 0.5, t.y + 0.5), cy = this.sy(t.x + 0.5, t.y + 0.5);
       blit(ctx, hd.trapTile(Tw, !!this.puzzle.t[i]), cx, cy);
@@ -1076,7 +1077,7 @@ export class RoomView {
     if (ex && (all || this.explored![ex.y * w + ex.x])) {
       g.fillStyle = '#ffd34d'; g.beginPath(); g.arc(X(ex.x + 0.5, ex.y + 0.5), Y(ex.x + 0.5, ex.y + 0.5), Math.max(3, mt * 0.6), 0, Math.PI * 2); g.fill();
     }
-    if (!this.opts.myHeroId) {                 // the GM sees where the monsters are
+    if (!this.opts.myHeroId && !this.opts.watcher) {   // the GM sees where the monsters are
       const s = this.snaps[this.snaps.length - 1]?.s;
       for (const m of s?.m || []) { g.fillStyle = '#ff6b6b'; g.beginPath(); g.arc(X(m[2] / 100, m[3] / 100), Y(m[2] / 100, m[3] / 100), Math.max(1.5, mt * 0.35), 0, Math.PI * 2); g.fill(); }
     }

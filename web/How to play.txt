@@ -20,4 +20,8 @@ HEROES
 - Smash barrels and pots for coins. If you're knocked out you're a ghost: stand next to a friend to come back.
 - Press the backpack to look at your hero, wear gear, give presents and eat snacks.
 
+WATCHING
+- Press 👀 Watch next to a table to see the game without playing (up to 6 people).
+- 🤖 Robot adds a robot hero that plays by itself, for testing or to fill a seat.
+
 Playing at several houses: everyone just opens the game on games.julicher.net and joins the same table.

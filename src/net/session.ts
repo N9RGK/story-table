@@ -22,7 +22,7 @@ import {
 import { KIND_PERKS } from '../game/sim';
 import { World, TICK_HZ, SimEvent, snapshot, checkSnapshot, checkEvent, Input, EMOTES } from '../game/sim';
 import {
-  APP, PROTO_VER, HELLO_V, Msg, Hero, PartyMember, encode, decode, checkHero, checkParty, cleanText, newId, TableRules, checkRules,
+  APP, PROTO_VER, HELLO_V, MAX_WATCHERS, Msg, Hero, PartyMember, encode, decode, checkHero, checkParty, cleanText, newId, TableRules, checkRules,
 } from './protocol';
 
 type Fn = (...a: any[]) => void;
@@ -73,7 +73,7 @@ export class GmSession extends Emitter {
   }
 
   private async hostRoom() {
-    const h = await this.mp.host({ name: this.opts.table, max: this.opts.max + 1, public: this.opts.public, info: this.info() });
+    const h = await this.mp.host({ name: this.opts.table, max: this.opts.max + 1 + MAX_WATCHERS, public: this.opts.public, info: this.info() });
     this.code = h.code;
     if (!this.open) this.mp.lock(true);
     this.emit('hosted', this.code);
@@ -96,19 +96,30 @@ export class GmSession extends Emitter {
     if (!m || from === 0) return;
     if (m.type === Msg.Hello) {
       if (m.body.v !== HELLO_V) return this.mp.send(from, encode(Msg.Reject, { why: 'version' }));
+      const welcome = () => this.mp.send(from, encode(Msg.Welcome, { v: HELLO_V, table: this.opts.table, gm: this.opts.gm,
+        scene: { caption: this.caption, room: this.scene, table: this.table }, rules: this.rules }));
+      if (m.body.watch !== undefined) {                     // someone watching: sees everything, plays nothing
+        if (!this.watchers.has(from) && this.watchers.size >= MAX_WATCHERS) return this.mp.send(from, encode(Msg.Reject, { why: 'full' }));
+        this.watchers.set(from, cleanText(m.body.watch, 16) || 'Someone');
+        welcome();
+        this.mp.send(from, encode(Msg.Party, { heroes: [...this.party.values()] }));
+        if (this.world) this.mp.send(from, encode(Msg.State, snapshot(this.world)));
+        this.emit('watchers', [...this.watchers.values()]);
+        return;
+      }
       const hero = checkHero(m.body.hero);
       if (!hero) return this.mp.send(from, encode(Msg.Reject, { why: 'bad-hero' }));
       if (!this.rules.classes.includes(hero.cls) || !this.rules.kinds.includes(hero.kind || 'human'))
         return this.mp.send(from, encode(Msg.Reject, { why: 'not-allowed', rules: this.rules }));
       const old = this.party.get(hero.id);
+      if (!old && [...this.party.values()].filter(p => p.online).length >= this.opts.max) return this.mp.send(from, encode(Msg.Reject, { why: 'full' }));
       if (old && old.online && old.peer !== from) this.mp.kick(old.peer);     // same hero on a new connection
       // Drop any other hero this peer had claimed.
       for (const [id, p] of this.party) if (p.peer === from && id !== hero.id) this.party.delete(id);
       // The GM's copy wins once a hero has been at this table; a new arrival brings their saved progress.
       const prog = old?.prog ?? hero.prog ?? newProgress(hero.cls);
       this.party.set(hero.id, { ...hero, prog, peer: from, online: true, gold: old?.gold ?? hero.gold ?? 0 });
-      this.mp.send(from, encode(Msg.Welcome, { v: HELLO_V, table: this.opts.table, gm: this.opts.gm,
-        scene: { caption: this.caption, room: this.scene, table: this.table }, rules: this.rules }));
+      welcome();
       if (this.world) { this.world.addHero(hero.id, hero.cls, old?.gold ?? hero.gold ?? 0, statsOf(prog), prog.pet === 'hawk', gearPowers(prog), hero.kind, this.rules.steal); this.mp.send(from, encode(Msg.State, snapshot(this.world))); }
       this.changed();
     } else if (m.type === Msg.Input) {
@@ -125,12 +136,16 @@ export class GmSession extends Emitter {
       const me = [...this.party.values()].find(p => p.peer === from && p.online);
       if (me) this.onProgressMsg(me, m.type, m.body);
     } else if (m.type === Msg.Bye) {
+      if (this.watchers.delete(from)) this.emit('watchers', [...this.watchers.values()]);
       for (const [id, p] of this.party) if (p.peer === from) { this.party.delete(id); this.world?.removeHero(id); }
       this.changed();
     }
   }
 
+  /** People watching the table (by relay peer), with their names. */
+  watchers = new Map<number, string>();
   private onLeave(peer: number) {
+    if (this.watchers.delete(peer)) this.emit('watchers', [...this.watchers.values()]);
     let any = false;
     for (const p of this.party.values()) if (p.peer === peer && p.online) { p.online = false; any = true; this.world?.inputs.delete(p.id); }
     if (any) this.changed();
@@ -495,7 +510,8 @@ export class KidSession extends Emitter {
   private lastInput = '';
   private lastInputAt = 0;
 
-  constructor(public hero: Hero, private url?: string) {
+  /** watch: join without a hero, just to see the game (a parent, a sibling, a camera for a stream). */
+  constructor(public hero: Hero, private url?: string, public watch = false) {
     super();
     this.mp = makeMeetpoint(url);
   }
@@ -537,7 +553,7 @@ export class KidSession extends Emitter {
   private offWelcome?: () => void;
   private offReject?: (why: string) => void;
 
-  private hello() { this.mp.send(0, encode(Msg.Hello, { v: HELLO_V, hero: this.hero })); }
+  private hello() { this.mp.send(0, encode(Msg.Hello, this.watch ? { v: HELLO_V, watch: this.hero.name } : { v: HELLO_V, hero: this.hero })); }
 
   private onData(bytes: Uint8Array) {
     const m = decode(bytes);

@@ -16,8 +16,11 @@ same place as the GM, built the identical map, is getting about 20 updates a sec
 It writes `soak-out/report.md` with a timeline and a screenshot of every player, and exits with an error if
 anything went wrong. (Frame rates in the report are low because many browsers share one computer.)
 
-**On real devices:** add `?bot=gm&kids=3` to the game's address on one computer, and `?bot=kid` on the
-others (they join the newest table; or `?bot=kid&code=ABCDEF`). Each shows a green stats box in the corner
+**On real devices:** on any computer, press **🤖 Robot** next to a table in the list (or next to "Join with
+code") and that page becomes a robot hero at that table. **👀 Watch** joins without a hero, to see the whole
+game and hear the story (grown-ups, siblings, or a screen for the room); up to 6 people can watch, and the
+GM's screen shows who. For a robot GM, add `?bot=gm&kids=3` to the game's address; `?bot=kid` (newest
+table) or `?bot=kid&code=ABCDEF` also work for robot heroes. Each shows a green stats box in the corner
 (it turns red if updates stop or an error happens). A real player can add `?stats` to see the same box.
 Mix them: you as the real GM with `?stats`, and bot kids on spare computers, to fill the table.
 
