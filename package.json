@@ -21,10 +21,10 @@
   "type": "module",
   "repository": {
     "type": "git",
-    "url": "https://github.com/n9wxu/story-table"
+    "url": "https://github.com/N9RGK/story-table"
   },
   "storyTable": {
     "protocol": "1",
-    "repo": "n9wxu/story-table"
+    "repo": "N9RGK/story-table"
   }
 }
