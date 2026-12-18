@@ -19,7 +19,9 @@ execFileSync(process.execPath, ['build.mjs'], { cwd: here, stdio: 'inherit' });
 const kids = [];
 const run = (args, opts) => { const p = spawn(process.execPath, args, { stdio: 'inherit', ...opts }); kids.push(p); return p; };
 run(['server.mjs'], { cwd: path.join(jg, 'relay') });
-run([path.join(jg, 'tools', 'preview.mjs'), path.join(here, 'dist'), 'story-table'], { env: { ...process.env, HOST: '0.0.0.0' } });
+// Map uploads: a small server in front of the relay that keeps uploaded dungeons in ./uploaded-maps
+run([path.join(here, 'server', 'maps-server.mjs')], { cwd: here, env: { ...process.env, PORT: '3401', RELAY: '127.0.0.1:3400' } });
+run([path.join(jg, 'tools', 'preview.mjs'), path.join(here, 'dist'), 'story-table'], { env: { ...process.env, HOST: '0.0.0.0', RELAY: '127.0.0.1:3401' } });
 
 const ips = Object.values(os.networkInterfaces()).flat().filter(i => i && i.family === 'IPv4' && !i.internal).map(i => i.address);
 setTimeout(() => {

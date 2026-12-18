@@ -19,6 +19,8 @@ import type { Room } from './game/room';
 import type { Snapshot, SimEvent, PaceName } from './game/sim';
 import { PACES } from './game/sim';
 import { travelScreen, TravelScreen } from './play/travel';
+import { mapMakerScreen } from './editor/editor';
+import { loadLibrary, toPlan } from './editor/model';
 
 // ---------------------------------------------------------------- tiny DOM helpers
 
@@ -114,6 +116,15 @@ function resumeBanner() {
   return box;
 }
 
+/** The Map Maker: design dungeons room by room (works offline; saved on this device; Upload sends them to the site). */
+function mapMaker() {
+  screen();
+  document.body.classList.add('gm-wide', 'map-making');
+  const mm = mapMakerScreen({ back: lobbyScreen, hero: heroes()[0] });
+  app.replaceChildren(mm.el);
+  cleanup.push(() => { mm.dispose(); document.body.classList.remove('map-making'); });
+}
+
 function lobbyScreen() {
   const list = h('div', { class: 'tables' }, h('p', { class: 'muted' }, 'Looking for tables…'));
   const code = h('input', { class: 'code-input', placeholder: 'CODE', maxLength: 6, autocapitalize: 'characters', autocomplete: 'off', spellcheck: false });
@@ -171,6 +182,7 @@ function lobbyScreen() {
       ...TK.robotButton(codeTarget, 'ghost')),
     h('div', { class: 'or' }, 'or'),
     h('button', { class: 'btn big gm', onclick: gmSetupScreen }, '🎲 Be the Game Master'),
+    h('button', { class: 'btn big mapmaker', onclick: mapMaker }, '🗺️ Map Maker'),
     ...TK.advancedPanel(),
   );
   refresh();
@@ -676,6 +688,17 @@ async function gmTable(opts: { table: string; gm: string; max: number; public: b
   let dTheme: Theme = 'dungeon', dLen: 'short' | 'medium' | 'long' = 'medium', dPlan: DungeonPlan | null = null;
   const dName = h('input', { class: 'name-input', placeholder: 'The Goblin Warrens', maxLength: 40 });
   const dungeonMaker = h('div', { class: 'dungeon-maker' });
+  /** Dungeons made in the Map Maker on this device: play one as it is. */
+  const myMaps = () => {
+    const lib = loadLibrary();
+    if (!lib.length) return [];
+    const pick = h('select', {}, ...lib.map(d => h('option', { value: d.id }, `${d.name} (${d.rooms.length} room${d.rooms.length === 1 ? '' : 's'})`))) as HTMLSelectElement;
+    return [h('h3', {}, '🗺️ Or play one of your own'),
+      h('div', { class: 'step-btns' }, pick, h('button', { class: 'btn', onclick: () => {
+        const d = lib.find(x => x.id === pick.value); if (!d) return;
+        try { session.startDungeon(toPlan(d)); } catch (e: any) { toast(e?.message || 'That dungeon didn\'t load.'); }
+      } }, '▶ Play it'))];
+  };
   const renderMaker = () => {
     const chips = <T extends string>(all: readonly T[], cur: T, label: (t: T) => string, set: (t: T) => void) =>
       h('div', { class: 'step-btns' }, ...all.map(t => h('button', { class: 'chip' + (t === cur ? ' on' : ''), onclick: () => { set(t); renderMaker(); } }, label(t))));
@@ -689,6 +712,7 @@ async function gmTable(opts: { table: string; gm: string; max: number; public: b
         h('button', { class: 'btn', onclick: () => { dPlan = makeDungeon(dTheme, dLen, Math.floor(Math.random() * 2 ** 31), dName.value.trim() || 'The Dungeon'); renderMaker(); } }, dPlan ? '🎲 Roll a different one' : '🎲 Make the dungeon'),
         dPlan ? h('button', { class: 'btn', onclick: () => { session.startDungeon(dPlan!); } }, '▶ Start the dungeon') : ''),
       dPlan ? h('ol', { class: 'dungeon-plan' }, ...dPlan.chunks.map(c => h('li', {}, `${CHUNK_INFO[c.kind].icon} ${c.title}`))) : '',
+      ...myMaps(),
     );
   };
   renderMaker();

@@ -252,7 +252,7 @@ export class GmSession extends Emitter {
       else if (e.k === 'chest') add(e.to, 5);
       else if (e.k === 'cleared') add(e.tally.map(t => t[0]), 20);
       else if (e.k === 'loot') this.grant(e.id, e.item, false);
-      else if (e.k === 'locked') this.tryKey(e.id);
+      else if (e.k === 'locked') this.tryKey(e.id, e.g);
       else if (e.k === 'ko') { this.sad(e.id, 2); this.tally(e.id, false); }
       if (e.k === 'chest' || (e.k === 'smash' && e.surprise)) this.cheerUpSaddest(e.by);
     }
@@ -289,13 +289,13 @@ export class GmSession extends Emitter {
   }
 
   /** Someone bumped the locked gate: if they (or anyone right there) has a key, it opens. */
-  private tryKey(heroId: string) {
+  private tryKey(heroId: string, gate?: number) {
     const p = this.party.get(heroId);
     if (!p || !this.world) return;
     const i = p.prog.pocket.findIndex(id => id === 'gold-key' || id === 'key');
     if (i < 0) { this.moment({ k: 'locked', id: heroId }); return; }
     const key = p.prog.pocket.splice(i, 1)[0];
-    this.world.openGate();
+    if (gate != null) this.world.openThing(gate); else this.world.openGate();
     this.moment({ k: 'use', id: heroId, item: key, eat: false });
     this.changed();
   }

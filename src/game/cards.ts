@@ -1,3 +1,5 @@
+import { checkMap } from './mapdef';
+import type { RoomMap } from './mapdef';
 // Room cards: the small JSON descriptions every room is built from (GM presets, the kid GM wizard,
 // the prompt pack and later the AI all produce these). Everything is checked and clamped here,
 // so a hand-written or AI-written card can never make the game misbehave.
@@ -30,6 +32,8 @@ export interface RoomCard {
   layout?: Layout;
   exitKind?: ExitKind;
   obstacles?: { rocks: number; rubble: number; holes: number; chasm: boolean; pillars: number };
+  /** A hand-made room from the Map Maker: every tile, thing and link drawn by someone (see mapdef.ts). */
+  map?: RoomMap;
 }
 
 export const LAYOUTS = ['halls', 'tunnels', 'cave', 'throne', 'vault', 'lair'] as const;
@@ -51,6 +55,11 @@ const str = (v: unknown, max: number) => typeof v === 'string' ? v.replace(/[\u0
 /** Turns anything into a valid RoomCard, or throws with a message a GM can read. */
 export function checkRoomCard(c: any): RoomCard {
   if (!c || typeof c !== 'object') throw new Error('A room card must be a JSON object.');
+  if (c.map) {                                   // a hand-made room: the map says it all
+    const map = checkMap(c.map);
+    return { type: 'room', title: str(c.title, 40) || 'A room', theme: THEMES.includes(c.theme) ? c.theme : 'dungeon', night: !!c.night,
+      size: [map.w, map.h], exits: [], creatures: [], objects: [], clutter: 'none', layout: LAYOUTS.includes(c.layout) ? c.layout : 'halls', map };
+  }
   if (c.type !== undefined && c.type !== 'room') throw new Error('That card is not a room.');
   const theme: Theme = THEMES.includes(c.theme) ? c.theme : 'dungeon';
   const size = Array.isArray(c.size) ? c.size : [12, 10];

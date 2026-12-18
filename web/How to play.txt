@@ -33,3 +33,15 @@ New in this version:
   pick rewards. Press ✋ I'm ready! The next room starts when everyone is ready (or the GM says go).
 - Change your name any time: 🎒 My hero, then ✏️ next to your name. The GM can rename themselves too.
 - Arrows on the edge of the screen point to friends who are off screen.
+
+The Map Maker (🗺️ on the first screen):
+- Build a whole dungeon, room by room. Start a room with 🎲 Generate (then change anything) or ⬜ Blank.
+- Paint floor, walls, pits, rocks and bridges. Place the ⭐ start, the exit (stairs or door), stuff, monsters,
+  and triggers and effects: plates, levers, story spots, signs and friends; gates (locked ones need a key),
+  secret walls, traps, ambushes, teleporters and push blocks.
+- 🔗 Link wires a trigger to what it sets off. A gate linked only to plates needs everyone standing on them at once.
+- 💡 Ideas add one thing for you; ✨ Complete room fills in what's missing; ✔ Check finds problems.
+- ▶ Test play plays the room right there. 💾 Save keeps it on this computer; ⬆ Upload shares it on the site.
+- Game Masters: in "Build a dungeon", pick one of your own under "Or play one of your own".
+- Keys: V select, L link, E erase, F floor, W wall, R box painting, Ctrl+Z undo, Delete removes, space-drag or
+  right-drag to move around, mouse wheel to zoom.

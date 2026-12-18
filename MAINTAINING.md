@@ -71,6 +71,9 @@ through a relay, on each push and pull request.
 
 ## The relay protocol version (important)
 
+(Now at 9: hand-made maps travel inside room cards, so older game pages must not join newer tables.)
+
+
 Kids and the GM only meet in the relay if they use the same `ver`. Bump `storyTable.protocol` (1 → 2) when an
 old kid build and a new GM build could disagree, which in practice means any change to:
 
@@ -82,6 +85,34 @@ old kid build and a new GM build could disagree, which in practice means any cha
 
 Art, sound, menus and GM-only screens don't need a bump. When in doubt, bump: the only cost is that
 everyone needs to reload the page. Add each new number to `network.versions` (the release script does).
+
+## Map uploads (the Map Maker's ⬆ Upload button)
+
+Kids and GMs design dungeons in the **🗺️ Map Maker** (works offline; saved in the browser on that device).
+**⬆ Upload** sends a dungeon to the site, and **📚 Library → 🌐 From the site** lets anyone copy uploaded
+dungeons onto their own device, so a map made at one house can be played at the other.
+
+The game talks to three URLs on its own site (same origin, so the existing CSP already allows it):
+
+| Request | Body / answer |
+|---|---|
+| `POST /v1/maps` | `{ "kind": "story-table-dungeon", "v": 1, "dungeon": {...} }` → `201 { "id": "..." }` (`413` too big, `429` too many) |
+| `GET /v1/maps` | newest first: `[{ "id", "name", "by", "rooms", "at" }]` |
+| `GET /v1/maps/<id>` | `{ "id", "at", "dungeon" }` |
+
+`server/maps-server.mjs` is a working implementation with no dependencies. Two ways to use it:
+
+1. **In front of the relay (no relay changes):** run it with `PORT=3401 RELAY=127.0.0.1:3400 DIR=/srv/story-table-maps`
+   and point the site's `/v1/` proxy at port 3401 instead of 3400. It answers `/v1/maps` itself and passes
+   everything else (WebSockets included) straight through to the relay. `npm run playtest` runs it this way.
+2. **Inside the relay:** import `handleMaps(req, res)` from it and call it first in the relay's HTTP handler
+   (it returns `true` when it handled the request).
+
+Uploads are JSON files in `DIR`, one per dungeon; delete one to take it down. Limits: 1.5 MB per upload,
+20 uploads per address per hour (`MAX_BYTES`, `PER_HOUR`). The server only sanity-checks the shape: every
+device checks a map strictly again (sizes, counts, text, links) before it's used, so a bad file can't break
+a game. Text in maps is limited to letters and punctuation (no `<` or `>`), but uploads are not moderated:
+if the list becomes public beyond family, add a way to hide entries.
 
 ## Limits worth knowing
 

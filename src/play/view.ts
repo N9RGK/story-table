@@ -12,6 +12,7 @@ import {
 } from '../game/sim';
 import type { PartyMember } from '../net/protocol';
 import * as hd from '../gfx/hd';
+import { applyOn } from '../game/mapdef';
 import { blit } from '../gfx/hd';
 import { statsOf, levelForXp, pendingPicks, gearPowers } from '../game/progress';
 import { sfx, say as speak, Pri } from '../audio/audio';
@@ -151,6 +152,7 @@ export class RoomView {
 
   pushState(s: Snapshot) {
     this.snaps.push({ at: performance.now(), s });
+    if (s.x && this.room.wired) for (const id of s.x) if (Number.isInteger(id)) applyOn(this.room, id);   // gates and secret walls that opened
     const v = Number(s.v); this.pace = Number.isFinite(v) && v > 0 ? Math.max(0.3, Math.min(1.5, v / 100)) : 1;
     const wasPaused = this.paused; this.paused = s.pz === 1;
     if (wasPaused !== this.paused) this.showPaused();
@@ -354,6 +356,50 @@ export class RoomView {
       case 'lever': { const l0 = this.room.levers[e.l]; sfx('click', 1, 0.5); const l = l0 && this.E(l0.x + 0.5, l0.y + 0.5); if (l) say(l.x, l.y - 0.8, 'CLUNK!', '#ffffff', 1.2, 0.9); return; }
       case 'plate': if (e.on > 0) sfx('click', 0.7, 1.2); if (e.on === e.of && e.of > 1) speak('All the plates are pressed!', Pri.Chatter); return;
       case 'push': sfx('smash', 0.4, 0.5); return;
+      // ---- hand-made maps
+      case 'story': case 'talk': {
+        const t = this.room.wired?.byId.get(Number(e.t)); if (!t?.text) return;
+        const at = this.E(t.x + 0.5, t.y + 0.5);
+        if (e.k === 'story') {                         // the narrator: everyone hears it
+          this.showBanner('📜', t.text, Math.min(9000, 2500 + t.text.length * 70));
+          speak(t.text, Pri.Important); sfx('pop', 0.6, 0.8);
+        } else {                                       // a sign or a person: a speech bubble; read aloud to whoever walked up
+          this.talks.push({ text: t.text, x: at.x, y: at.y - (t.kind === 'npc' ? 1.5 : 1.0), until: performance.now() + Math.min(9000, 2500 + t.text.length * 70) });
+          if (mine(String(e.id)) || !this.opts.myHeroId) speak(t.text, Pri.Normal);
+          sfx('click', 0.5, t.kind === 'npc' ? 1.4 : 0.8);
+        }
+        return;
+      }
+      case 'tele': {
+        sfx('warp');
+        for (const id of [e.a, e.b]) { const t = this.room.wired?.byId.get(Number(id)); if (t) { const p = this.E(t.x + 0.5, t.y + 0.5); sparks(p.x, p.y - 0.3, 18, ['#b48cff', '#7fe6ff', '#ffffff'], 3, -1, 1.2); } }
+        return;
+      }
+      case 'secret': {
+        const t = this.room.wired?.byId.get(Number(e.t)); if (!t) return;
+        const p = this.E(t.x + 0.5, t.y + 0.5);
+        sfx('smash', 0.8, 0.7); sfx('chime', 0.6); this.shake = Math.max(this.shake, 0.25);
+        sparks(p.x, p.y - 0.5, 28, ['#c9b79c', '#8a7a64', '#ffe066'], 4, 5);
+        say(p.x, p.y - 1.3, 'A secret passage!', '#ffe066', 1.5, 2);
+        if (!e.id || mine(String(e.id))) speak('A secret passage!', Pri.Important);
+        return;
+      }
+      case 'ambush': {
+        const t = this.room.wired?.byId.get(Number(e.t)); if (!t) return;
+        const p = this.E(t.x + 0.5, t.y + 0.5);
+        sfx('roar', 0.8); this.shake = Math.max(this.shake, 0.4);
+        sparks(p.x, p.y - 0.3, 30, ['#ff6b4a', '#ffffff', '#ffb347'], 4, 2, 1.4);
+        say(p.x, p.y - 1.6, 'AMBUSH!', '#ff6b4a', 2, 1.6);
+        speak('Ambush!', Pri.Important);
+        return;
+      }
+      case 'opened': {
+        const t = this.room.wired?.byId.get(Number(e.t)); if (!t) return;
+        const p = this.E(t.x + 0.5, t.y + 0.5);
+        sfx('fanfare', 0.7); sparks(p.x, p.y - 0.6, 20, ['#ffe066', '#ffffff'], 3);
+        say(p.x, p.y - 1.4, 'The gate opens!', '#ffe066', 1.3, 1.6);
+        return;
+      }
       case 'gate': {
         sfx('fanfare'); this.shake = 0.2;
         const g0 = this.room.gate, g = g0 && this.E(g0.x + 0.5, g0.y + 0.5); if (g) sparks(g.x, g.y - 0.6, 20, ['#ffe066', '#ffffff'], 3);
@@ -698,8 +744,13 @@ export class RoomView {
     this.floorCache = undefined;
   }
 
+  private seenRev = 0;
+  private talks: { text: string; x: number; y: number; until: number }[] = [];   // speech bubbles over signs and people
   private frame(now: number) {
     this.raf = requestAnimationFrame(t => this.frame(t));
+    if ((this.room.rev || 0) !== this.seenRev) {          // a secret wall opened: redraw the floor, walls and mini-map
+      this.seenRev = this.room.rev || 0; this.floorCache = undefined; this.wallKind = undefined; this.miniDirty = true;
+    }
     const dt = Math.min(0.1, (now - this.last) / 1000);
     this.last = now;
     if (this.opts.myHeroId) {
@@ -868,7 +919,7 @@ export class RoomView {
     room.traps.forEach((t, i) => {
       const cx = this.sx(t.x + 0.5, t.y + 0.5), cy = this.sy(t.x + 0.5, t.y + 0.5);
       blit(ctx, hd.trapTile(Tw, !!this.puzzle.t[i]), cx, cy);
-      if (sharp && !this.puzzle.t[i]) {
+      if ((sharp || room.trapShow?.[i]) && !this.puzzle.t[i]) {
         ctx.strokeStyle = `rgba(255,224,102,${0.4 + 0.3 * Math.sin(now / 250)})`; ctx.lineWidth = Math.max(2, Tw * 0.025);
         ctx.setLineDash([Tw * 0.06, Tw * 0.05]);
         ctx.beginPath(); ctx.moveTo(cx, cy - Tw * 0.2); ctx.lineTo(cx + Tw * 0.4, cy); ctx.lineTo(cx, cy + Tw * 0.2); ctx.lineTo(cx - Tw * 0.4, cy); ctx.closePath(); ctx.stroke();
@@ -889,6 +940,29 @@ export class RoomView {
       g.addColorStop(0, `rgba(255,214,90,${0.25 + 0.2 * pulse})`); g.addColorStop(1, 'rgba(255,214,90,0)');
       ctx.fillStyle = g; ctx.beginPath(); ctx.ellipse(cx, cy, Tw * 0.7, Tw * 0.35, 0, 0, Math.PI * 2); ctx.fill();
       ctx.restore();
+    }
+
+    const wd = room.wired, gmEye = !this.opts.myHeroId && !this.opts.watcher;
+    if (wd) for (const t of wd.things) {
+      const cx = this.sx(t.x + 0.5, t.y + 0.5), cy = this.sy(t.x + 0.5, t.y + 0.5);
+      if (this.fogOn && !this.explored?.[t.y * w0 + t.x]) continue;
+      if (t.kind === 'teleport') {                     // a swirling magic circle
+        ctx.save(); ctx.globalCompositeOperation = 'lighter';
+        const g = ctx.createRadialGradient(cx, cy, 0, cx, cy, Tw * 0.45);
+        g.addColorStop(0, 'rgba(180,140,255,0.7)'); g.addColorStop(0.6, 'rgba(110,200,255,0.35)'); g.addColorStop(1, 'rgba(110,200,255,0)');
+        ctx.fillStyle = g; ctx.beginPath(); ctx.ellipse(cx, cy, Tw * 0.45, Tw * 0.22, 0, 0, Math.PI * 2); ctx.fill();
+        ctx.strokeStyle = 'rgba(220,200,255,0.9)'; ctx.lineWidth = Math.max(2, Tw * 0.02);
+        for (let k = 0; k < 3; k++) {
+          const a0 = now / 500 + k * 2.1;
+          ctx.beginPath(); ctx.ellipse(cx, cy, Tw * (0.18 + k * 0.08), Tw * (0.09 + k * 0.04), 0, a0, a0 + 1.6); ctx.stroke();
+        }
+        ctx.restore();
+      } else if (gmEye && (t.kind === 'story' || t.kind === 'ambush') && !wd.on.has(t.id)) {   // only the GM sees where these are
+        ctx.save(); ctx.setLineDash([Tw * 0.05, Tw * 0.04]); ctx.lineWidth = Math.max(2, Tw * 0.02);
+        ctx.strokeStyle = t.kind === 'story' ? 'rgba(255,224,102,0.7)' : 'rgba(255,90,90,0.7)';
+        ctx.beginPath(); ctx.ellipse(cx, cy, Tw * 0.38, Tw * 0.19, 0, 0, Math.PI * 2); ctx.stroke(); ctx.restore();
+        this.label(t.kind === 'story' ? '📜' : `⚠️ ${t.count || 1}× ${t.monster || ''}`, cx, cy - Tw * 0.05, t.kind === 'story' ? '#ffe066' : '#ff8a8a', 0.6);
+      }
     }
 
     // Everything that stands up, sorted back to front.
@@ -916,6 +990,16 @@ export class RoomView {
       list.push({ d: p.x + p.y, draw: () => blit(ctx, hd.prop(p.kind, Tw, b?.open.has(i) ?? false, frame + i), this.sx(p.x, p.y), this.sy(p.x, p.y)) });
     });
     room.levers.forEach((l, i) => list.push({ d: l.x + l.y + 1, draw: () => blit(ctx, hd.prop('lever', Tw, !!this.puzzle.l[i], 0), this.sx(l.x + 0.5, l.y + 0.5), this.sy(l.x + 0.5, l.y + 0.5)) }));
+    if (wd) for (const t of wd.things) {
+      if (t.kind === 'gate') list.push({ d: t.x + t.y + 1, draw: () => blit(ctx, hd.gate(Tw, wd.on.has(t.id)), this.sx(t.x + 0.5, t.y + 0.5), this.sy(t.x + 0.5, t.y + 0.5)) });
+      else if (t.kind === 'sign') list.push({ d: t.x + t.y + 1, draw: () => this.signPost(this.sx(t.x + 0.5, t.y + 0.5), this.sy(t.x + 0.5, t.y + 0.5), Tw) });
+      else if (t.kind === 'npc') list.push({ d: t.x + t.y + 1, draw: () => {
+        const S = Math.round(this.U * tune.heroSize);
+        const look = { cls: 'healer' as const, color: (['teal', 'orange', 'purple', 'green'] as const)[t.id % 4], kind: (['halfling', 'human', 'elf', 'orc'] as const)[t.id % 4], gear: {} };
+        const bob = Math.sin(now / 600 + t.id) * 0.02 * S;
+        this.drawC(hd.hero(look, S, 0), this.sx(t.x + 0.5, t.y + 0.5), this.sy(t.x + 0.5, t.y + 0.5) + bob, { flip: t.id % 2 === 1 });
+      } });
+    }
     for (const [bx, by] of this.puzzle.b) list.push({ d: bx + by + 1, draw: () => blit(ctx, hd.prop('block', Tw, false, 0), this.sx(bx + 0.5, by + 0.5), this.sy(bx + 0.5, by + 0.5)) });
     this.drawn.clear();
     if (b) {
@@ -980,6 +1064,8 @@ export class RoomView {
         for (let i = 0; i < 8; i++) this.add({ kind: 'spark', x: e.x, y: e.y - 0.6, vx: (Math.random() - 0.5) * 3, vy: -Math.random() * 2, t: 0, life: 0.5, color: '#ffd34d', size: 1, grav: 3 });
         sfx('pop', 0.4, 2); }
     }
+    this.talks = this.talks.filter(t => t.until > now);
+    for (const t of this.talks) this.bubble(t.text, this.ex(t.x), this.ey(t.y));
     ctx.drawImage(this.vignette(W, H), 0, 0);
     if (b) this.edgeArrows(ctx, b.heroes, W, H);
     if (this.flash > 0) { this.flash -= dt; ctx.fillStyle = `rgba(255,255,255,${Math.max(0, this.flash * 3)})`; ctx.fillRect(0, 0, W, H); }
@@ -1452,6 +1538,19 @@ export class RoomView {
   }
 
   /** Draw a cached sprite at its foot point, with optional flip, squash, tilt, grow and tint. */
+  /** A little wooden signpost (hand-made maps). */
+  private signPost(x: number, y: number, Tw: number) {
+    const ctx = this.ctx, s = Tw * 0.5;
+    ctx.save();
+    ctx.fillStyle = 'rgba(0,0,0,0.25)'; ctx.beginPath(); ctx.ellipse(x, y, s * 0.35, s * 0.15, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#6b4a2b'; ctx.fillRect(x - s * 0.06, y - s * 1.1, s * 0.12, s * 1.1);
+    ctx.fillStyle = '#b9864f'; ctx.strokeStyle = '#4a311c'; ctx.lineWidth = Math.max(2, s * 0.05);
+    ctx.beginPath(); ctx.roundRect(x - s * 0.55, y - s * 1.35, s * 1.1, s * 0.6, s * 0.08); ctx.fill(); ctx.stroke();
+    ctx.strokeStyle = 'rgba(74,49,28,0.6)'; ctx.lineWidth = Math.max(1, s * 0.03);
+    for (let k = 0; k < 3; k++) { ctx.beginPath(); ctx.moveTo(x - s * 0.4, y - s * (1.22 - k * 0.15)); ctx.lineTo(x + s * (0.4 - k * 0.12), y - s * (1.22 - k * 0.15)); ctx.stroke(); }
+    ctx.restore();
+  }
+
   private drawC(c: { cv: HTMLCanvasElement; ax: number; ay: number }, x: number, y: number, o: { flip?: boolean; squash?: number; tilt?: number; scale?: number; tint?: string; alpha?: number } = {}) {
     const ctx = this.ctx, sq = o.squash ?? 1, sc = o.scale ?? 1;
     if ((o.alpha ?? 1) <= 0) return;
@@ -1507,13 +1606,22 @@ export class RoomView {
     const c = this.ctx;
     const px = Math.max(10, Math.round(this.T * 0.17 * tune.bubbleSize));
     c.font = `800 ${px}px ui-rounded, "Nunito", system-ui, sans-serif`;
-    const w = c.measureText(text).width + px, h = px * 1.5;
+    // wrap long lines (signs and people can say a sentence or two)
+    const maxW = Math.max(px * 10, this.T * 3.2), lines: string[] = [];
+    let line = '';
+    for (const word of text.split(' ')) {
+      const t = line ? line + ' ' + word : word;
+      if (line && c.measureText(t).width > maxW) { lines.push(line); line = word; } else line = t;
+    }
+    if (line) lines.push(line);
+    const lh = px * 1.2, w = Math.max(...lines.map(l => c.measureText(l).width)) + px, h = lines.length * lh + px * 0.5;
     y = Math.max(h + 4, y);
     c.fillStyle = 'rgba(0,0,0,0.25)'; c.beginPath(); c.roundRect(x - w / 2 + 3, y - h + 4, w, h, px / 2); c.fill();
     c.fillStyle = '#ffffff';
     c.beginPath(); c.roundRect(x - w / 2, y - h, w, h, px / 2); c.fill();
     c.beginPath(); c.moveTo(x - px / 3, y); c.lineTo(x, y + px / 2); c.lineTo(x + px / 3, y); c.fill();
     c.fillStyle = '#2b2140'; c.textAlign = 'center'; c.textBaseline = 'middle';
-    c.fillText(text, x, y - h / 2);
+    lines.forEach((l, i) => c.fillText(l, x, y - h + px * 0.25 + lh * (i + 0.5)));
   }
+
 }

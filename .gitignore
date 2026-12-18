@@ -4,3 +4,4 @@ test/.out/
 *.zip
 release/
 soak-out/
+uploaded-maps/

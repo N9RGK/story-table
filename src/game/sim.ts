@@ -4,6 +4,8 @@
 // Milestone 2: abilities, monsters that fight back, hearts, ghost knock-outs, breakables and coins.
 
 import { Room, rng, solidAt, T } from './room';
+import { applyOn } from './mapdef';
+import type { Thing } from './mapdef';
 import type { MonsterKind } from './cards';
 import type { HeroClass, HeroKind } from '../net/protocol';
 import { Stats, NO_STATS, randomItem, ITEMS, POCKET_ITEMS, GearPower } from './progress';
@@ -115,13 +117,20 @@ export type SimEvent =
   | { k: 'plate'; on: number; of: number }
   | { k: 'push'; b: number }
   | { k: 'gate' }
-  | { k: 'locked'; id: string }
+  | { k: 'locked'; id: string; g?: number }
   | { k: 'scrawny'; id: string }
   | { k: 'yoink'; id: string; i: number; coins: number; to: string[] }
   | { k: 'disarm'; id: string; t: number }
-  | { k: 'exit'; id: string };
+  | { k: 'exit'; id: string }
+  // hand-made maps: t is a thing id (the words live in each device's own copy of the map)
+  | { k: 'story'; t: number; id?: string }
+  | { k: 'talk'; t: number; id: string }
+  | { k: 'tele'; id: string; a: number; b: number }
+  | { k: 'secret'; t: number; id?: string }
+  | { k: 'ambush'; t: number }
+  | { k: 'opened'; t: number };
 
-export const EVENT_KINDS = new Set(['exit', 'atk', 'hit', 'hurt', 'ko', 'rev', 'defeat', 'smash', 'chest', 'boom', 'heal', 'bawk', 'escape', 'emote', 'bounce', 'cleared', 'loot', 'peck', 'click', 'trap', 'unfreeze', 'mimic', 'lever', 'plate', 'push', 'gate', 'locked', 'scrawny', 'yoink', 'disarm']);
+export const EVENT_KINDS = new Set(['exit', 'atk', 'hit', 'hurt', 'ko', 'rev', 'defeat', 'smash', 'chest', 'boom', 'heal', 'bawk', 'escape', 'emote', 'bounce', 'cleared', 'loot', 'peck', 'click', 'trap', 'unfreeze', 'mimic', 'lever', 'plate', 'push', 'gate', 'locked', 'scrawny', 'yoink', 'disarm', 'story', 'talk', 'tele', 'secret', 'ambush', 'opened']);
 
 // ------------------------------------------------------------------ movement (shared with prediction)
 
@@ -299,6 +308,7 @@ export class World {
     this.ev = [];
     for (const h of this.heroes.values()) this.stepHero(h, ev);
     this.stepPuzzle(ev);
+    if (this.room.wired) this.stepWired(ev);
     this.stepTraps(ev);
     this.stepProjectiles(ev);
     for (const m of this.monsters) if (m.hp > 0) this.stepMonster(m, ev);
@@ -570,7 +580,9 @@ export class World {
     this.room.gone!.add(i);
     h.smashes++;
     if (i === this.room.keyProp) ev.push({ k: 'loot', id: h.id, item: this.room.card.theme === 'forest' ? 'key' : 'gold-key' });
-    const roll = this.r();
+    else if (p.loot === 'gear') ev.push({ k: 'loot', id: h.id, item: randomItem(this.r).id });
+    else if (p.loot === 'pocket') ev.push({ k: 'loot', id: h.id, item: POCKET_ITEMS[Math.floor(this.r() * POCKET_ITEMS.length)].id });
+    const roll = p.loot && p.loot !== 'coins' ? 1 : this.r();          // loot chosen by the map maker: no random surprise as well
     let surprise = '', coins = 1 + Math.floor(this.r() * 3);
     if (roll < 0.08) { surprise = 'goblin'; const g = this.spawn('goblin', p.x, p.y, { tiny: true, flee: true }); g.t = 0; }
     else if (roll < 0.14) { surprise = 'chicken'; this.spawn('chicken', p.x, p.y); }
@@ -586,9 +598,11 @@ export class World {
 
   private openChest(i: number, h: HeroState, ev: SimEvent[]) {
     this.opened.add(i);
-    const coins = 10 + Math.floor(this.r() * 11);
+    const loot = this.room.props[i].loot;
+    const coins = loot === 'coins' ? 30 + Math.floor(this.r() * 21) : 10 + Math.floor(this.r() * 11);
     ev.push({ k: 'chest', p: i, coins, to: this.give(coins, h), by: h.id });
-    const roll = this.r();
+    if (loot === 'key' || i === this.room.keyProp) { ev.push({ k: 'loot', id: h.id, item: this.room.card.theme === 'forest' ? 'key' : 'gold-key' }); return; }
+    const roll = loot === 'gear' ? 0 : loot === 'pocket' ? 0.5 : loot === 'coins' ? 1 : this.r();
     if (roll < 0.45) ev.push({ k: 'loot', id: h.id, item: randomItem(this.r).id });                  // gear!
     else if (roll < 0.75) ev.push({ k: 'loot', id: h.id, item: POCKET_ITEMS[Math.floor(this.r() * POCKET_ITEMS.length)].id });
   }
@@ -707,6 +721,7 @@ export class World {
     if (this.levers[i]) return;
     this.levers[i] = true;
     ev.push({ k: 'lever', l: i });
+    if (this.room.wired) { const t = this.room.wired.things.filter(x => x.kind === 'lever')[i]; if (t) this.fire(t.id, ev); }
     if (this.levers.length && this.levers.every(Boolean)) this.openGate();
   }
 
@@ -772,13 +787,152 @@ export class World {
       const h = this.heroes.get(p.id);
       if (!h || h.ghost) continue;
       const kinds = ['spikes', 'ice', 'lightning', 'slime'] as const;
-      const trap = kinds[Math.floor(this.r() * kinds.length)];
+      const want = this.room.trapKinds?.[p.t];
+      const trap = want && want !== 'random' ? want : kinds[Math.floor(this.r() * kinds.length)];
       ev.push({ k: 'trap', id: h.id, t: p.t, trap });
       if (trap === 'spikes') { h.inv = 0; this.hurt(h, 1, 0, -1, ev); }
       else if (trap === 'ice') h.frozen = 2.5;
       else if (trap === 'lightning') { h.ash = 2.2; h.inv = 0; this.hurt(h, 1, 0, 0, ev); }
       else h.slow = 4;
     }
+  }
+
+  // ---------------------------------------------------------------- hand-made maps: triggers, links and effects
+  // Triggers: plates (stood on, or a block on it), levers, story spots (walked onto), signs and people (talked to).
+  // Effects: gates open, secret walls open, traps go off, ambushes jump out, story spots are read aloud.
+  // A gate wired only to plates is teamwork: it opens when all of those plates are held down together.
+
+  private plateWas = new Map<number, boolean>();
+  private gateHeldT = new Map<number, number>();
+  private storyDone = new Set<number>();
+  private talkAt = new Map<string, number>();
+  private teleLock = new Map<string, number>();       // hero -> the teleporter they arrived on (until they step off)
+  private searchT = new Map<string, number>();
+  private trapRearm = new Map<number, number>();
+
+  /** Effects that have happened (open gates and secret walls, sprung ambushes...), for snapshots. */
+  wiredOn() { return this.room.wired ? [...this.room.wired.on] : []; }
+
+  private inbound(id: number) { return this.room.wired!.links.filter(l => l[1] === id).map(l => this.room.wired!.byId.get(l[0])!).filter(Boolean); }
+  private platesOnly(id: number) { const ins = this.inbound(id); return ins.length > 0 && ins.every(t => t.kind === 'plate'); }
+  private standingOn(t: Thing) {
+    return [...this.heroes.values()].find(h => !h.ghost && Math.floor(h.x) === t.x && Math.floor(h.y) === t.y);
+  }
+
+  /** A trigger fired: everything it's linked to happens. */
+  private fire(from: number, ev: SimEvent[], by?: HeroState) {
+    const wd = this.room.wired!;
+    for (const [a, b] of wd.links) if (a === from) {
+      const t = wd.byId.get(b); if (!t) continue;
+      if (t.kind === 'gate' && this.platesOnly(t.id) && wd.byId.get(a)?.kind === 'plate') continue;   // teamwork rule below
+      this.effect(t, ev, by);
+    }
+  }
+
+  /** Makes a thing's effect happen (also used by the GM, and by keys on locked gates). */
+  openThing(id: number) { const t = this.room.wired?.byId.get(id); if (t) this.effect(t, this.ev); }
+
+  private effect(t: Thing, ev: SimEvent[], by?: HeroState) {
+    const wd = this.room.wired!;
+    if (t.kind === 'gate' || t.kind === 'secret') {
+      if (applyOn(this.room, t.id)) ev.push(t.kind === 'gate' ? { k: 'opened', t: t.id } : { k: 'secret', t: t.id, id: by?.id });
+    } else if (t.kind === 'ambush') {
+      if (wd.on.has(t.id)) return;
+      applyOn(this.room, t.id);
+      const n = t.boss ? 1 : Math.max(1, Math.min(8, t.count || 3));
+      for (let k = 0; k < n; k++) {
+        const a = (k / n) * Math.PI * 2, d = n === 1 ? 0 : 0.9;
+        const f = freeSpot(this.room, t.x + 0.5 + Math.cos(a) * d, t.y + 0.5 + Math.sin(a) * d, 0.3);
+        const m = this.spawn(t.monster || 'goblin', f.x, f.y, { boss: !!t.boss });
+        m.state = 'chase'; m.t = 0.3;
+      }
+      this.cleared = false;
+      ev.push({ k: 'ambush', t: t.id });
+    } else if (t.kind === 'trap') {
+      const i = this.room.wired!.things.filter(x => x.kind === 'trap').indexOf(t);
+      if (i < 0 || (this.trapRearm.get(i) || 0) > this.tick) return;
+      this.trapRearm.set(i, this.tick + 40);
+      const near = [...this.heroes.values()].filter(h => !h.ghost && Math.hypot(h.x - (t.x + 0.5), h.y - (t.y + 0.5)) < 1.4);
+      ev.push({ k: 'click', id: by?.id || near[0]?.id || '', t: i });
+      for (const h of near) this.pending.push({ at: this.tick + 10, id: h.id, t: i });
+    } else if (t.kind === 'story') {
+      if (t.once !== false && this.storyDone.has(t.id)) return;
+      this.storyDone.add(t.id);
+      if (t.text) ev.push({ k: 'story', t: t.id, id: by?.id });
+    }
+  }
+
+  private stepWired(ev: SimEvent[]) {
+    const wd = this.room.wired!;
+    const heroes = [...this.heroes.values()].filter(h => !h.ghost);
+    let platesOn = 0, platesAll = 0, plateChanged = false;
+    for (const t of wd.things) {
+      if (t.kind === 'plate') {
+        platesAll++;
+        const who = this.standingOn(t);
+        const held = !!who || this.room.blocks.some(b => b.x === t.x && b.y === t.y);
+        if (held) platesOn++;
+        if (held !== !!this.plateWas.get(t.id)) { plateChanged = true; this.plateWas.set(t.id, held); if (held) this.fire(t.id, ev, who); }
+      } else if (t.kind === 'story') {
+        const who = this.standingOn(t);
+        const was = this.plateWas.get(t.id);
+        if (!!who !== !!was) { this.plateWas.set(t.id, !!who); if (who) { this.effect(t, ev, who); this.fire(t.id, ev, who); } }
+      } else if (t.kind === 'sign' || t.kind === 'npc') {
+        for (const h of heroes) {
+          if (Math.hypot(h.x - (t.x + 0.5), h.y - (t.y + 0.5)) > 1.2) continue;
+          const key = h.id + ':' + t.id, last = this.talkAt.get(key) ?? -1e9;
+          if (this.tick - last < 20 * 8) { this.talkAt.set(key, this.tick); continue; }   // still standing there: don't repeat
+          this.talkAt.set(key, this.tick);
+          if (t.text) ev.push({ k: 'talk', t: t.id, id: h.id });
+          this.fire(t.id, ev, h);
+        }
+      } else if (t.kind === 'gate' && !wd.on.has(t.id) && this.platesOnly(t.id)) {
+        const all = this.inbound(t.id).every(p => !!this.standingOn(p) || this.room.blocks.some(b => b.x === p.x && b.y === p.y));
+        const held = all ? (this.gateHeldT.get(t.id) || 0) + this.dt : 0;
+        this.gateHeldT.set(t.id, held);
+        if (held > 0.6) this.effect(t, ev);
+      } else if (t.kind === 'teleport') {
+        for (const h of heroes) {
+          const on = Math.floor(h.x) === t.x && Math.floor(h.y) === t.y;
+          if (this.teleLock.get(h.id) === t.id) { if (!on) this.teleLock.delete(h.id); continue; }
+          if (!on || h.dash) continue;
+          const to = this.partner(t); if (!to) continue;
+          const f = freeSpot(this.room, to.x + 0.5, to.y + 0.5);
+          h.x = f.x; h.y = f.y; h.inv = Math.max(h.inv, 0.6);
+          this.teleLock.set(h.id, to.id);
+          ev.push({ k: 'tele', id: h.id, a: t.id, b: to.id });
+        }
+      }
+    }
+    if (plateChanged && platesAll) ev.push({ k: 'plate', on: platesOn, of: platesAll });
+    // Secret walls: lean on one for a moment to find it (thieves find them fast). Locked gates: bump with a key.
+    for (const h of heroes) {
+      const inp = this.inputs.get(h.id) || NO_INPUT;
+      const l = Math.hypot(inp.mx, inp.my);
+      if (l < 0.5) { this.searchT.delete(h.id); continue; }
+      const px = Math.floor(h.x + inp.mx / l * (HERO_R + 0.25)), py = Math.floor(h.y + inp.my / l * (HERO_R + 0.25));
+      const t = wd.things.find(x => x.x === px && x.y === py && (x.kind === 'secret' || (x.kind === 'gate' && x.locked)) && !wd.on.has(x.id));
+      if (!t) { this.searchT.delete(h.id); continue; }
+      if (t.kind === 'gate') {
+        if (h.lockedT <= 0) { h.lockedT = 1.5; ev.push({ k: 'locked', id: h.id, g: t.id }); }
+        continue;
+      }
+      const s = (this.searchT.get(h.id) || 0) + this.dt;
+      this.searchT.set(h.id, s);
+      if (s >= (h.cls === 'thief' ? 0.35 : 1.2)) { this.searchT.delete(h.id); this.effect(t, ev, h); }
+    }
+  }
+
+  /** Where a teleporter goes: the one it's linked to, or else its pair (1st with 2nd, 3rd with 4th...). */
+  private partner(t: Thing): Thing | undefined {
+    const wd = this.room.wired!;
+    for (const [a, b] of wd.links) {
+      if (a === t.id) { const o = wd.byId.get(b); if (o?.kind === 'teleport') return o; }
+    }
+    for (const [a, b] of wd.links) if (b === t.id) { const o = wd.byId.get(a); if (o?.kind === 'teleport') return o; }
+    const all = wd.things.filter(x => x.kind === 'teleport');
+    const i = all.indexOf(t);
+    return all[i ^ 1];
   }
 
   private revives(ev: SimEvent[]) {
@@ -816,6 +970,7 @@ export interface Snapshot {
   c: number[];                               // open chests
   z: { o: number; l: number[]; b: [number, number][]; t: number[] };   // puzzle: gate open, levers flipped, block tiles, traps fired
   v?: number;                                // game pace in hundredths (kids predict their own hero at this speed)
+  x?: number[];                              // hand-made maps: things whose effect has happened (open gates, secret walls...)
   pz?: number;                               // 1 while the game is paused
 }
 export const HF = { moving: 1, ghost: 2, inv: 4, shield: 8, dash: 16, frozen: 32, ash: 64, slow: 128, berserk: 256, scrawny: 512, vanish: 1024 };
@@ -838,6 +993,7 @@ export function snapshot(w: World): Snapshot {
     c: [...w.opened],
     z: { o: w.room.gateOpen ? 1 : 0, l: w.levers.map(v => (v ? 1 : 0)), b: w.room.blocks.map(b => [b.x, b.y] as [number, number]), t: w.trapsFired.map(v => (v ? 1 : 0)) },
     v: Math.round(w.pace * 100),
+    ...(w.room.wired ? { x: w.wiredOn() } : {}),
   };
 }
 

@@ -5,8 +5,10 @@ import type { RoomCard, PropKind, MonsterKind, Side } from './cards';
 
 export const enum T { Floor = 0, Wall = 1, Door = 2, Gate = 3, Pit = 4, Rock = 5, Bridge = 6 }
 import { buildChunk } from './chunk';
+import { buildMapped, checkMap } from './mapdef';
+import type { Thing, TrapKind, LootKind } from './mapdef';
 
-export interface Prop { kind: PropKind; x: number; y: number; solid: boolean; }
+export interface Prop { kind: PropKind; x: number; y: number; solid: boolean; loot?: LootKind; }
 export interface MonsterSpawn { kind: MonsterKind; boss: boolean; name?: string; x: number; y: number; }
 
 export interface Room {
@@ -29,6 +31,13 @@ export interface Room {
   ambient: { kind: 'puddle' | 'hole'; x: number; y: number }[];   // little critters that peek out (cosmetic)
   /** Dungeon chunks: the break at the far end. Standing on (x, y) tells the GM the party is ready to go on. */
   exit?: { x: number; y: number; kind: 'door' | 'stairs'; door?: { x: number; y: number } };
+  // ---- hand-made maps (mapdef.ts)
+  /** Things with ids and the links between them; `on` holds the ids whose effect has happened (gate open...). */
+  wired?: { things: Thing[]; links: [number, number][]; byId: Map<number, Thing>; on: Set<number> };
+  solidMask?: Uint8Array;          // extra solid tiles: closed gates, signs, people
+  rev?: number;                    // goes up whenever tiles change (a secret wall opens), so drawings refresh
+  trapKinds?: TrapKind[];          // per trap: which kind ('random' picks)
+  trapShow?: boolean[];            // per trap: drawn plainly (not hidden)
 }
 
 export function rng(seed: number) {
@@ -45,6 +54,7 @@ export function rng(seed: number) {
 export const SOLID_PROPS: Record<PropKind, boolean> = { chest: true, campfire: true, barrel: true, crate: true, pot: true, mushroom: false, bush: true, torch: false, rubble: true };
 
 export function buildRoom(card: RoomCard, seed: number): Room {
+  if (card.map) return buildMapped(card, checkMap(card.map));
   if (card.layout) return buildChunk(card, seed);
   const r = rng(seed);
   const [w, h] = card.size;
@@ -251,6 +261,7 @@ export function solidAt(room: Room, x: number, y: number, fly = false): boolean 
   if (tx < 0 || ty < 0 || tx >= room.w || ty >= room.h) return true;
   const t = room.tiles[ty * room.w + tx];
   if (t === T.Wall || t === T.Rock) return true;
+  if (room.solidMask && room.solidMask[ty * room.w + tx]) return true;
   if (t === T.Pit && !fly) return true;
   if (room.tiles[ty * room.w + tx] === T.Door) return true;   // doors are closed for now
   if (room.tiles[ty * room.w + tx] === T.Gate && !room.gateOpen) return true;
