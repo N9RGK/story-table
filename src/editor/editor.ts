@@ -43,6 +43,7 @@ const TILE_COLOR: Record<Theme, Record<string, string>> = {
   forest: { '.': '#557f41', '#': '#1f3a22', 'O': '#07050b', 'R': '#8d8a7c', '=': '#8a5a32', '~': '#2f86c4' },
   desert: { '.': '#c9ad78', '#': '#6e4f2c', 'O': '#07050b', 'R': '#b07e4c', '=': '#8a5a32', '~': '#2f9ac4' },
   mountain: { '.': '#78817a', '#': '#3a404c', 'O': '#07050b', 'R': '#9aa2ae', '=': '#8a5a32', '~': '#3a8ad0' },
+  sky: { '.': '#74c063', '#': '#e8eef8', 'O': '#8fc8f0', 'R': '#9aa2ae', '=': '#8a5a32', '~': '#3a8ad0' },
 };
 export const THING_ICON: Record<ThingKind, string> = {
   plate: '🔘', lever: '🕹️', gate: '🚧', secret: '🧱', trap: '⚠️', teleport: '🌀', story: '📜', sign: '🪧', npc: '🧙', ambush: '😱', block: '🟫',
@@ -399,7 +400,7 @@ export function mapMakerScreen(o: { back: () => void; hero?: Hero }): { el: HTML
     toolsEl.replaceChildren(
       group('Tools', btn({ k: 'select' }, '👆', 'Select', 'Select and move (V)'), btn({ k: 'link' }, '🔗', 'Link', 'Wire a trigger to an effect (L)'), btn({ k: 'erase' }, '🧽', 'Erase', 'Erase things (E)'),
         h('button', { class: 'mm-tool' + (rectMode ? ' on' : ''), title: 'Paint in boxes (R)', onclick: () => { rectMode = !rectMode; renderTools(); } }, h('span', {}, '▭'), h('small', {}, 'Box paint'))),
-      group('Ground', btn({ k: 'paint', c: '.' }, '⬜', 'Floor', 'Floor (F)'), btn({ k: 'paint', c: '#' }, '⬛', 'Wall', 'Wall (W)'), btn({ k: 'paint', c: 'O' }, '🕳️', 'Pit'), btn({ k: 'paint', c: 'R' }, '🪨', 'Rock'), btn({ k: 'paint', c: '~' }, '🌊', 'Water', 'Flowing water: blocks walking (bats, arrows and mermaids cross). Paint a bridge over it to cross.'), btn({ k: 'paint', c: '=' }, '🌉', 'Bridge')),
+      group('Ground', btn({ k: 'paint', c: '.' }, '⬜', 'Floor', 'Floor (F)'), btn({ k: 'paint', c: '#' }, '⬛', 'Wall', 'Wall (W)'), btn({ k: 'paint', c: 'O' }, '🕳️', 'Pit', 'A pit (in the sky: open sky). Flyers cross it; walkers need a bridge.'), btn({ k: 'paint', c: 'R' }, '🪨', 'Rock'), btn({ k: 'paint', c: '~' }, '🌊', 'Water', 'Flowing water: blocks walking (bats, arrows and mermaids cross). Paint a bridge over it to cross.'), btn({ k: 'paint', c: '=' }, '🌉', 'Bridge')),
       group('Start and exit', btn({ k: 'start' }, '⭐', 'Start'), btn({ k: 'exit', kind: 'stairs' }, '🪜', 'Stairs'), btn({ k: 'exit', kind: 'door' }, '🚪', 'Door')),
       group('Triggers', ...(['plate', 'lever', 'story', 'sign', 'npc'] as ThingKind[]).map(k => btn({ k: 'thing', kind: k }, THING_ICON[k], THING_NAME[k], THING_HELP[k]))),
       group('Effects', btn({ k: 'thing', kind: 'gate' }, '🚧', 'Gate', THING_HELP.gate), btn({ k: 'thing', kind: 'gate', extra: { locked: true } }, '🔒', 'Locked gate', 'A gate that needs a key (hide one in a pot or chest)'),
@@ -568,7 +569,7 @@ export function mapMakerScreen(o: { back: () => void; hero?: Hero }): { el: HTML
   function renderTop() {
     const name = h('input', { class: 'mm-name', maxLength: 50, value: dg.name, title: 'Dungeon name' });
     name.addEventListener('change', () => { dg.name = name.value.trim() || 'My dungeon'; dirty = true; renderTop(); });
-    const theme = h('select', { title: 'Look', onchange: () => { dg.theme = theme.value as Theme; dirty = true; draw(); } }, ...THEMES.map(t => h('option', { value: t }, ({ dungeon: '🏰 Dungeon', cave: '🪨 Caves', forest: '🌲 Forest', desert: '🏜️ Desert', mountain: '🏔️ Mountain' } as Record<string, string>)[t])));
+    const theme = h('select', { title: 'Look', onchange: () => { dg.theme = theme.value as Theme; dirty = true; draw(); } }, ...THEMES.map(t => h('option', { value: t }, ({ dungeon: '🏰 Dungeon', cave: '🪨 Caves', forest: '🌲 Forest', desert: '🏜️ Desert', mountain: '🏔️ Mountain', sky: '☁️ Sky islands' } as Record<string, string>)[t])));
     theme.value = dg.theme;
     topEl.replaceChildren(
       h('button', { class: 'tiny', onclick: () => { if (dirty && !confirm('Leave without saving?')) return; o.back(); } }, '← Back'),

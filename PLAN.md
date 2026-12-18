@@ -716,6 +716,16 @@ the banks, bridges over it) run through caves, forests and mountains, and there'
 The Cosy look should give rivers reflections, ripples round anything standing in them, and little waterfalls
 where a river meets a ledge.
 
+**Flying (2026-12-18):** dragonkin turn into baby dragons (their own buttons, 15 s, then a recharge); a rare
+Flying Broom and Magic Carpet give anyone a Fly button; flyers cross pits, rivers and open sky and don't set off
+floor traps. A sixth place, ☁️ Sky islands: floating islands joined by plank bridges, with bonus treasure
+islands only flyers reach.
+
+**Later phase (Dan): ships.** A boat as the room itself, sailing (the river or sea scrolling past) while it's
+attacked: boarders climbing over the rails, things in the water, a kraken's tentacles. And flying airships in
+the sky place, attacked by sky pirates and bats, with the crew defending the deck. Builds on rivers, flying and
+the sky islands; likely needs a "moving backdrop" room kind and monsters that arrive over the edges.
+
 **Rolling it out in parallel: players pick the style.** The new look ships alongside the current one,
 not instead of it:
 - A **Look** setting on each device (Classic / Cosy), saved per device, switchable any time, even in the

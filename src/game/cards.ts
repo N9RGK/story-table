@@ -4,7 +4,7 @@ import type { RoomMap } from './mapdef';
 // the prompt pack and later the AI all produce these). Everything is checked and clamped here,
 // so a hand-written or AI-written card can never make the game misbehave.
 
-export const THEMES = ['dungeon', 'cave', 'forest', 'desert', 'mountain'] as const;
+export const THEMES = ['dungeon', 'cave', 'forest', 'desert', 'mountain', 'sky'] as const;
 export type Theme = typeof THEMES[number];
 export const MONSTERS = ['kobold', 'slime', 'skeleton', 'goblin', 'rat', 'bat', 'mimic'] as const;
 export type MonsterKind = typeof MONSTERS[number];
@@ -36,7 +36,7 @@ export interface RoomCard {
   map?: RoomMap;
 }
 
-export const LAYOUTS = ['halls', 'tunnels', 'cave', 'throne', 'vault', 'lair'] as const;
+export const LAYOUTS = ['halls', 'tunnels', 'cave', 'throne', 'vault', 'lair', 'islands'] as const;
 export type Layout = typeof LAYOUTS[number];
 export const EXIT_KINDS = ['door', 'stairs'] as const;
 export type ExitKind = typeof EXIT_KINDS[number];

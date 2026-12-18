@@ -15,6 +15,7 @@ const FOES: Record<Theme, MonsterKind[]> = {
   forest: ['goblin', 'rat', 'bat', 'kobold', 'slime'],
   desert: ['goblin', 'skeleton', 'rat', 'bat', 'kobold'],
   mountain: ['goblin', 'bat', 'kobold', 'skeleton', 'slime'],
+  sky: ['bat', 'goblin', 'slime', 'kobold', 'bat'],
 };
 const INTROS = [
   'You step inside. It smells like old socks and adventure.', 'Shhh... did something just move?', 'Torches flicker. Somebody lit these recently...',

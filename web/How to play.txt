@@ -52,3 +52,12 @@ New places:
   the water, and mermaids can swim across (and they're fast in the water).
 - GMs: say "a rushing river!" at a door and the next part becomes a 🌊 River crossing.
 - In the Map Maker, paint 🌊 Water and 🌉 Bridges, or try the 💡 "A river" idea.
+
+Flying!
+- Dragonkin heroes have a 🐉 Dragon form button: POOF, you're a baby dragon for 15 seconds (press again to
+  change back). Baby dragons fly over pits, rivers and sky, and have their own buttons: 🦷 Chomp,
+  🔥 Fire breath, 🌀 Tail spin and 📢 ROAR (scares monsters, makes friends braver).
+- The Flying Broom 🧹 and Magic Carpet 🧞 (rare treasure) give anyone a Fly button. Flyers don't set off
+  hidden floor traps either.
+- ☁️ Sky islands: floating islands joined by plank bridges. Look out for treasure islands that only
+  flyers can reach!

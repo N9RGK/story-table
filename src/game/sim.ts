@@ -32,6 +32,7 @@ export const EMOTES = ['wave', 'cheer', 'dance', 'jump'] as const;
 
 export type AbilityId = 'sword' | 'bash' | 'bow' | 'dash' | 'bonk' | 'heal' | 'bubble' | 'missile' | 'fireball' | 'frost' | 'blink'
   | 'smite' | 'rally' | 'dazzle' | 'chop' | 'berserk' | 'stab' | 'vanish' | 'toss' | 'yoink' | 'breath'
+  | 'dragon' | 'undragon' | 'chomp' | 'tailspin' | 'roar' | 'land'
   | GearPower['id'];
 export interface Ability { id: AbilityId; name: string; icon: string; cd: number; }
 const A = (id: AbilityId, name: string, icon: string, cd: number): Ability => ({ id, name, icon, cd });
@@ -46,8 +47,17 @@ export const ABILITIES: Record<HeroClass, Ability[]> = {
 };
 /** The thief's third button when the GM allows stealing. */
 export const YOINK = A('yoink', 'Pickpocket', '🫳', 4);
-/** The dragonkin's own button, which comes with their kind. */
-export const BREATH: GearPower = { id: 'breath', name: 'Fire breath', icon: '🐲', cd: 6 } as unknown as GearPower;
+/** The dragonkin's own button, which comes with their kind: turn into a baby dragon (and back). */
+export const BREATH: GearPower = { id: 'dragon', name: 'Dragon form', icon: '🐉', cd: 1 } as unknown as GearPower;
+/** How long dragon form lasts, and how long the button takes to come back after changing back. */
+export const DRAGON_TIME = 15, DRAGON_RECHARGE = 10;
+/** Flying on a broom or carpet: how long, and the recharge after landing. */
+export const FLY_TIME = 14, FLY_RECHARGE = 8;
+/** A baby dragon's buttons (instead of the hero's class buttons, while in dragon form). */
+export const DRAGON_ABILITIES: Ability[] = [
+  { id: 'chomp', name: 'Chomp', icon: '🦷', cd: 0.35 }, { id: 'breath', name: 'Fire breath', icon: '🔥', cd: 1.6 },
+  { id: 'tailspin', name: 'Tail spin', icon: '🌀', cd: 2.5 }, { id: 'roar', name: 'ROAR', icon: '📢', cd: 6 },
+];
 export const MAX_HP: Record<HeroClass, number> = { warrior: 6, ranger: 4, healer: 4, wizard: 3, paladin: 7, barbarian: 6, thief: 4 };
 /** Small perks that come with each kind. */
 export const KIND_PERKS: Record<HeroKind, Partial<Stats> & { see?: boolean }> = {
@@ -82,6 +92,8 @@ export interface HeroState {
   stats: Stats; speedMul: number; hawk: boolean; hawkT: number; regenT: number; gearPowers: GearPower[];
   frozen: number; ash: number; slow: number; trapT: number; pushT: number; lockedT: number;
   kind: HeroKind; berserk: number; scrawny: number; vanish: number; steal: boolean;
+  dragon: number;                // seconds left as a baby dragon (dragonkin), 0 = normal
+  flyT: number;                  // seconds left flying on a broom or carpet
 }
 export interface MonsterState {
   i: number; kind: SimKind; boss: boolean; tiny: boolean; name?: string; x: number; y: number; face: number;
@@ -173,18 +185,19 @@ function slideAround(room: Room, b: { x: number; y: number }, sx: number, sy: nu
     }
 }
 
-export function stepHero(room: Room, h: { x: number; y: number; face: number; moving: boolean; dash?: HeroState['dash']; ghost?: boolean; speedMul?: number; kind?: string },
+export function stepHero(room: Room, h: { x: number; y: number; face: number; moving: boolean; dash?: HeroState['dash']; ghost?: boolean; speedMul?: number; kind?: string; dragon?: number; flyT?: number },
   inp: { mx: number; my: number }, dt: number) {
   const swim = h.kind === 'mermaid';                    // mermaids swim in rivers (and are quick in the water)
+  const fly = (h.dragon || 0) > 0 || (h.flyT || 0) > 0;   // a baby dragon, or a broom or carpet: over pits, rivers and sky
   if (h.dash) {
-    moveBody(room, h, h.dash.vx * dt, h.dash.vy * dt, HERO_R, false, false, swim);
+    moveBody(room, h, h.dash.vx * dt, h.dash.vy * dt, HERO_R, fly, false, swim);
     h.dash.t -= dt;
     if (h.dash.t <= 0) h.dash = null;
     h.moving = true;
     return;
   }
   // Somehow inside something solid (a spawn on a crate, a block pushed onto us): pop out to the nearest free spot.
-  if (blocked(room, h.x, h.y, HERO_R, false, swim)) { const f = freeSpot(room, h.x, h.y); h.x = f.x; h.y = f.y; }
+  if (blocked(room, h.x, h.y, HERO_R, fly, swim)) { const f = freeSpot(room, h.x, h.y); h.x = f.x; h.y = f.y; }
   let { mx, my } = inp;
   const len = Math.hypot(mx, my);
   if (len > 1) { mx /= len; my /= len; }
@@ -192,8 +205,8 @@ export function stepHero(room: Room, h: { x: number; y: number; face: number; mo
   if (!h.moving) return;
   if (Math.abs(mx) > 0.2) h.face = mx < 0 ? -1 : 1;
   const inWater = swim && room.tiles[Math.floor(h.y) * room.w + Math.floor(h.x)] === T.Water;
-  const sp = HERO_SPEED * (h.speedMul ?? 1) * (h.ghost ? 0.8 : 1) * (inWater ? 1.9 : 1);
-  moveBody(room, h, mx * sp * dt, my * sp * dt, HERO_R, false, true, swim);
+  const sp = HERO_SPEED * (h.speedMul ?? 1) * (h.ghost ? 0.8 : 1) * (inWater ? 1.9 : 1) * ((h.dragon || 0) > 0 ? 1.2 : fly ? 1.15 : 1);
+  moveBody(room, h, mx * sp * dt, my * sp * dt, HERO_R, fly, true, swim);
 }
 
 /** Finds the nearest free spot to (x, y) for a body of half-size r. */
@@ -268,7 +281,7 @@ export class World {
       ghost: false, revive: 0, cd: [0, 0, 0, 0, 0, 0], seen: [-1, -1, -1, -1, -1, -1], seenE: -1, emote: 0, emoteT: 0, dash: null,
       gold, smashes: 0, bonks: 0, stats: { ...NO_STATS }, speedMul: 1, hawk, hawkT: 2, regenT: 0, gearPowers: [],
       frozen: 0, ash: 0, slow: 0, trapT: 0, pushT: 0, lockedT: 0,
-      kind: 'human', berserk: 0, scrawny: 0, vanish: 0, steal: false,
+      kind: 'human', berserk: 0, scrawny: 0, vanish: 0, steal: false, dragon: 0, flyT: 0,
     });
     const h = this.heroes.get(id)!; h.kind = kind; h.steal = steal;
     this.setStats(id, stats, powers);
@@ -369,12 +382,15 @@ export class World {
       h.seenE = inp.e[1];
       if (inp.e[0] >= 0 && inp.e[0] < EMOTES.length) { h.emote = inp.e[0]; h.emoteT = 1.6; ev.push({ k: 'emote', id: h.id, e: inp.e[0] }); }
     }
+    // Dragon form runs out: back to normal, and the button recharges.
+    if (h.dragon > 0) { h.dragon -= this.dt; if (h.dragon <= 0 || h.ghost) this.undragon(h, ev); }
+    if (h.flyT > 0) { h.flyT -= this.dt; if (h.flyT <= 0 || h.ghost) this.land(h, ev); }
     // Abilities: a press is the counter going up. The first input just sets the baseline.
-    const abilities = ABILITIES[h.cls];
+    const abilities = h.dragon > 0 ? DRAGON_ABILITIES : ABILITIES[h.cls];
     for (let i = 0; i < BUTTONS; i++) {
       const gp = i >= 4 ? h.gearPowers[i - 4] : undefined;
       if (i >= abilities.length && !gp) continue;
-      const ab = gp ? { id: gp.id, cd: gp.cd } : (h.cls === 'thief' && i === 2 && h.steal ? YOINK : abilities[i]);
+      const ab = gp ? { id: gp.id, cd: gp.cd } : (h.cls === 'thief' && i === 2 && h.steal && !h.dragon ? YOINK : abilities[i]);
       const c = inp.a[i] ?? 0;
       if (h.seen[i] < 0) { h.seen[i] = c; continue; }
       if (c === h.seen[i]) continue;
@@ -383,6 +399,8 @@ export class World {
       if (h.ghost || h.ash > 0 || h.cd[i] > 0) continue;
       h.cd[i] = ab.cd * Math.max(0.45, 1 - 0.12 * h.stats.haste);
       h.emoteT = 0;
+      if (ab.id === 'dragon') { if (h.dragon > 0) this.undragon(h, ev); else this.becomeDragon(h, i, ev); continue; }
+      if (ab.id === 'fly') { if (h.flyT > 0) this.land(h, ev); else { h.flyT = FLY_TIME; h.cd[i] = 0.6; ev.push({ k: 'atk', id: h.id, ab: 'fly', ax: 0, ay: 0 }); } continue; }
       this.use(h, ab.id as AbilityId, ev);
     }
     // Bump a closed chest to open it.
@@ -403,11 +421,37 @@ export class World {
     return { ax: h.ax, ay: h.ay };
   }
 
+  /** Dragonkin: POOF, a baby dragon. Its own buttons come straight away. */
+  private becomeDragon(h: HeroState, slot: number, ev: SimEvent[]) {
+    h.dragon = DRAGON_TIME; h.inv = Math.max(h.inv, 0.8);
+    for (let k = 0; k < 4; k++) h.cd[k] = 0;
+    h.cd[slot] = 0.6;                                              // a moment before you can change back
+    ev.push({ k: 'atk', id: h.id, ab: 'dragon', ax: 0, ay: 0 });
+  }
+  private undragon(h: HeroState, ev: SimEvent[]) {
+    h.dragon = 0;
+    for (let k = 0; k < 4; k++) h.cd[k] = 0;
+    const slot = h.gearPowers.findIndex(g => (g.id as string) === 'dragon');
+    if (slot >= 0) h.cd[4 + slot] = DRAGON_RECHARGE * Math.max(0.45, 1 - 0.12 * h.stats.haste);
+    // landed over a pit or a river? hop to the nearest dry ground
+    if (h.flyT <= 0 && blocked(this.room, h.x, h.y, HERO_R, false, h.kind === 'mermaid')) { const f = freeSpot(this.room, h.x, h.y); h.x = f.x; h.y = f.y; }
+    ev.push({ k: 'atk', id: h.id, ab: 'undragon', ax: 0, ay: 0 });
+  }
+
+  /** Landing from a broom or carpet (time's up, or pressed again): onto solid ground, and the button recharges. */
+  private land(h: HeroState, ev: SimEvent[]) {
+    h.flyT = 0;
+    const slot = h.gearPowers.findIndex(g => g.id === 'fly');
+    if (slot >= 0) h.cd[4 + slot] = FLY_RECHARGE * Math.max(0.45, 1 - 0.12 * h.stats.haste);
+    if (h.dragon <= 0 && blocked(this.room, h.x, h.y, HERO_R, false, h.kind === 'mermaid')) { const f = freeSpot(this.room, h.x, h.y); h.x = f.x; h.y = f.y; }
+    ev.push({ k: 'atk', id: h.id, ab: 'land', ax: 0, ay: 0 });
+  }
+
   /** Hit strength: base + power, pumped up while berserk, weedy while scrawny (never below 1). */
   private dmg(h: HeroState, base: number) { return Math.max(1, base + h.stats.power + (h.berserk > 0 ? 2 : 0) - (h.scrawny > 0 ? 1 : 0)); }
 
   private use(h: HeroState, id: AbilityId, ev: SimEvent[]) {
-    const melee = ['sword', 'bonk', 'bash', 'frost', 'smite', 'chop', 'stab', 'yoink', 'breath'].includes(id);
+    const melee = ['sword', 'bonk', 'bash', 'frost', 'smite', 'chop', 'stab', 'yoink', 'breath', 'chomp'].includes(id);
     const { ax, ay } = this.aimAt(h, melee ? 2.2 : 7);
     if (Math.abs(ax) > 0.2) h.face = ax < 0 ? -1 : 1;
     ev.push({ k: 'atk', id: h.id, ab: id, ax: Math.round(ax * 100) / 100, ay: Math.round(ay * 100) / 100 });
@@ -464,7 +508,17 @@ export class World {
         break;
       }
       // Dragonkin.
-      case 'breath': this.arc(h, ax, ay, 2.4, 35, this.dmg(h, 1), 0.4, 0, ev); break;
+      case 'breath': if (h.dragon > 0) this.arc(h, ax, ay, 3.0, 40, this.dmg(h, 2), 0.6, 0, ev); else this.arc(h, ax, ay, 2.4, 35, this.dmg(h, 1), 0.4, 0, ev); break;
+      // Baby dragon.
+      case 'chomp': this.arc(h, ax, ay, 1.25, 70, this.dmg(h, 2), 0.6, 0, ev); break;
+      case 'tailspin': this.arc(h, 1, 0, 1.7, 180, this.dmg(h, 1), 1.6, 0, ev); break;
+      case 'roar':
+        for (const m of this.monsters) if (m.hp > 0 && Math.hypot(m.x - h.x, m.y - h.y) < 3.5) {
+          m.frozen = Math.max(m.frozen, m.boss ? 0.5 : 1.2); if (m.state === 'disguised') m.state = 'chase';
+          const d = Math.hypot(m.x - h.x, m.y - h.y) || 1; m.kx = (m.x - h.x) / d * 3; m.ky = (m.y - h.y) / d * 3;
+        }
+        for (const o of this.heroes.values()) if (!o.ghost && Math.hypot(o.x - h.x, o.y - h.y) < 3.5) o.shield = Math.max(o.shield, 1.5);
+        break;
       // Gear buttons.
       case 'stomp': this.arc(h, 1, 0, 2.2, 180, 1, 1.8, 1.2, ev); break;          // all around: knock back and daze
       case 'whirl': h.dash = { t: 0.25, vx: ax * 8, vy: ay * 8 }; h.inv = Math.max(h.inv, 0.3); this.arc(h, 1, 0, 1.5, 180, 1 + h.stats.power, 1, 0, ev); break;
@@ -774,7 +828,7 @@ export class World {
   private stepTraps(ev: SimEvent[]) {
     const r = this.room;
     for (const h of this.heroes.values()) {
-      if (h.ghost || h.dash) continue;
+      if (h.ghost || h.dash || h.dragon > 0 || h.flyT > 0) continue;   // flyers don't touch the floor
       r.traps.forEach((t, i) => {
         if (this.trapsFired[i] || Math.floor(h.x) !== t.x || Math.floor(h.y) !== t.y) return;
         this.trapsFired[i] = true;
@@ -975,7 +1029,7 @@ export interface Snapshot {
   x?: number[];                              // hand-made maps: things whose effect has happened (open gates, secret walls...)
   pz?: number;                               // 1 while the game is paused
 }
-export const HF = { moving: 1, ghost: 2, inv: 4, shield: 8, dash: 16, frozen: 32, ash: 64, slow: 128, berserk: 256, scrawny: 512, vanish: 1024 };
+export const HF = { moving: 1, ghost: 2, inv: 4, shield: 8, dash: 16, frozen: 32, ash: 64, slow: 128, berserk: 256, scrawny: 512, vanish: 1024, dragon: 2048, fly: 4096 };
 export const MF = { hit: 1, windup: 2, frozen: 4, boss: 8, tiny: 16, flee: 32, disguised: 64 };
 const q = (v: number) => Math.round(v * 100);
 
@@ -985,7 +1039,7 @@ export function snapshot(w: World): Snapshot {
     h: [...w.heroes.values()].map(h => [h.id, q(h.x), q(h.y), h.face,
       (h.moving ? HF.moving : 0) | (h.ghost ? HF.ghost : 0) | (h.inv > 0 ? HF.inv : 0) | (h.shield > 0 ? HF.shield : 0) | (h.dash ? HF.dash : 0)
       | (h.frozen > 0 ? HF.frozen : 0) | (h.ash > 0 ? HF.ash : 0) | (h.slow > 0 ? HF.slow : 0)
-      | (h.berserk > 0 ? HF.berserk : 0) | (h.scrawny > 0 ? HF.scrawny : 0) | (h.vanish > 0 ? HF.vanish : 0),
+      | (h.berserk > 0 ? HF.berserk : 0) | (h.scrawny > 0 ? HF.scrawny : 0) | (h.vanish > 0 ? HF.vanish : 0) | (h.dragon > 0 ? HF.dragon : 0) | (h.flyT > 0 ? HF.fly : 0),
       h.hp, h.maxHp, h.emote, Math.round(h.emoteT * 10), Math.round(h.revive * 10), h.gold, h.cd.map(c => Math.ceil(c * 10))]),
     m: w.monsters.filter(m => m.hp > 0).map(m => [m.i, SIM_KINDS.indexOf(m.kind), q(m.x), q(m.y), m.face,
       (m.hitT > 0 ? MF.hit : 0) | (m.state === 'windup' ? MF.windup : 0) | (m.frozen > 0 ? MF.frozen : 0) | (m.boss ? MF.boss : 0)

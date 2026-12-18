@@ -82,10 +82,12 @@ ok(MAX_HP.paladin === 7 && MAX_HP.thief === 4, 'the paladin is the tank (7 heart
   ok(w.heroes.get('o')!.maxHp === MAX_HP.warrior + 1, 'orcs get an extra heart');
   ok(w.heroes.get('m')!.speedMul < 0.7, 'mermaids flop slowly on land');
   const d = w.heroes.get('d')!;
-  ok(d.gearPowers[0]?.id === 'breath', 'dragonkin get a fire-breath button');
+  ok((d.gearPowers[0]?.id as string) === 'dragon', 'dragonkin get a Dragon form button');
+  press(w, 'd', 4); run(w, 1);
+  ok(d.dragon > 0, 'and turn into a baby dragon');
   near(w, d, 1.2); d.ax = 1; d.ay = 0;
-  press(w, 'd', 4); const ev = run(w, 1);
-  ok(ev.some(e => e.k === 'atk' && e.ab === 'breath') && ev.some(e => e.k === 'hit'), 'and it scorches what\'s in front of them');
+  press(w, 'd', 1); const ev = run(w, 1);
+  ok(ev.some(e => e.k === 'atk' && e.ab === 'breath') && ev.some(e => e.k === 'hit'), 'whose fire breath scorches what\'s in front of them');
 }
 
 // Table rules over the network.

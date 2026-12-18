@@ -53,7 +53,35 @@ export function buildChunk(card: RoomCard, seed: number): Room {
 
   const centres: [number, number][] = [];
   let nook: { x: number; y: number } | undefined;
-  if (layout === 'cave') {
+  /** A plank bridge (2 wide) between two points, only over open sky (never over island ground). */
+  const bridgeLine = (ax: number, ay: number, bx: number, by: number) => {
+    const mx = Math.round((ax + bx) / 2);
+    const seg = (x0: number, y0: number, x1: number, y1: number) => {
+      const n = Math.max(Math.abs(x1 - x0), Math.abs(y1 - y0));
+      for (let i = 0; i <= n; i++) {
+        const x = Math.round(x0 + (x1 - x0) * i / (n || 1)), y = Math.round(y0 + (y1 - y0) * i / (n || 1));
+        for (let d = 0; d < 2; d++) {
+          const bx2 = x0 === x1 ? x + d : x, by2 = x0 === x1 ? y : y + d;
+          if (inside(bx2, by2) && tiles[by2 * w + bx2] === T.Wall) tiles[by2 * w + bx2] = T.Bridge;
+        }
+      }
+    };
+    seg(ax, ay, mx, ay); seg(mx, ay, mx, by); seg(mx, by, bx, by);
+  };
+  if (layout === 'islands') {
+    // Cloud islands: floating patches of ground in the sky, joined by plank bridges (bonus islands come later).
+    const n = Math.max(3, Math.round(w / 11)), seg = (w - 8) / n;
+    for (let i = 0; i < n; i++) {
+      const cx = Math.round(w - 5 - (i + 0.5) * seg), cy = Math.round(h / 2 + (r() - 0.5) * h * 0.4);
+      centres.push([cx, cy]);
+      blob(cx, cy, Math.max(6, Math.round(seg * (0.55 + r() * 0.25))), Math.max(5, Math.min(h - 8, ri(6, 10))));
+    }
+    oval(w - 4, centres[0][1], 2.6, 2.6); oval(3, centres[n - 1][1], 2.6, 2.6);       // landings at the way in and the way on
+    smooth();
+    bridgeLine(w - 4, centres[0][1], centres[0][0], centres[0][1]);
+    for (let i = 0; i + 1 < n; i++) bridgeLine(centres[i][0], centres[i][1], centres[i + 1][0], centres[i + 1][1]);
+    bridgeLine(centres[n - 1][0], centres[n - 1][1], 3, centres[n - 1][1]);
+  } else if (layout === 'cave') {
     // A wandering cave: a digger walks west, carving, with wider chambers now and then.
     let x = w - 4, y = h >> 1, steps = 0;
     while (x > 3 && steps < w * 40) {
@@ -150,8 +178,8 @@ export function buildChunk(card: RoomCard, seed: number): Room {
   };
   let entry = extreme((x, y) => x * 4 - Math.abs(y - h / 2));
   {
-    const d = flood(entry, i => tiles[i] !== T.Floor);
-    for (let i = 0; i < N; i++) if (tiles[i] === T.Floor && d[i] < 0) tiles[i] = T.Wall;
+    const d = flood(entry, i => tiles[i] !== T.Floor && tiles[i] !== T.Bridge);
+    for (let i = 0; i < N; i++) if ((tiles[i] === T.Floor || tiles[i] === T.Bridge) && d[i] < 0) tiles[i] = T.Wall;
   }
   entry = extreme((x, y) => x * 4 - Math.abs(y - h / 2));
   const exitI = extreme((x, y) => -x * 4 - Math.abs(y - h / 2));
@@ -378,6 +406,21 @@ export function buildChunk(card: RoomCard, seed: number): Room {
     for (let k = 0; k < 8; k++) { const i = cand[Math.min(cand.length - 1, 1 + k)] ?? entry; spawns.push({ x: i % w + 0.5, y: ((i / w) | 0) + 0.5 }); }
   }
 
+  if (layout === 'islands') {
+    // Bonus islands out in the sky, with treasure: only a flyer (a broom, a carpet, a baby dragon) gets there.
+    for (let k = 0, made = 0; k < 40 && made < 2; k++) {
+      const cx = ri(4, w - 5), cy = ri(4, h - 5), rad = 2;
+      let clear = true;
+      for (let y = cy - rad - 2; y <= cy + rad + 2 && clear; y++) for (let x = cx - rad - 2; x <= cx + rad + 2; x++) if (!inside(x, y) || tiles[y * w + x] !== T.Wall) { clear = false; break; }
+      if (!clear) continue;
+      oval(cx, cy, rad + 0.4, rad);
+      props.push({ kind: 'chest', x: cx + 0.5, y: cy + 0.5, solid: true, loot: made === 0 ? 'gear' : undefined });
+      made++;
+    }
+    // Everything that isn't island or bridge is open sky (the outer edge stays a wall of cloud).
+    for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) if (tiles[y * w + x] === T.Wall) tiles[y * w + x] = T.Pit;
+    for (let i = ambient.length - 1; i >= 0; i--) if (ambient[i].kind === 'hole') ambient.splice(i, 1);   // no mouse holes in the sky
+  }
   return crop({
     card, w, h, tiles, props, monsters, spawns, deco, plates: [], levers: [], blocks: [], keyProp: -1, traps, ambient,
     exit: { x: ex, y: ey, kind: exitKind, door: exitDoor },

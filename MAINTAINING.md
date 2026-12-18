@@ -70,7 +70,7 @@ through a relay, on each push and pull request.
 
 ## The relay protocol version (important)
 
-(Now at 10: rivers and the desert and mountain places changed how rooms are built; 9 added hand-made maps.)
+(Now at 11: dragon form, flying and sky islands; 10 rivers, desert and mountain; 9 hand-made maps.)
 
 
 Kids and the GM only meet in the relay if they use the same `ver`. Bump `storyTable.protocol` (1 → 2) when an

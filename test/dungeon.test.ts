@@ -24,7 +24,7 @@ function reach(room: ReturnType<typeof buildRoom>) {
 }
 
 let good = 0, total = 0, monsters = 0, pits = 0, rocks = 0, bridges = 0, water = 0;
-for (const theme of ['dungeon', 'cave', 'forest', 'desert', 'mountain'] as const) for (const kind of CHUNK_KINDS) for (let seed = 1; seed <= 12; seed++) {
+for (const theme of ['dungeon', 'cave', 'forest', 'desert', 'mountain', 'sky'] as const) for (const kind of CHUNK_KINDS) for (let seed = 1; seed <= 12; seed++) {
   total++;
   const card = makeChunk(kind, theme, 0.5, seed * 7919);
   const room = buildRoom(card, seed);
@@ -41,6 +41,7 @@ for (const theme of ['dungeon', 'cave', 'forest', 'desert', 'mountain'] as const
   monsters += room.monsters.length;
   const spawnsOk = room.spawns.length === 8 && room.spawns.every(s => !solidAt(room, s.x, s.y));
   const bossOk = !card.creatures.some(c => c.boss) || room.monsters.some(m => m.boss);
+  if (theme === 'sky' && unreached <= 60) unreached = 0;       // bonus islands out in the sky: only flyers get there (on purpose)
   if (exitOk && unreached === 0 && spawnsOk && bossOk && floor > 200 && room.monsters.length >= Math.min(wanted, 3)) good++;
   else console.log('  bad', theme, kind, seed, { exitOk, unreached, spawnsOk, bossOk, floor, m: room.monsters.length, wanted });
 }
@@ -60,6 +61,17 @@ ok(pits > 0 && rocks > 0 && bridges > 0 && water > 0, `obstacles appear: ${pits}
   const i = Array.from(room.tiles).indexOf(T.Water), x = i % room.w + 0.5, y = ((i / room.w) | 0) + 0.5;
   ok(solidAt(room, x, y) && !solidAt(room, x, y, true) && !solidAt(room, x, y, false, true), 'water: solid to walkers, open to flyers and swimmers');
   ok(kindFromWords('a rushing river blocks the way!') === 'river', 'the GM saying "river" picks a river crossing');
+  // Sky islands: bridges between islands, open sky all round, and treasure islands only flyers reach
+  let bonus = 0, bridgesOk = 0;
+  for (let seed = 1; seed <= 12; seed++) {
+    const sky = buildRoom(makeChunk('hall', 'sky', 0.4, seed * 13), seed);
+    const t = Array.from(sky.tiles);
+    if (t.includes(T.Bridge) && t.filter(x => x === T.Pit).length > t.length * 0.25) bridgesOk++;
+    const seen = reach(sky);
+    if (sky.props.some(p => p.kind === 'chest' && !seen[Math.floor(p.y) * sky.w + Math.floor(p.x)] && !seen[(Math.floor(p.y) + 1) * sky.w + Math.floor(p.x)])) bonus++;
+  }
+  ok(bridgesOk === 12, `sky islands: open sky with plank bridges between the islands (${bridgesOk}/12)`);
+  ok(bonus >= 6, `most sky places have a treasure island only flyers can reach (${bonus}/12)`);
   const plan = makeDungeon('desert', 'long', 3), plan2 = makeDungeon('mountain', 'long', 3);
   ok(plan.chunks.every(c => c.card.theme === 'desert' && !c.card.obstacles?.river) && plan2.chunks.every(c => c.card.theme === 'mountain'), 'desert and mountain dungeons (no rivers in the desert)');
 }

@@ -4,7 +4,7 @@
 export const APP = 'story-table';
 /** Relay protocol version. 'dev' keeps test rooms away from real players; bump on any message change. */
 export const PROTO_VER: string = (globalThis as any).__STORY_TABLE_VER__ ?? 'dev';
-export const HELLO_V = 10;
+export const HELLO_V = 11;
 /** How many people can watch a table without playing (they don't count as heroes). */
 export const MAX_WATCHERS = 6;
 

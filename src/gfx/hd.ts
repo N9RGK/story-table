@@ -83,6 +83,7 @@ export const THEME: Record<Theme, ThemePal> = {
   forest:  { floor: '#62b257', floor2: '#58a54e', wallTop: '#3f9a4c', wallL: '#2f7a3c', wallR: '#276833', line: '#1f5229' },
   desert:  { floor: '#e2c48c', floor2: '#d9b97f', wallTop: '#efcf96', wallL: '#c99a5e', wallR: '#b3864e', line: '#9a6c3c' },
   mountain:{ floor: '#8b9486', floor2: '#7f897a', wallTop: '#f2f5fa', wallL: '#6f7684', wallR: '#5c6370', line: '#474d59' },
+  sky:     { floor: '#7cc86a', floor2: '#72bd60', wallTop: '#ffffff', wallL: '#e3ebf7', wallR: '#cdd9ec', line: '#aab8d0' },
 };
 
 function rng(seed: number) { let a = seed >>> 0; return () => { a = (a + 0x6d2b79f5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
@@ -156,6 +157,18 @@ export function wallBlock(theme: Theme, variant: number, T: number, height: numb
   const H = T / 2, WH = height;
   return cached(`wall:${theme}:${variant % 4}:${T}:${Math.round(WH)}`, T + 4, H + WH + 4, T / 2 + 2, WH + 2, g => {
     const p = THEME[theme];
+    if (theme === 'sky') {                        // a bank of fluffy cloud instead of a wall
+      const r = rng(variant * 19 + 5), puffs = 6;
+      for (let k = 0; k < puffs; k++) {
+        const f = k / (puffs - 1), x = (f - 0.5) * T * 0.8 + (r() - 0.5) * T * 0.1;
+        const y = H / 2 - WH * (0.25 + r() * 0.55) + Math.abs(f - 0.5) * H * 0.4;
+        const rad = T * (0.16 + r() * 0.1);
+        ell(g, x, y + rad * 0.15, rad, rad * 0.85); g.fillStyle = p.wallR; g.fill();
+        ell(g, x - rad * 0.12, y, rad * 0.92, rad * 0.8); g.fillStyle = k % 2 ? p.wallL : '#f7faff'; g.fill();
+        ell(g, x - rad * 0.3, y - rad * 0.3, rad * 0.35, rad * 0.22); g.fillStyle = 'rgba(255,255,255,0.9)'; g.fill();
+      }
+      return;
+    }
     // left face (+y side), right face (+x side), top
     poly(g, [-T / 2, H / 2, 0, H, 0, H - WH, -T / 2, H / 2 - WH]); g.fillStyle = p.wallL; g.fill();
     poly(g, [0, H, T / 2, H / 2, T / 2, H / 2 - WH, 0, H - WH]); g.fillStyle = p.wallR; g.fill();
@@ -240,6 +253,87 @@ export function doorBlock(theme: Theme, T: number, height: number, face: 'L' | '
     for (const u of [0.38, 0.5, 0.62]) { g.beginPath(); g.moveTo(u, 0); g.lineTo(u, -WH * 0.62); g.stroke(); }
     g.fillStyle = '#f6c94c'; g.beginPath(); g.ellipse(0.66, -WH * 0.28, 0.025, WH * 0.03, 0, 0, Math.PI * 2); g.fill();
     g.restore();
+  });
+}
+
+/** Something to fly on, drawn under a hero (anchored at the hero's feet): a broom, or a magic carpet that ripples. */
+export function mount(kind: 'broom' | 'carpet', S: number, frame: number): Cached {
+  return cached(`mount:${kind}:${S}:${frame}`, S * 2.2, S * 0.9, S * 1.1, S * 0.45, g => {
+    const lw = Math.max(1.5, S * 0.03);
+    // a soft glow underneath, so it reads as floating
+    ell(g, 0, S * 0.22, S * 0.5, S * 0.12); g.fillStyle = 'rgba(190,230,255,0.35)'; g.fill();
+    if (kind === 'broom') {
+      g.save(); g.translate(0, -S * 0.22); g.rotate(-0.08);                       // at seat height: the hero sits astride it
+      rr(g, -S * 0.75, -S * 0.06, S * 1.25, S * 0.08, S * 0.04); paint(g, '#9a6a3a', lw, 0.2, -0.3, -S * 0.06, S * 0.02);   // handle
+      // bristles at the back, swishing
+      const sw = [0, 0.03, 0.06, 0.03][frame] * S;
+      g.beginPath(); g.moveTo(-S * 0.72, -S * 0.08); g.lineTo(-S * 1.05, -S * 0.2 + sw); g.lineTo(-S * 1.08, S * 0.12 + sw); g.lineTo(-S * 0.72, S * 0.04); g.closePath();
+      paint(g, '#e0b45a', lw, 0.25, -0.3, -S * 0.2, S * 0.12);
+      g.strokeStyle = 'rgba(140,90,30,0.6)'; g.lineWidth = lw * 0.6;
+      for (let k = 0; k < 4; k++) { g.beginPath(); g.moveTo(-S * 0.75, -S * 0.04 + k * S * 0.025); g.lineTo(-S * 1.05, -S * 0.15 + k * S * 0.08 + sw); g.stroke(); }
+      rr(g, -S * 0.76, -S * 0.09, S * 0.07, S * 0.14, S * 0.02); flat(g, '#7a3e8a', lw * 0.6);                         // a band
+      g.restore();
+    } else {
+      // a purple carpet with gold trim, rippling at the edges
+      const wave = (u: number) => Math.sin(u * 6 + frame * 1.6) * S * 0.035;
+      g.beginPath();
+      for (let k = 0; k <= 10; k++) { const u = k / 10, x = -S * 0.62 + u * S * 1.24; k ? g.lineTo(x, -S * 0.1 + wave(u)) : g.moveTo(x, -S * 0.1 + wave(u)); }
+      for (let k = 10; k >= 0; k--) { const u = k / 10, x = -S * 0.62 + u * S * 1.24; g.lineTo(x, S * 0.1 + wave(u + 0.3)); }
+      g.closePath(); paint(g, '#8a3ab8', lw, 0.25, -0.3, -S * 0.12, S * 0.12);
+      g.strokeStyle = '#ffd34d'; g.lineWidth = lw * 1.1;
+      g.beginPath(); for (let k = 0; k <= 10; k++) { const u = k / 10, x = -S * 0.58 + u * S * 1.16; k ? g.lineTo(x, -S * 0.06 + wave(u)) : g.moveTo(x, -S * 0.06 + wave(u)); } g.stroke();
+      for (const sx of [-1, 1]) for (let k = 0; k < 3; k++) { g.beginPath(); g.moveTo(sx * S * 0.62, -S * 0.06 + k * S * 0.06); g.lineTo(sx * S * 0.7, -S * 0.04 + k * S * 0.06 + wave(k)); g.strokeStyle = '#ffd34d'; g.lineWidth = lw * 0.7; g.stroke(); }   // tassels
+      ell(g, 0, 0, S * 0.12, S * 0.05); g.fillStyle = 'rgba(255,211,77,0.7)'; g.fill();
+    }
+  });
+}
+
+/** A baby dragon (a dragonkin hero in dragon form), about S tall, facing right, anchored at the feet (it hovers:
+ *  the view lifts it). frame 0..3 flaps the wings. Scales in the hero's colour, with a cream belly. */
+export function babyDragon(color: HeroColor, S: number, frame: number): Cached {
+  return cached(`bdragon:${color}:${S}:${frame}`, S * 2.0, S * 1.95, S * 1.0, S * 1.7, g => {
+    const lw = Math.max(1.5, S * 0.03);
+    const base = HERO_COLORS[color], dark = shade(base, -0.3), belly = '#fbe6b8';
+    const flap = [0, 0.5, 1, 0.5][frame];
+    // wings behind the body
+    for (const [side, lift0] of [[-1, 0.1], [1, 0]] as const) {
+      const wx = side * S * 0.12, wy = -S * 0.7, span = S * (0.55 - lift0 * 0.2), up = S * (0.15 + flap * 0.45);
+      g.beginPath(); g.moveTo(wx, wy);
+      g.quadraticCurveTo(wx - S * 0.15, wy - up - S * 0.25, wx - span * 0.8, wy - up);
+      g.lineTo(wx - span * 0.65, wy - up * 0.35); g.lineTo(wx - span * 0.45, wy - up * 0.55);
+      g.lineTo(wx - span * 0.3, wy - up * 0.1); g.closePath();
+      paint(g, base, lw, side < 0 ? 0.05 : 0.3, side < 0 ? -0.45 : -0.2, wy - up - S * 0.2, wy);     // the far wing a shade darker
+      g.strokeStyle = 'rgba(0,0,0,0.25)'; g.lineWidth = lw * 0.6;
+      g.beginPath(); g.moveTo(wx, wy); g.lineTo(wx - span * 0.65, wy - up * 0.35); g.moveTo(wx, wy); g.lineTo(wx - span * 0.45, wy - up * 0.55); g.stroke();
+    }
+    // tail curling behind, with a little arrow tip
+    g.beginPath(); g.moveTo(-S * 0.15, -S * 0.3); g.quadraticCurveTo(-S * 0.6, -S * 0.25, -S * 0.62, -S * 0.55);
+    g.lineWidth = S * 0.11; g.lineCap = 'round'; g.strokeStyle = dark; g.stroke(); g.lineWidth = S * 0.08; g.strokeStyle = base; g.stroke();
+    poly(g, [-S * 0.62, -S * 0.72, -S * 0.72, -S * 0.52, -S * 0.52, -S * 0.55]); flat(g, dark, lw * 0.6);
+    // little feet
+    for (const fx of [-S * 0.12, S * 0.14]) { ell(g, fx, -S * 0.04, S * 0.1, S * 0.06); flat(g, dark, lw); }
+    // round body and belly
+    ell(g, 0, -S * 0.36, S * 0.3, S * 0.3); paint(g, base, lw, 0.3, -0.3, -S * 0.66, -S * 0.06);
+    ell(g, S * 0.06, -S * 0.32, S * 0.17, S * 0.21); g.fillStyle = belly; g.fill();
+    g.strokeStyle = 'rgba(180,140,80,0.5)'; g.lineWidth = lw * 0.5;
+    for (let k = 0; k < 3; k++) { g.beginPath(); g.moveTo(-S * 0.06, -S * (0.2 + k * 0.1)); g.lineTo(S * 0.18, -S * (0.2 + k * 0.1)); g.stroke(); }
+    // stubby arms
+    ell(g, S * 0.25, -S * 0.38, S * 0.07, S * 0.05); flat(g, base, lw * 0.8);
+    // the big head
+    const hx = S * 0.12, hy = -S * 0.86, hr = S * 0.3;
+    ell(g, hx, hy, hr * 1.05, hr * 0.92); paint(g, base, lw, 0.3, -0.3, hy - hr, hy + hr);
+    ell(g, hx + hr * 0.75, hy + hr * 0.25, hr * 0.42, hr * 0.32); paint(g, base, lw, 0.25, -0.3, hy, hy + hr * 0.6);   // snout
+    ell(g, hx + hr * 0.95, hy + hr * 0.12, hr * 0.05, hr * 0.04); g.fillStyle = dark; g.fill();                       // nostril
+    // horns and a little crest
+    for (const [ox, k] of [[-0.35, 1], [0.15, 0.85]] as const) { poly(g, [hx + hr * ox, hy - hr * 0.75, hx + hr * (ox - 0.15), hy - hr * (1.3 * k + 0.2), hx + hr * (ox + 0.2), hy - hr * 0.8]); paint(g, '#f2e6c8', lw * 0.7, 0.2, -0.2, hy - hr * 1.5, hy - hr * 0.7); }
+    for (let k = 0; k < 3; k++) { poly(g, [hx - hr * (0.7 + k * 0.15), hy - hr * (0.45 - k * 0.3), hx - hr * (1.05 + k * 0.12), hy - hr * (0.35 - k * 0.32), hx - hr * (0.78 + k * 0.15), hy - hr * (0.2 - k * 0.3)]); flat(g, dark); }
+    // big shiny eye and a happy mouth
+    ell(g, hx + hr * 0.2, hy - hr * 0.1, hr * 0.26, hr * 0.3); g.fillStyle = '#ffffff'; g.fill();
+    ell(g, hx + hr * 0.27, hy - hr * 0.05, hr * 0.15, hr * 0.2); g.fillStyle = '#2b2140'; g.fill();
+    ell(g, hx + hr * 0.22, hy - hr * 0.15, hr * 0.06, hr * 0.07); g.fillStyle = '#ffffff'; g.fill();
+    g.strokeStyle = dark; g.lineWidth = lw * 0.8; g.lineCap = 'round';
+    g.beginPath(); g.moveTo(hx + hr * 0.55, hy + hr * 0.4); g.quadraticCurveTo(hx + hr * 0.8, hy + hr * 0.55, hx + hr * 1.05, hy + hr * 0.38); g.stroke();
+    ell(g, hx + hr * 0.25, hy + hr * 0.35, hr * 0.12, hr * 0.07); g.fillStyle = 'rgba(255,120,150,0.45)'; g.fill();   // blush
   });
 }
 
@@ -1028,6 +1122,16 @@ export function pit(theme: Theme, T: number, farY: boolean, farX: boolean) {
   return cached(`pit:${theme}:${T}:${farY}:${farX}`, T + 2, H + 2, T / 2 + 1, 1, g => {
     const p = THEME[theme];
     const dia = () => poly(g, [0, 0, T / 2, H / 2, 0, H, -T / 2, H / 2]);
+    if (theme === 'sky') {                        // open sky: see-through, with the island's earthy underside hanging down
+      g.save(); dia(); g.clip();
+      const D = T * 0.5, earth = (a: number) => `rgba(122,86,56,${a})`;
+      if (farY) { poly(g, [0, 0, T / 2, H / 2, T / 2, H / 2 + D, 0, D]); const f = g.createLinearGradient(0, 0, 0, D + H / 2); f.addColorStop(0, earth(1)); f.addColorStop(1, earth(0)); g.fillStyle = f; g.fill();
+        g.strokeStyle = '#5fae52'; g.lineWidth = Math.max(2, T / 40); g.beginPath(); g.moveTo(0, 0); g.lineTo(T / 2, H / 2); g.stroke(); }
+      if (farX) { poly(g, [-T / 2, H / 2, 0, 0, 0, D, -T / 2, H / 2 + D]); const f = g.createLinearGradient(0, 0, 0, D + H / 2); f.addColorStop(0, earth(0.9)); f.addColorStop(1, earth(0)); g.fillStyle = f; g.fill();
+        g.strokeStyle = '#5fae52'; g.lineWidth = Math.max(2, T / 40); g.beginPath(); g.moveTo(-T / 2, H / 2); g.lineTo(0, 0); g.stroke(); }
+      g.restore();
+      return;
+    }
     dia();
     const gr = g.createLinearGradient(0, 0, 0, H); gr.addColorStop(0, '#000000'); gr.addColorStop(1, '#120d1a');
     g.fillStyle = gr; g.fill();

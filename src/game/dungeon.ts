@@ -37,6 +37,7 @@ const FOES: Record<Theme, MonsterKind[]> = {
   forest: ['goblin', 'rat', 'bat', 'kobold', 'slime'],
   desert: ['goblin', 'skeleton', 'rat', 'bat', 'kobold'],
   mountain: ['goblin', 'bat', 'kobold', 'skeleton', 'slime'],
+  sky: ['bat', 'goblin', 'slime', 'kobold', 'bat'],
 };
 const BOSS_NAMES: Partial<Record<MonsterKind, string[]>> = {
   kobold: ['The Kobold King', 'Big Chief Snout'], skeleton: ['Sir Rattlebones', 'The Bone Baron'], goblin: ['The Goblin Queen', 'Grabnose the Great'],
@@ -87,11 +88,13 @@ export function makeChunk(kind: ChunkKind, theme: Theme, depth: number, seed: nu
       break;
     }
   }
+  // In the sky every place is a run of cloud islands (no walls to fill with pillars, and no rivers or chasms).
+  if (theme === 'sky') { obstacles.chasm = false; obstacles.river = false; obstacles.pillars = 0; obstacles.holes = 0; exitKind = 'stairs'; }
   // Caves, forests and mountains often have a river running through (rolled last, so other rooms stay the same).
   if (['cave', 'forest', 'mountain'].includes(theme) && ['cave', 'hall', 'tunnels', 'nest', 'entrance'].includes(kind) && r() < (theme === 'cave' ? 0.3 : 0.4)) obstacles.river = true;
   return checkRoomCard({
     type: 'room', title: title || CHUNK_INFO[kind].name, theme, night, size: size[kind], exits: ['E'], creatures, objects, clutter, traps,
-    layout: L[kind], exitKind, obstacles,
+    layout: theme === 'sky' ? 'islands' : L[kind], exitKind, obstacles,
   });
 }
 
@@ -99,7 +102,7 @@ export function makeChunk(kind: ChunkKind, theme: Theme, depth: number, seed: nu
 export function makeDungeon(theme: Theme, length: 'short' | 'medium' | 'long', seed: number, title = 'The Dungeon'): DungeonPlan {
   const r = rng(seed);
   const middle = length === 'short' ? 1 : length === 'medium' ? 3 : 5;
-  const pool: ChunkKind[] = theme === 'desert' ? ['hall', 'tunnels', 'cave', 'chasm', 'nest', 'vault'] : ['hall', 'tunnels', 'cave', 'chasm', 'river', 'nest', 'vault'];
+  const pool: ChunkKind[] = theme === 'desert' ? ['hall', 'tunnels', 'cave', 'chasm', 'nest', 'vault'] : theme === 'sky' ? ['hall', 'cave', 'nest', 'vault', 'chasm'] : ['hall', 'tunnels', 'cave', 'chasm', 'river', 'nest', 'vault'];
   const kinds: ChunkKind[] = ['entrance'];
   for (let i = 0; i < middle; i++) {
     let k: ChunkKind;

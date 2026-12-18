@@ -8,7 +8,7 @@ import { T } from '../game/room';
 import type { Pilot } from './pilot';
 import { tune, onTune } from './tune';
 import {
-  Input, Snapshot, SimEvent, stepHero, ABILITIES, EMOTES, SIM_KINDS, PROJ_KINDS, HF, MF, HeroState, YOINK, BREATH, KIND_PERKS,
+  Input, Snapshot, SimEvent, stepHero, ABILITIES, EMOTES, SIM_KINDS, PROJ_KINDS, HF, MF, HeroState, YOINK, BREATH, KIND_PERKS, DRAGON_ABILITIES,
 } from '../game/sim';
 import type { PartyMember } from '../net/protocol';
 import * as hd from '../gfx/hd';
@@ -40,7 +40,7 @@ export class RoomView {
   private cv: HTMLCanvasElement;
   private ctx: CanvasRenderingContext2D;
   private snaps: { at: number; s: Snapshot }[] = [];
-  private me?: { x: number; y: number; face: number; moving: boolean; dash: HeroState['dash']; ghost: boolean; speedMul: number; kind?: string };
+  private me?: { x: number; y: number; face: number; moving: boolean; dash: HeroState['dash']; ghost: boolean; speedMul: number; kind?: string; dragon?: number; flyT?: number };
   private myState?: HeroDraw;
   private keys = new Set<string>();
   private stick: { id: number; ox: number; oy: number; x: number; y: number } | null = null;
@@ -169,6 +169,8 @@ export class RoomView {
       if (!this.me) this.me = { x: sx, y: sy, face: mine[3], moving: false, dash: null, ghost: false, speedMul: 1, kind: this.member(mine[0])?.kind };
       else {
         this.me.kind = this.member(mine[0])?.kind;
+        this.me.dragon = flags & HF.dragon ? 1 : 0;
+        this.me.flyT = flags & HF.fly ? 1 : 0;
         this.me.ghost = !!(flags & HF.ghost);
         const mem = this.member(mine[0]);
         if (mem) this.me.speedMul = 1 + Math.max(-0.5, Math.min(0.6, statsOf(mem.prog).speed + (KIND_PERKS[mem.kind || 'human'].speed || 0)));
@@ -207,6 +209,8 @@ export class RoomView {
       fireball: ['fire', 1], frost: ['frost', 1], heal: ['chime', 1], bubble: ['bubbles', 1], blink: ['warp', 1],
       smite: ['smite', 1], rally: ['horn', 1], dazzle: ['dazzle', 1], chop: ['chop', 1], berserk: ['roar', 1], stab: ['shing', 1],
       vanish: ['poof', 1], toss: ['spin', 1], yoink: ['yoink', 1], breath: ['breath', 1],
+      chomp: ['bonkstaff', 0.7], tailspin: ['spin', 0.7], roar: ['roar', 1.15], dragon: ['poof', 0.8], undragon: ['poof', 1.3],
+      fly: ['dashwind', 0.9], land: ['pop', 0.8],
       stomp: ['boom', 1.3], flamering: ['fire', 1.3], moonshot: ['missile', 0.7], squeak: ['boing', 1.6], whirl: ['spin', 0.8],
     };
     switch (e.k) {
@@ -232,6 +236,25 @@ export class RoomView {
         else if (e.ab === 'dazzle') { this.flash = 0.12; this.add({ kind: 'ring', x: h.x, y: h.y - 0.4, t: 0, life: 0.4, r: 2.8, color: '#ffffff' }); say(h.x, h.y - 1.3, '✨ DAZZLE! ✨', '#ffffff', 1.3, 1); }
         else if (e.ab === 'berserk') { this.shake = 0.35; say(h.x, h.y - 1.8, 'RAAAAAAH!', '#ff6b4a', 2, 1.4); sparks(h.x, h.y - 0.5, 20, ['#ff6b4a', '#ffffff'], 4, 1, 1.5); }
         else if (e.ab === 'vanish') { sparks(h.x, h.y - 0.3, 22, ['#9a9aa8', '#cfcfcf', '#ffffff'], 2.5, -1, 1.8); say(h.x, h.y - 1.2, '*poof*', '#cfcfcf', 1.2, 0.9); }
+        else if (e.ab === 'dragon' || e.ab === 'undragon') {
+          const into = e.ab === 'dragon';
+          sparks(h.x, h.y - 0.4, 30, into ? ['#ff9f43', '#ffe066', '#7fe6a8', '#ffffff'] : ['#cfcfcf', '#ffffff'], 3.5, -1, 1.6);
+          this.add({ kind: 'ring', x: h.x, y: h.y - 0.3, t: 0, life: 0.5, r: 2.2, color: into ? '#ffb347' : '#ffffff' });
+          say(h.x, h.y - 1.6, into ? 'RAWR!' : '*poof*', into ? '#ffb347' : '#ffffff', into ? 1.8 : 1.1, 1.2);
+          if (into) { this.shake = Math.max(this.shake, 0.2); sfx('roar', 0.7, 1.4); }
+          const who = this.member(e.id);
+          if (mine(e.id)) speak(into ? 'You\'re a baby dragon! Chomp, breathe fire, and fly over pits and water!' : 'Back to normal!', Pri.Normal);
+          else if (into && who) speak(`${who.name} turned into a baby dragon!`, Pri.Chatter);
+        }
+        else if (e.ab === 'fly' || e.ab === 'land') {
+          const up = e.ab === 'fly';
+          sparks(h.x, h.y - 0.2, up ? 18 : 10, up ? ['#ffffff', '#bfe9ff', '#ffe066'] : ['#d8cfbd', '#ffffff'], up ? 2.5 : 1.5, up ? -2 : 2, 1.2);
+          if (up) say(h.x, h.y - 1.6, 'Whoosh!', '#bfe9ff', 1.3, 1);
+          if (mine(e.id)) speak(up ? 'You\'re flying! Over pits, rivers and sky.' : 'Landed!', Pri.Normal);
+        }
+        else if (e.ab === 'chomp') this.add({ kind: 'arc', x: h.x, y: h.y - 0.3, ax, ay, t: 0, life: 0.15, r: 1.2, spread: 1.1, color: '#ffe8c8' });
+        else if (e.ab === 'tailspin') { this.add({ kind: 'ring', x: h.x, y: h.y - 0.2, t: 0, life: 0.4, r: 1.9, color: '#9fe7a8' }); sparks(h.x, h.y - 0.2, 14, ['#7fe6a8', '#ffffff'], 3, 1); }
+        else if (e.ab === 'roar') { this.shake = Math.max(this.shake, 0.35); this.add({ kind: 'ring', x: h.x, y: h.y - 0.5, t: 0, life: 0.6, r: 3.6, color: '#ffb347' }); say(h.x, h.y - 1.7, 'ROOOAR!', '#ff9f43', 1.8, 1.3); }
         else if (e.ab === 'breath') for (let i = 0; i < 18; i++) {
           const dd = this.dirE(ax, ay), a = Math.atan2(dd.y, dd.x) + (Math.random() - 0.5) * 1.0, sp = 3 + Math.random() * 3;
           this.add({ kind: 'spark', x: h.x, y: h.y - 0.4, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, t: 0, life: 0.45, color: ['#ffd34d', '#ff7a2f', '#ff4040'][i % 3], size: 1.6, grav: -1 });
@@ -604,17 +627,22 @@ export class RoomView {
   private buttons() {
     const me = this.member(this.opts.myHeroId!);
     if (!me) return [];
-    const list: { i: number; icon: string; name: string; cd: number }[] = ABILITIES[me.cls].map((a, i) =>
-      (me.cls === 'thief' && i === 2 && this.opts.steal ? { i, icon: YOINK.icon, name: YOINK.name, cd: YOINK.cd } : { i, icon: a.icon, name: a.name, cd: a.cd }));
+    const dragon = !!((this.myState?.flags || 0) & HF.dragon);
+    const list: { i: number; icon: string; name: string; cd: number }[] = dragon
+      ? DRAGON_ABILITIES.map((a, i) => ({ i, icon: a.icon, name: a.name, cd: a.cd }))                       // a baby dragon's own buttons
+      : ABILITIES[me.cls].map((a, i) =>
+        (me.cls === 'thief' && i === 2 && this.opts.steal ? { i, icon: YOINK.icon, name: YOINK.name, cd: YOINK.cd } : { i, icon: a.icon, name: a.name, cd: a.cd }));
     const extra = [...(me.kind === 'dragonkin' ? [BREATH] : []), ...gearPowers(me.prog)].slice(0, 2);
-    extra.forEach((g, k) => list.push({ i: 4 + k, icon: g.icon, name: g.name, cd: g.cd }));
+    extra.forEach((g, k) => list.push((g.id as string) === 'dragon' && dragon ? { i: 4 + k, icon: '🧑', name: 'Change back', cd: g.cd } : { i: 4 + k, icon: g.icon, name: g.name, cd: g.cd }));
     return list;
   }
   private buildButtons() {
     const list = this.buttons();
     const key = list.map(b => b.i + b.icon).join();
     if (key === this.padKey || !this.pad) return;
-    const had = new Set(this.padKey ? this.padKey.split(',') : []), first = !this.padKey;
+    const dragonNow = !!((this.myState?.flags || 0) & HF.dragon);
+    const had = new Set(this.padKey ? this.padKey.split(',') : []), first = !this.padKey || dragonNow !== this.dragonWas;   // changing form isn't a "new button"
+    this.dragonWas = dragonNow;
     this.padKey = key;
     this.pad.className = 'pad n' + list.length;
     this.pad.replaceChildren();
@@ -746,6 +774,7 @@ export class RoomView {
   }
 
   private seenRev = 0;
+  private dragonWas = false;
   private talks: { text: string; x: number; y: number; until: number }[] = [];   // speech bubbles over signs and people
   private frame(now: number) {
     this.raf = requestAnimationFrame(t => this.frame(t));
@@ -891,7 +920,7 @@ export class RoomView {
     const { ctx, room } = this;
     const W = this.cv.width, H = this.cv.height, Tw = this.T, U = this.U;
     ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
-    const bgc = ({ forest: '#1d3a22', cave: '#1e150f', desert: '#3a2c18', mountain: '#1c222c' } as Record<string, string>)[room.card.theme] || '#141020';
+    const bgc = ({ forest: '#1d3a22', cave: '#1e150f', desert: '#3a2c18', mountain: '#1c222c', sky: '#7fc4f0' } as Record<string, string>)[room.card.theme] || '#141020';
     ctx.fillStyle = bgc; ctx.fillRect(0, 0, W, H);
     const b = this.bodies(now);
     const zs = this.snaps[this.snaps.length - 1]?.s.z;
@@ -908,6 +937,7 @@ export class RoomView {
     const theme = room.card.theme;
     const frame = Math.floor(now / 150);
 
+    if (room.card.theme === 'sky') this.skyBackdrop(ctx, W, H, now);       // blue sky and drifting clouds, seen between the islands
     const fl = this.floorLayer();
     ctx.drawImage(fl.cv, this.ox - fl.x0, this.oy - fl.y0);
     const w0 = room.w;
@@ -1218,7 +1248,7 @@ export class RoomView {
           col = 'rgba(120,110,150,0.9)';
         } else {
           if (!seen(x, y)) continue;
-          col = t === T.Pit ? '#050308' : t === T.Water ? '#3a8ad0' : t === T.Rock ? '#8a84a0' : t === T.Bridge ? '#b98448' : this.explored![y * w + x] ? 'rgba(220,212,240,0.85)' : 'rgba(170,160,200,0.45)';
+          col = t === T.Pit ? (this.room.card.theme === 'sky' ? '#bfe3fb' : '#050308') : t === T.Water ? '#3a8ad0' : t === T.Rock ? '#8a84a0' : t === T.Bridge ? '#b98448' : this.explored![y * w + x] ? 'rgba(220,212,240,0.85)' : 'rgba(170,160,200,0.45)';
         }
         g.fillStyle = col;
         const cx = X(x + 0.5, y + 0.5), cy = Y(x + 0.5, y + 0.5);
@@ -1292,6 +1322,10 @@ export class RoomView {
         if ((fl.cls === 'warrior' || fl.cls === 'barbarian') && t < 1.4) grow = 1 + 0.8 * Math.sin(Math.min(1, t / 1.4) * Math.PI);
       }
     }
+    const dragon = !!(h.flags & HF.dragon) && !ghost;
+    const riding = !!(h.flags & HF.fly) && !ghost && !dragon;
+    if (dragon) hop = 0.35 + Math.sin(now / 160 + h.id.charCodeAt(0)) * 0.08;      // a baby dragon hovers, flapping
+    if (riding) hop = 0.42 + Math.sin(now / 260 + h.id.charCodeAt(0)) * 0.06;      // floating on a broom or carpet
     const S = Math.round(U * size * tune.heroSize), lift = hop * U;
     if (!ghost) this.shadow(fx, fy, Tw * 0.2 * size * tune.heroSize * (1 - hop * 0.4), tune.shadow);
     if (h.flags & HF.shield) {
@@ -1315,7 +1349,10 @@ export class RoomView {
     const look = { cls: member.cls, color: member.color, kind: member.kind || 'human', gear: member.prog.gear };
     const cheer = emoting && h.emote === 1;
     const walk = moving && !iced ? Math.floor(now / 130) : 0;
-    this.drawC(hd.hero(look, S, walk, cheer ? 'cheer' : ''), fx, fy - lift, {
+    const mount = member.prog.gear.trinket === 'magic-carpet' ? 'carpet' : 'broom';
+    if (riding) this.drawC(hd.mount(mount, S, Math.floor(now / 120) % 4), fx, fy - lift + S * 0.02, { flip: face < 0, alpha });
+    const sprite = dragon ? hd.babyDragon(member.color, S, Math.floor(now / 90) % 4) : hd.hero(look, S, riding ? 0 : walk, cheer ? 'cheer' : '');
+    this.drawC(sprite, fx, fy - lift, {
       flip: face < 0, squash: iced ? 1 : squash, tilt: iced ? 0 : tilt, scale: grow, alpha,
       tint: ghost ? 'ghost' : iced ? 'ice' : slimed ? 'slime' : berserk ? 'red' : '',
     });
@@ -1591,7 +1628,7 @@ export class RoomView {
     const info = this.waterInfo();
     if (!info.tiles.length && !info.bridges.size) return;
     const Tw = this.T, t = now / 1000, theme = this.room.card.theme;
-    const deep = ({ cave: '#1f5a72', dungeon: '#23507a', desert: '#1f86a8', mountain: '#2a6fa8', forest: '#2a7a9a' } as Record<string, string>)[theme] || '#2a7a9a';
+    const deep = ({ cave: '#1f5a72', dungeon: '#23507a', desert: '#1f86a8', mountain: '#2a6fa8', forest: '#2a7a9a', sky: '#3a9ad8' } as Record<string, string>)[theme] || '#2a7a9a';
     const P = (x: number, y: number) => [this.sx(x, y), this.sy(x, y)] as const;
     const vis = (x: number, y: number) => !this.fogOn || !!this.explored?.[y * w0 + x];
     const dia = (x: number, y: number) => { const [ax, ay] = P(x, y), [bx, by] = P(x + 1, y), [cx, cy] = P(x + 1, y + 1), [dx, dy] = P(x, y + 1); ctx.beginPath(); ctx.moveTo(ax, ay); ctx.lineTo(bx, by); ctx.lineTo(cx, cy); ctx.lineTo(dx, dy); ctx.closePath(); };
@@ -1637,6 +1674,25 @@ export class RoomView {
       const x = i % this.room.w, y = (i / this.room.w) | 0;
       if (vis(x, y)) blit(ctx, hd.bridge(Tw), this.sx(x, y), this.sy(x, y));
     }
+  }
+
+  /** The sky under the cloud islands: a soft gradient, and clouds drifting slowly past, far below (parallax). */
+  private skyBackdrop(ctx: CanvasRenderingContext2D, W: number, H: number, now: number) {
+    const g = ctx.createLinearGradient(0, 0, 0, H);
+    g.addColorStop(0, '#9fd6f7'); g.addColorStop(0.6, '#c6e7fb'); g.addColorStop(1, '#eaf6ff');
+    ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+    const t = now / 1000, Tw = this.T;
+    for (let k = 0; k < 14; k++) {
+      const sp = 6 + (k % 4) * 4, scale = 0.6 + (k % 5) * 0.25;
+      const x = ((k * 397 + t * sp) % (W + Tw * 4)) - Tw * 2 + (this.ox * 0.25 % 200);
+      const y = (k * 151) % H + (this.oy * 0.2 % 120);
+      ctx.globalAlpha = 0.55 + (k % 3) * 0.12;
+      ctx.fillStyle = '#ffffff';
+      for (const [dx, dy, r] of [[0, 0, 0.5], [0.45, 0.1, 0.38], [-0.45, 0.12, 0.34], [0.15, -0.18, 0.36]]) {
+        ctx.beginPath(); ctx.ellipse(x + dx * Tw * scale, y + dy * Tw * scale, r * Tw * scale, r * Tw * scale * 0.6, 0, 0, Math.PI * 2); ctx.fill();
+      }
+    }
+    ctx.globalAlpha = 1;
   }
 
   /** A little wooden signpost (hand-made maps). */

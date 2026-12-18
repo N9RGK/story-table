@@ -19,7 +19,7 @@ export const KIND_INFO: Record<HeroKind, KindInfo> = {
   halfling:  { name: 'Halfling', blurb: 'Small and clever. Spots traps and secrets, and gets a bit of luck.', icon: '🍄' },
   elf:       { name: 'Elf', blurb: 'Pointy ears, sharp eyes. Spots traps and runs a bit faster.', icon: '🧝' },
   orc:       { name: 'Orc', blurb: 'Big tusks, big heart. One extra heart. Townsfolk are a bit scared of you!', icon: '💪' },
-  dragonkin: { name: 'Dragonkin', blurb: 'Scaly, with horns. Has a FIRE BREATH button!', icon: '🐉' },
+  dragonkin: { name: 'Dragonkin', blurb: 'Scaly, with horns. Can turn into a BABY DRAGON that flies, chomps and breathes fire!', icon: '🐉' },
   mermaid:   { name: 'Mermaid', blurb: 'Has to flop around everywhere on land. Very slow. Very funny.', icon: '🧜' },
 };
 

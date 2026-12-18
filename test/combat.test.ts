@@ -9,7 +9,7 @@ const ok = (c: any, m: string) => { console.log((c ? 'ok   ' : 'FAIL ') + m); if
 const card = (o: any) => checkRoomCard({ size: [12, 10], theme: 'dungeon', exits: ['S'], clutter: 'none', ...o });
 const presses = new Map<string, Input>();
 const press = (w: World, id: string, i: number, mx = 0, my = 0) => {
-  const p = presses.get(id) || { mx: 0, my: 0, a: [0, 0, 0, 0], e: [0, 0] as [number, number] };
+  const p = presses.get(id) || { mx: 0, my: 0, a: [0, 0, 0, 0, 0, 0], e: [0, 0] as [number, number] };
   p.a = [...p.a]; p.a[i]++; p.mx = mx; p.my = my; presses.set(id, p); w.inputs.set(id, { ...p });
 };
 const run = (w: World, ticks: number) => { const ev: SimEvent[] = []; for (let i = 0; i < ticks; i++) ev.push(...w.step()); return ev; };
@@ -152,6 +152,61 @@ for (const cls of ['warrior', 'ranger', 'healer', 'wizard'] as const) {
     if (sam.x > chest.x + 0.5) passed++;
   }
   ok(tries === 0 || passed === tries, `walking into a chest's corner slides around it (${passed}/${tries})`);
+}
+
+// --- dragonkin: turn into a baby dragon, fly over a pit, use dragon buttons, run out and change back
+{
+  const w = new World(buildRoom(card({ size: [14, 10] }), 4), 4, { shared: true });
+  w.addHero('d', 'wizard', 0, undefined, false, [], 'dragonkin');
+  const d = w.heroes.get('d')!;
+  ok(d.gearPowers[0]?.id === ('dragon' as any), 'dragonkin come with a Dragon form button');
+  run(w, 1);
+  press(w, 'd', 4); let ev = run(w, 2);
+  ok(d.dragon > 0 && ev.some(e => e.k === 'atk' && (e as any).ab === 'dragon'), 'pressing it: POOF, a baby dragon');
+  // fly over a pit
+  const r = w.room; const px = Math.floor(d.x) + 1, py = Math.floor(d.y);
+  r.tiles[py * r.w + px] = 4;                               // T.Pit
+  d.x = px - 0.6; d.y = py + 0.5;
+  w.inputs.set('d', { mx: 1, my: 0, a: [...presses.get('d')!.a], e: [0, 0] });
+  run(w, 10);
+  ok(d.x > px + 1, 'a baby dragon flies over a pit');
+  w.inputs.set('d', { mx: 0, my: 0, a: [...presses.get('d')!.a], e: [0, 0] });
+  // dragon buttons: chomp a kobold
+  w.monsters.length = 0;
+  const k = (w as any).spawn('kobold', d.x + 0.9, d.y); k.state = 'recover'; k.t = 99;
+  press(w, 'd', 0); ev = run(w, 3);
+  ok(ev.some(e => e.k === 'atk' && (e as any).ab === 'chomp') && k.hp < 3, 'button 1 is Chomp while a dragon');
+  press(w, 'd', 3); ev = run(w, 2);
+  ok(ev.some(e => e.k === 'atk' && (e as any).ab === 'roar'), 'and there is a ROAR');
+  // run out of time
+  d.dragon = 0.06; ev = run(w, 3);
+  ok(d.dragon === 0 && ev.some(e => e.k === 'atk' && (e as any).ab === 'undragon') && d.cd[4] > 5, 'when the time runs out: back to normal, and the button recharges');
+  press(w, 'd', 0); ev = run(w, 3);
+  ok(ev.some(e => e.k === 'atk' && (e as any).ab === 'missile'), 'and the wizard buttons are back');
+}
+
+// --- a flying broom: a FLY button, over a pit, floor traps don't go off, and landing puts you on solid ground
+{
+  const w = new World(buildRoom(card({ size: [14, 10] }), 5), 5, { shared: true });
+  const { gearPowers, newProgress } = await import('../src/game/progress');
+  const prog = newProgress('warrior'); prog.gear.trinket = 'flying-broom';
+  w.addHero('b', 'warrior', 0, undefined, false, gearPowers(prog));
+  const b = w.heroes.get('b')!;
+  ok(b.gearPowers[0]?.id === 'fly', 'the flying broom gives a FLY button');
+  presses.delete('b'); run(w, 1);
+  press(w, 'b', 4); let ev = run(w, 2);
+  ok(b.flyT > 0 && ev.some(e => e.k === 'atk' && (e as any).ab === 'fly'), 'press it: flying');
+  const r = w.room, px = Math.floor(b.x) + 1, py = Math.floor(b.y);
+  r.tiles[py * r.w + px] = 4; r.traps.push({ x: px + 1, y: py }); w.trapsFired.push(false);
+  b.x = px - 0.6; b.y = py + 0.5;
+  w.inputs.set('b', { mx: 1, my: 0, a: [...presses.get('b')!.a], e: [0, 0] });
+  ev = run(w, 12);
+  ok(b.x > px + 1 && !ev.some(e => e.k === 'click'), 'flies over the pit, and over a hidden trap without setting it off');
+  w.inputs.set('b', { mx: 0, my: 0, a: [...presses.get('b')!.a], e: [0, 0] });
+  b.x = px + 0.5; b.y = py + 0.5;                          // hovering right over the pit...
+  b.flyT = 0.06; ev = run(w, 3);
+  ok(b.flyT === 0 && ev.some(e => e.k === 'atk' && (e as any).ab === 'land') && !(Math.floor(b.x) === px && Math.floor(b.y) === py) && b.cd[4] > 4,
+    '...and when it runs out you land on solid ground, and the button recharges');
 }
 
 console.log(fails ? `${fails} FAILED` : 'all passed');

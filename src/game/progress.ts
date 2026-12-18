@@ -14,7 +14,7 @@ export interface Stats { hearts: number; power: number; speed: number; haste: nu
 export const NO_STATS: Stats = { hearts: 0, power: 0, speed: 0, haste: 0, luck: 0, regen: 0, sneak: 0 };
 
 /** Some gear gives an extra button. Cooldowns are here so they're easy to tune in playtesting. */
-export interface GearPower { id: 'stomp' | 'flamering' | 'moonshot' | 'squeak' | 'whirl'; name: string; icon: string; cd: number; }
+export interface GearPower { id: 'stomp' | 'flamering' | 'moonshot' | 'squeak' | 'whirl' | 'fly'; name: string; icon: string; cd: number; }
 export interface Item { id: string; name: string; slot: Slot; icon: string; says: string; stats: Partial<Stats>; color: string; rare?: boolean; power?: GearPower; }
 const I = (id: string, name: string, slot: Slot, icon: string, color: string, says: string, stats: Partial<Stats>, rare = false, power?: GearPower): Item =>
   ({ id, name, slot, icon, color, says, stats, rare, power });
@@ -57,6 +57,11 @@ export const ITEMS: Item[] = [
   I('pocket-watch', 'Wizard\'s Pocket Watch', 'trinket', '⏱️', '#cfd6e0', 'Its hands spin backwards. Tick tock, quicker buttons.', { haste: 1 }),
   I('star-shard', 'Piece of a Fallen Star', 'trinket', '⭐', '#ffe066', 'Warm, glowing, and humming a tune. Two more hearts.', { hearts: 2 }, true),
   I('invis-ring', 'Ring of Nearly Invisible', 'trinket', '👻', '#bfe3ff', 'You go a bit see-through. Monsters take longer to notice you.', { sneak: 1 }, true),
+  // Things to fly on: a FLY button, to soar over pits, rivers and the sky between cloud islands.
+  I('flying-broom', 'Flying Broom', 'trinket', '🧹', '#c99a5e', 'Hop on and FLY! Soar over pits, rivers and the sky between islands.', {}, true,
+    { id: 'fly', name: 'Fly', icon: '🧹', cd: 1 }),
+  I('magic-carpet', 'Magic Carpet', 'trinket', '🧞', '#b04ad8', 'A carpet that floats! Get a FLY button to sail over pits, rivers and sky.', {}, true,
+    { id: 'fly', name: 'Fly', icon: '🧞', cd: 1 }),
 ];
 export const ITEM = new Map(ITEMS.map(i => [i.id, i]));
 export const itemName = (id: string) => ITEM.get(id)?.name || POCKET.get(id)?.name || id;

@@ -24,7 +24,10 @@ const party: PartyMember[] = [
   mk('f', 'Nix', 'thief', 'blue', 'human', { hat: 'propeller' }),
   mk('g', 'Rosie', 'healer', 'pink', 'mermaid', { trinket: 'star-shard' }),
 ];
+if (q.get('fly')) { party[0].prog.gear.trinket = 'flying-broom'; party[2].prog.gear.trinket = 'magic-carpet'; }   // riders (Evelyn, Pip)
 for (const m of party) world.addHero(m.id, m.cls, m.gold, undefined, m.prog.pet === 'hawk', [], m.kind);
+if (q.get('fly')) for (const id of ['a', 'c']) (world as any).heroes.get(id).flyT = 999;
+if (q.get('dragon')) (world as any).heroes.get('e').dragon = 999;          // Ember the dragonkin, as a baby dragon
 const view = new RoomView(room, { party: () => party, myHeroId: q.get('kid') ? 'b' : undefined });
 document.getElementById('app')!.append(view.el);
 // spread heroes around the spawn area
