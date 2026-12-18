@@ -6,6 +6,7 @@
 import type { Room } from '../game/room';
 import { T } from '../game/room';
 import type { Pilot } from './pilot';
+import { tune, onTune } from './tune';
 import {
   Input, Snapshot, SimEvent, stepHero, ABILITIES, EMOTES, SIM_KINDS, PROJ_KINDS, HF, MF, HeroState, YOINK, BREATH, KIND_PERKS,
 } from '../game/sim';
@@ -82,6 +83,9 @@ export class RoomView {
       if (!counters.has(opts.myHeroId)) counters.set(opts.myHeroId, { a: [0, 0, 0, 0, 0, 0], e: [0, 0] });
       const c = counters.get(opts.myHeroId)!; while (c.a.length < 6) c.a.push(0);
       this.controls();
+      this.hud = document.createElement('div');    // my hearts, gold, level and backpack, top left
+      this.hud.className = 'hud';
+      this.el.append(this.hud);
     }
     if (!opts.myHeroId) {                    // the GM can drag the map to look around; double-click to follow the party again
       let drag: { x: number; y: number; px: number; py: number } | null = null;
@@ -93,13 +97,14 @@ export class RoomView {
       this.cv.addEventListener('dblclick', () => { this.pan.x = 0; this.pan.y = 0; });
       this.cv.title = 'Drag to look around · double-click to follow the party';
     }
+    this.offTune = onTune(k => { if (k === 'zoom') this.resize(); if (k === 'wallHeight' || k === 'zoom') this.floorCache = undefined; if (k === 'miniSize') this.miniDirty = true; });
     const ro = new ResizeObserver(() => this.resize());
     ro.observe(this.el);
     this.disposers.push(() => ro.disconnect());
     this.raf = requestAnimationFrame(t => this.frame(t));
   }
 
-  dispose() { cancelAnimationFrame(this.raf); for (const d of this.disposers) d(); this.el.remove(); }
+  dispose() { cancelAnimationFrame(this.raf); for (const d of this.disposers) d(); this.offTune?.(); this.el.remove(); }
 
   private get counter() { return counters.get(this.opts.myHeroId!)!; }
   private member(id: string) { return this.opts.party().find(m => m.id === id); }
@@ -589,6 +594,7 @@ export class RoomView {
   private ox = 0; private oy = 0; // where world (0, 0) lands on the canvas
   private cam?: { x: number; y: number };
   private pan = { x: 0, y: 0 };
+  private offTune?: () => void;
   private floorCache?: { cv: HTMLCanvasElement; key: string; x0: number; y0: number };
   private wallKind?: Uint8Array;  // 0 none, 1 back (cached), 2 pillar, 3 low front wall, 4 back door
   private faceX = new Map<string, { sx: number; face: number }>();
@@ -600,7 +606,7 @@ export class RoomView {
   private sy(wx: number, wy: number) { return this.oy + (wx + wy) * this.T / 4; }
   private ex(x: number) { return this.ox + x * this.U; }
   private ey(y: number) { return this.oy + y * this.U; }
-  private get WH() { return this.T * 0.95; }
+  private get WH() { return Math.round(this.T * tune.wallHeight); }
 
   private resize() {
     const r = this.el.getBoundingClientRect();
@@ -613,6 +619,7 @@ export class RoomView {
     // Small rooms fill the screen; big dungeons keep a comfortable size and the camera follows the party.
     this.T = Math.max(16, Math.floor(Math.min(fit * 1.0, H / 5.5)) & ~1);
     this.T = Math.max(this.T, Math.floor(Math.min(H / 11, W / 14)) & ~1);
+    this.T = Math.max(16, Math.round(this.T * tune.zoom) & ~1);
     this.U = this.T * 0.8;
     this.floorCache = undefined;
   }
@@ -678,7 +685,7 @@ export class RoomView {
   /** Floor, and the walls nothing can ever stand behind, drawn once per size into one big picture. */
   private floorLayer() {
     const { room, T: Tw } = this, { w, h } = room, WH = this.WH;
-    const key = `${Tw}:${room.card.theme}`;
+    const key = `${Tw}:${room.card.theme}:${tune.wallHeight}`;
     if (this.floorCache?.key === key) return this.floorCache;
     if (!this.wallKind) this.classifyWalls();
     const x0 = h * Tw / 2 + 2, y0 = WH + Tw * 0.6;            // canvas position of world (0, 0)
@@ -744,7 +751,7 @@ export class RoomView {
         cx = lim(fx, cx, W / 2, mapW + Tw); cy = lim(fy, cy, H / 2, mapH + Tw);
       }
       if (!this.cam) this.cam = { x: cx, y: cy };
-      const k = 1 - Math.exp(-dt * 6);
+      const k = 1 - Math.exp(-dt * tune.camera);
       this.cam.x += (cx - this.cam.x) * k; this.cam.y += (cy - this.cam.y) * k;
     } else this.cam = { x: cx, y: cy };
     return this.cam;
@@ -765,7 +772,7 @@ export class RoomView {
     if (!focus && b?.heroes.length) { const n = b.heroes.length; focus = { x: b.heroes.reduce((s, h) => s + h.x, 0) / n, y: b.heroes.reduce((s, h) => s + h.y, 0) / n }; }
     const cam = this.camera(W, H, focus, dt);
     this.shake = Math.max(0, this.shake - dt);
-    const sh = this.shake > 0 ? this.shake * Tw * 0.25 : 0;
+    const sh = this.shake > 0 ? this.shake * Tw * 0.25 * tune.shake : 0;
     this.ox = Math.round(W / 2 - cam.x - this.pan.x + (Math.random() - 0.5) * sh);
     this.oy = Math.round(H / 2 - cam.y - this.pan.y + (Math.random() - 0.5) * sh);
     const theme = room.card.theme;
@@ -851,11 +858,11 @@ export class RoomView {
         list.push({ d: m.x + m.y, draw: () => {
           const fx = this.sx(m.x, m.y), fy = this.sy(m.x, m.y);
           const face = this.screenFace('m' + m.i, fx, m.face);
-          const mS = Math.round(U * size);
+          const mS = Math.round(U * size * tune.monsterSize);
           const fly = m.kind === 'bat' ? U * (0.45 + Math.sin(now / 150 + m.i) * 0.12) : 0;
           const windup = !!(m.flags & MF.windup);
           const lean = windup ? Math.sin(now / 40) * U * 0.04 : 0;
-          this.shadow(fx, fy, Tw * 0.2 * size, fly ? 0.15 : 0.3);
+          this.shadow(fx, fy, Tw * 0.2 * size * tune.monsterSize, fly ? tune.shadow * 0.5 : tune.shadow);
           const tint = m.flags & MF.hit ? 'white' : m.flags & MF.frozen ? 'ice' : windup ? 'red' : '';
           const moving = Math.floor(now / 140 + m.i);
           this.drawC(hd.monster(m.kind, boss, mS, moving), fx + lean, fy - fly, { flip: face < 0, tint });
@@ -880,7 +887,11 @@ export class RoomView {
     list.sort((p, q) => p.d - q.d).forEach(d => d.draw());
 
     this.lights(now, b?.projectiles || []);
-    if (this.fogOn && this.fog) ctx.drawImage(this.fog, 0, 0, this.fog.width, this.fog.height, this.ox - fl.x0, this.oy - fl.y0, fl.cv.width, fl.cv.height);
+    if (this.fogOn && this.fog && tune.fog > 0) {
+      ctx.save(); ctx.globalAlpha = tune.fog;
+      ctx.drawImage(this.fog, 0, 0, this.fog.width, this.fog.height, this.ox - fl.x0, this.oy - fl.y0, fl.cv.width, fl.cv.height);
+      ctx.restore();
+    }
     if (room.exit && (!this.fogOn || this.explored?.[room.exit.y * w0 + room.exit.x]) && this.opts.myHeroId)
       this.label(room.exit.kind === 'stairs' ? '⬇ Stairs down' : '🚪 The way on', this.sx(room.exit.x + 0.5, room.exit.y + 0.5), this.sy(room.exit.x + 0.5, room.exit.y + 0.5) - Tw * 0.35, '#ffe08a', 0.85);
     if (room.card.night && b) this.night(W, H, now, b.heroes, b.projectiles);
@@ -932,7 +943,7 @@ export class RoomView {
     g.restore();
   }
   private explore(heroes: HeroDraw[], _fl: unknown) {
-    const { w, h } = this.room, R = 6.5;
+    const { w, h } = this.room, R = tune.sight;
     if (!this.explored) this.explored = new Uint8Array(w * h);
     let changed = false;
     for (const hd0 of heroes) {
@@ -960,7 +971,9 @@ export class RoomView {
     this.miniAt = now;
     const { w, h, tiles } = this.room;
     const dpr = Math.min(2, devicePixelRatio || 1);
-    const cssW = Math.min(300, Math.max(180, this.el.clientWidth * 0.16));
+    if (tune.miniSize <= 0) { if (this.mini) this.mini.hidden = true; return; }
+    if (this.mini) this.mini.hidden = false;
+    const cssW = Math.min(300, Math.max(180, this.el.clientWidth * 0.16)) * tune.miniSize;
     const mt = (cssW * dpr) / ((w + h) / 2);                // one tile's diamond width on the mini-map
     const W = Math.ceil((w + h) * mt / 2), H = Math.ceil((w + h) * mt / 4) + 2;
     if (!this.mini) {
@@ -1060,8 +1073,8 @@ export class RoomView {
         if ((fl.cls === 'warrior' || fl.cls === 'barbarian') && t < 1.4) grow = 1 + 0.8 * Math.sin(Math.min(1, t / 1.4) * Math.PI);
       }
     }
-    const S = Math.round(U * size), lift = hop * U;
-    if (!ghost) this.shadow(fx, fy, Tw * 0.2 * size * (1 - hop * 0.4), 0.32);
+    const S = Math.round(U * size * tune.heroSize), lift = hop * U;
+    if (!ghost) this.shadow(fx, fy, Tw * 0.2 * size * tune.heroSize * (1 - hop * 0.4), tune.shadow);
     if (h.flags & HF.shield) {
       const g = ctx.createRadialGradient(fx, fy - S * 0.5, S * 0.2, fx, fy - S * 0.5, S * 0.75);
       g.addColorStop(0, 'rgba(159,231,255,0.05)'); g.addColorStop(0.8, 'rgba(159,231,255,0.25)'); g.addColorStop(1, 'rgba(200,245,255,0.8)');
@@ -1094,9 +1107,9 @@ export class RoomView {
     const uh = this.uhoh.get(h.id);
     if (uh && now - uh < 900) this.bubble('😬 uh-oh', fx, top - U * 0.3);
     const lv = levelForXp(member.prog.xp);
-    this.label(ghost ? `👻 ${member.name}` : `${member.name}${lv > 1 ? ' ★' + lv : ''}`, fx, top, mine ? '#ffe066' : '#ffffff');
+    if (tune.names) this.label(ghost ? `👻 ${member.name}` : `${member.name}${lv > 1 ? ' ★' + lv : ''}`, fx, top, mine ? '#ffe066' : '#ffffff');
     if (member.prog.pet === 'hawk' && !ghost) this.hawk(h.id, E, now, fl);
-    if (!mine && !ghost) this.pips(fx, fy + Tw * 0.12, h.hp, h.maxHp);
+    if (!ghost) this.pips(fx, fy + Tw * 0.13, h.hp, h.maxHp);
     if (ghost && h.revive > 0) {
       ctx.strokeStyle = '#a8ffb0'; ctx.lineWidth = Math.max(3, Tw * 0.04);
       ctx.beginPath(); ctx.ellipse(fx, fy, Tw * 0.4, Tw * 0.2, 0, -Math.PI / 2, -Math.PI / 2 + (h.revive / 1.5) * Math.PI * 2); ctx.stroke();
@@ -1188,7 +1201,7 @@ export class RoomView {
     this.room.props.forEach((p, i) => {
       if ((p.kind !== 'campfire' && p.kind !== 'torch') || this.room.gone?.has(i)) return;
       const f = 1 + Math.sin(now / 90 + i) * 0.04 + Math.sin(now / 37 + i * 3) * 0.03;
-      glow(this.sx(p.x, p.y), this.sy(p.x, p.y) - Tw * 0.2, Tw * (p.kind === 'campfire' ? 2.4 : 1.5) * f, 'rgba(255,150,60,A)', 0.22);
+      glow(this.sx(p.x, p.y), this.sy(p.x, p.y) - Tw * 0.2, Tw * (p.kind === 'campfire' ? 2.4 : 1.5) * f, 'rgba(255,150,60,A)', tune.torches);
     });
     for (const p of projectiles) if (p.kind !== 'arrow') glow(this.sx(p.x, p.y), this.sy(p.x, p.y), Tw * 0.9, p.kind === 'fireball' ? 'rgba(255,140,50,A)' : 'rgba(180,140,255,A)', 0.2);
     ctx.restore();
@@ -1198,7 +1211,7 @@ export class RoomView {
     const dark = this.darkness(W, H), Tw = this.T;
     const g = dark.getContext('2d')!;
     g.globalCompositeOperation = 'source-over';
-    g.clearRect(0, 0, W, H); g.fillStyle = 'rgba(8,6,28,0.82)'; g.fillRect(0, 0, W, H);
+    g.clearRect(0, 0, W, H); g.fillStyle = `rgba(8,6,28,${tune.night})`; g.fillRect(0, 0, W, H);
     g.globalCompositeOperation = 'destination-out';
     const light = (x: number, y: number, r: number) => {
       const gr = g.createRadialGradient(x, y, 0, x, y, r);
@@ -1221,7 +1234,7 @@ export class RoomView {
       switch (e.kind) {
         case 'spark': {
           e.vy += e.grav * dt; e.x += e.vx * dt; e.y += e.vy * dt;
-          const a = Math.max(0, 1 - e.t / e.life), r = Math.max(1.5, U * 0.035 * e.size);
+          const a = Math.max(0, 1 - e.t / e.life), r = Math.max(1.5, U * 0.035 * e.size * tune.sparks);
           ctx.globalAlpha = a; ctx.fillStyle = e.color;
           ctx.beginPath(); ctx.arc(this.ex(e.x), this.ey(e.y), r, 0, Math.PI * 2); ctx.fill();
           ctx.globalAlpha = 1;
@@ -1282,12 +1295,14 @@ export class RoomView {
     return this.darkCanvas;
   }
   private vig?: HTMLCanvasElement;
+  private vigAt = -1;
   private vignette(W: number, H: number) {
-    if (!this.vig || this.vig.width !== W || this.vig.height !== H) {
+    if (!this.vig || this.vig.width !== W || this.vig.height !== H || this.vigAt !== tune.vignette) {
+      this.vigAt = tune.vignette;
       this.vig = document.createElement('canvas'); this.vig.width = W; this.vig.height = H;
       const g = this.vig.getContext('2d')!;
       const gr = g.createRadialGradient(W / 2, H / 2, Math.min(W, H) * 0.35, W / 2, H / 2, Math.hypot(W, H) * 0.6);
-      gr.addColorStop(0, 'rgba(0,0,0,0)'); gr.addColorStop(1, 'rgba(0,0,0,0.45)');
+      gr.addColorStop(0, 'rgba(0,0,0,0)'); gr.addColorStop(1, `rgba(0,0,0,${tune.vignette})`);
       g.fillStyle = gr; g.fillRect(0, 0, W, H);
     }
     return this.vig;
@@ -1332,20 +1347,30 @@ export class RoomView {
     c.fillStyle = g; c.beginPath(); c.ellipse(x, y, r, r * 0.5, 0, 0, Math.PI * 2); c.fill();
   }
   private bar(x: number, y: number, w: number, f: number) {
-    const c = this.ctx, h = Math.max(4, this.T * 0.04);
+    if (tune.barSize <= 0) return;
+    w *= tune.barSize;
+    const c = this.ctx, h = Math.max(3, this.T * 0.04 * tune.barSize);
     c.fillStyle = 'rgba(20,12,30,0.85)'; c.beginPath(); c.roundRect(x - w / 2 - 2, y - 2, w + 4, h + 4, h); c.fill();
     c.fillStyle = f > 0.5 ? '#6fdc6a' : f > 0.25 ? '#f6c94c' : '#ff6b6b'; c.beginPath(); c.roundRect(x - w / 2, y, w * Math.max(0, f), h, h / 2); c.fill();
   }
+  /** Little hearts under a hero: full for each heart left, hollow for each one lost. */
   private pips(x: number, y: number, hp: number, max: number) {
-    const c = this.ctx, r = Math.max(3, this.T * 0.022), gap = r * 2.6;
+    if (tune.heartSize <= 0) return;
+    const c = this.ctx, r = Math.max(3, this.T * 0.032 * tune.heartSize), gap = r * 2.5;
     for (let i = 0; i < max; i++) {
-      c.fillStyle = i < hp ? '#ff6b6b' : 'rgba(255,255,255,0.25)';
-      c.beginPath(); c.arc(x + (i - (max - 1) / 2) * gap, y, r, 0, Math.PI * 2); c.fill();
+      const cx = x + (i - (max - 1) / 2) * gap, cy = y;
+      c.beginPath();
+      c.moveTo(cx, cy + r * 0.85);
+      c.bezierCurveTo(cx - r * 1.5, cy - r * 0.2, cx - r * 0.55, cy - r * 1.25, cx, cy - r * 0.4);
+      c.bezierCurveTo(cx + r * 0.55, cy - r * 1.25, cx + r * 1.5, cy - r * 0.2, cx, cy + r * 0.85);
+      c.closePath();
+      c.lineWidth = Math.max(1.5, r * 0.35); c.strokeStyle = 'rgba(20,12,30,0.85)'; c.stroke();
+      c.fillStyle = i < hp ? '#ff5d6c' : 'rgba(255,255,255,0.25)'; c.fill();
     }
   }
   private label(text: string, x: number, y: number, color: string, big = 1) {
     const c = this.ctx;
-    const px = Math.max(12, Math.round(this.T * 0.17 * big));
+    const px = Math.max(10, Math.round(this.T * 0.17 * big * tune.nameSize));
     c.font = `800 ${px}px ui-rounded, "Nunito", system-ui, sans-serif`;
     c.textAlign = 'center'; c.textBaseline = 'bottom';
     y = Math.max(px + 2, y);
@@ -1355,7 +1380,7 @@ export class RoomView {
   }
   private bubble(text: string, x: number, y: number) {
     const c = this.ctx;
-    const px = Math.max(12, Math.round(this.T * 0.17));
+    const px = Math.max(10, Math.round(this.T * 0.17 * tune.bubbleSize));
     c.font = `800 ${px}px ui-rounded, "Nunito", system-ui, sans-serif`;
     const w = c.measureText(text).width + px, h = px * 1.5;
     y = Math.max(h + 4, y);

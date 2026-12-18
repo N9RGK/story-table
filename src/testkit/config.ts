@@ -6,6 +6,7 @@
 //   bot=gm|kid      start a robot GM or a robot hero on this page           stats       show the stats box
 //   mode=normal|crazy   a preset (below)                                     seed=123    repeat the GM's choices exactly
 //   kids=3          robot GM: start when this many heroes are in            length=short|medium|long   dungeon size
+//   start=manual    robot GM: wait for the Start button instead              robots=3    robot GM: add 3 robot heroes itself
 //   theme=mixed|dungeon|cave|forest                                         part=240    seconds before the GM moves on anyway
 //   respice=0.4     chance the GM changes what's next at each break         xp=30       XP for everyone at each break
 //   rooms=1         play a preset room between dungeons (0 = no)
@@ -39,7 +40,11 @@ export interface TestConfig {
   stats: boolean;
   seed: number | null;
   gm: {
-    kids: number; length: 'short' | 'medium' | 'long'; theme: Theme | 'mixed';
+    /** When the adventure starts: when someone presses Start on the robot GM's screen, or when `kids` heroes are in. */
+    start: 'manual' | 'heroes'; kids: number;
+    /** Robot heroes the robot GM adds itself (they run inside its page, no extra devices needed). */
+    robots: number;
+    length: 'short' | 'medium' | 'long'; theme: Theme | 'mixed';
     partTimeout: number; respice: number; xp: number; roomsBetween: boolean;
     crazy: { every: [number, number]; actions: Record<ActionId, number> };
   };
@@ -52,7 +57,7 @@ const crazyActions = () => Object.fromEntries(ACTION_IDS.map(a => [a, ACTIONS[a]
 export const PRESETS = {
   normal: (): TestConfig => ({
     bot: null, stats: false, seed: null,
-    gm: { kids: 1, length: 'short', theme: 'mixed', partTimeout: 240, respice: 0.4, xp: 30, roomsBetween: true,
+    gm: { start: 'heroes', kids: 1, robots: 0, length: 'short', theme: 'mixed', partTimeout: 240, respice: 0.4, xp: 30, roomsBetween: true,
       crazy: { every: [2, 6], actions: noActions() } },
     kid: { code: '', name: '', cls: 'random' },
   }),
@@ -75,6 +80,8 @@ export function fromQuery(q: URLSearchParams): TestConfig {
   c.seed = q.has('seed') ? Math.floor(num(q.get('seed'), 0, 2 ** 31 - 1, 0)) : null;
   const g = c.gm;
   g.kids = Math.round(num(q.get('kids'), 0, 8, g.kids));
+  if (q.get('start') === 'manual') g.start = 'manual';
+  g.robots = Math.round(num(q.get('robots'), 0, 8, g.robots));
   const len = q.get('length'); if (len === 'short' || len === 'medium' || len === 'long') g.length = len;
   const th = q.get('theme'); if (th === 'mixed' || THEMES.includes(th as Theme)) g.theme = th as Theme | 'mixed';
   g.partTimeout = num(q.get('part'), 10, 3600, g.partTimeout);
@@ -101,7 +108,9 @@ export function toQuery(c: TestConfig): string {
   if (c.stats && !c.bot) p.set('stats', '');
   const g = c.gm, bg = base.gm;
   if (c.bot === 'gm') {
-    if (g.kids !== bg.kids) p.set('kids', String(g.kids));
+    if (g.start === 'manual') p.set('start', 'manual');
+    else if (g.kids !== bg.kids) p.set('kids', String(g.kids));
+    if (g.robots !== bg.robots) p.set('robots', String(g.robots));
     if (g.length !== bg.length) p.set('length', g.length);
     if (g.theme !== bg.theme) p.set('theme', g.theme);
     if (g.partTimeout !== bg.partTimeout) p.set('part', String(g.partTimeout));

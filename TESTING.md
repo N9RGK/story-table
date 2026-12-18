@@ -46,6 +46,8 @@ Everything for layers 2 and 3's robots lives in `src/testkit/`, kept apart from 
 | `mode=crazy` | Preset: every crazy action on, parts time out after 60 s | normal |
 | `seed=42` | Repeatable robot GM choices | random |
 | `kids=3` | Robot GM starts when this many heroes have joined (0 = right away) | 1 |
+| `start=manual` | Robot GM waits for its ▶ Start button (the default from the Advanced box) | (by `kids`) |
+| `robots=3` | Robot heroes the robot GM adds itself, running inside its page | 0 |
 | `length=short\|medium\|long` | Dungeon size | short |
 | `theme=mixed\|dungeon\|cave\|forest` | Where the dungeons are | mixed |
 | `part=240` | Seconds before the robot GM moves on if nobody reaches the door | 240 (crazy 60) |
@@ -61,6 +63,31 @@ Examples:
 - `?bot=gm&mode=crazy&seed=7&act.lock=0` crazy, repeatable, but never locks the table
 - `?bot=gm&kids=0&every=0.5-1&mode=crazy` crazy as fast as it goes, starting at once
 - `?bot=kid&code=ABCDEF&cls=thief` a robot thief at table ABCDEF
+- `?bot=gm&start=manual&robots=3` a robot GM with 3 robot heroes, waiting for you to join from another tab and press Start
+
+## Playing alongside robots (one computer)
+
+Lobby → ⚙️ Advanced → Robot Game Master: choose how many robot heroes it brings, leave "When I press Start",
+and start it. Its screen shows a 🤖 panel: **🎮 Open a tab to play** (join the table there as yourself),
+**➕ / ➖ Robot hero** at any time, and **▶ Start the adventure** when everyone's in. Robot heroes in the
+GM's page join over the relay exactly like separate devices, using the same autopilot as on-screen robots.
+
+## Tuning the look live (🎛️ Tune)
+
+Press **F2** on any screen (or ⚙️ Advanced → 🎛️ Open the sliders, or switch on the floating 🎛️ button)
+for sliders covering zoom, wall height, hero and monster size, names, hearts, health bars, speech bubbles,
+torch glow, night and fog darkness, how far heroes see, the mini-map, and the size of menus, buttons, the
+hearts-and-gold bar and story captions. Changes show instantly, mid-game, and are saved on that device.
+Double-click a slider to put back its default. **📋 Copy** gives the changed values as JSON: paste them on
+another device with **📥 Paste**, or send them over to make them the new defaults in `src/play/tune.ts`.
+Every value lives in that one file (`TUNE_DEFS`); anything that reads `tune.x` updates live.
+
+## Loading a new version mid-game
+
+The GM's page saves its table every few seconds. Reload it (to pick up a new build) and the lobby offers
+**🔁 Pick it up again**: same table, heroes, progress, quest and dungeon place, and kids' games find the
+table by themselves within a few seconds (public tables; for a private one kids type the new code).
+Kids can reload any time: they rejoin as the same hero. The room they were in starts again from the top.
 
 ## Robot soak script
 

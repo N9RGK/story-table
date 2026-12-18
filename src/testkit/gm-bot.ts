@@ -8,6 +8,30 @@ import { makeDungeon, CHUNK_KINDS } from '../game/dungeon';
 import { TestConfig, ACTION_IDS, isCrazy, makeRng } from './config';
 import { RUN } from './crazy';
 import { STATS } from './telemetry';
+import { HeadlessRobot } from './headless';
+
+/** The robot GM's controls, for the panel on its screen (start now, add or remove robot heroes). */
+export interface RobotGmControl {
+  started: boolean; robots: HeadlessRobot[];
+  startNow(): void; addRobot(code: string, cls: TestConfig['kid']['cls']): Promise<void>; removeRobot(r?: HeadlessRobot): void; changed: () => void;
+}
+export const control: RobotGmControl = {
+  started: false,
+  robots: [] as HeadlessRobot[],
+  startNow() { control.started = true; },
+  async addRobot(code: string, cls: TestConfig['kid']['cls']) {
+    const r = new HeadlessRobot(cls);
+    control.robots.push(r);
+    STATS.robots = control.robots.length;
+    try { await r.join(code); } catch (e: any) { STATS.errors.push('robot hero: ' + e.message); control.removeRobot(r); }
+  },
+  removeRobot(r?: HeadlessRobot) {
+    r ??= control.robots[control.robots.length - 1];
+    if (!r) return;
+    r.leave(); control.robots = control.robots.filter((x: HeadlessRobot) => x !== r); STATS.robots = control.robots.length;
+  },
+  changed: () => {},
+};
 
 const pause = (ms: number) => new Promise(r => setTimeout(r, ms));
 
@@ -18,8 +42,12 @@ export async function runGmBot(gm: GmSession, cfg: TestConfig) {
   const online = () => [...gm.party.values()].filter(p => p.online).length;
   const until = async (f: () => boolean, ms: number) => { const end = Date.now() + ms; while (Date.now() < end) { if (f()) return true; await pause(250); } return false; };
   STATS.mode = isCrazy(cfg) ? 'crazy' : 'normal';
-  STATS.note = `waiting for ${g.kids} hero(es)`;
-  await until(() => online() >= g.kids, 60000);
+  if (!gm.code) await until(() => !!gm.code, 15000);
+  for (let i = 0; i < g.robots; i++) control.addRobot(gm.code, cfg.kid.cls);
+  STATS.note = g.start === 'manual' ? 'waiting for Start' : `waiting for ${g.kids} hero(es)`;
+  control.changed();
+  await until(() => control.started || (g.start === 'heroes' && online() >= g.kids), g.start === 'manual' ? 1e12 : 60000);
+  control.started = true; control.changed();
   gm.beginAdventure();
   if (isCrazy(cfg)) crazyLoop(gm, cfg, makeRng(cfg.seed === null ? null : cfg.seed + 1));
   const lines = ['Welcome, brave heroes!', 'You hear something squeaking in the dark…', 'Smash everything! (Not each other.)', 'The torches flicker. Onward!'];

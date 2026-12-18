@@ -29,6 +29,7 @@ type Fn = (...a: any[]) => void;
 class Emitter {
   private h: Record<string, Fn[]> = {};
   on(t: string, f: Fn) { (this.h[t] ||= []).push(f); return this; }
+  once(t: string, f: Fn) { const g: Fn = (...a: any[]) => { this.h[t] = (this.h[t] || []).filter(x => x !== g); f(...a); }; return this.on(t, g); }
   protected emit(t: string, ...a: any[]) { for (const f of this.h[t] || []) f(...a); }
 }
 
@@ -41,9 +42,16 @@ export function makeMeetpoint(url?: string) { return new Meetpoint({ app: APP, v
 
 // ---------------------------------------------------------------- GM
 
+export interface SavedTable {
+  v: 1; at: number; tid: string;
+  opts: { table: string; gm: string; max: number; public: boolean; shared?: boolean; rules?: TableRules };
+  party: PartyMember[]; rules: TableRules; open: boolean; status: TableInfo['status']; caption: string; table: TableState;
+  scene: { card: RoomCard; seed: number } | null; dungeon: { plan: DungeonPlan; index: number } | null;
+}
+
 export class GmSession extends Emitter {
   mp: Meetpoint;
-  readonly tid = newId();
+  tid = newId();
   code = '';
   party = new Map<string, PartyMember>();     // hero id -> member
   caption = '';
@@ -165,10 +173,10 @@ export class GmSession extends Emitter {
   }
 
   /** Starts a room for everyone. Throws if the card is bad. */
-  startScene(cardIn: unknown) {
+  startScene(cardIn: unknown, seedIn?: number) {
     const card = checkRoomCard(cardIn);
     if (this.world) this.bank();                 // moving straight on from another room: keep the gold
-    const seed = Math.floor(Math.random() * 2 ** 31);
+    const seed = Number.isInteger(seedIn) ? seedIn! : Math.floor(Math.random() * 2 ** 31);
     this.scene = { card, seed };
     this.world = new World(buildRoom(card, seed), seed, { shared: this.opts.shared ?? true });
     for (const p of this.party.values()) if (p.online) this.world.addHero(p.id, p.cls, p.gold, statsOf(p.prog), p.prog.pet === 'hawk', gearPowers(p.prog), p.kind, this.rules.steal);
@@ -397,6 +405,31 @@ export class GmSession extends Emitter {
   clearQuest() { this.table.quest = null; this.sendTable(); }
 
   openGate() { this.world?.openGate(); }
+
+  // ---------------------------------------------------------------- surviving a reload of the GM's page
+
+  /** Everything needed to pick the table up again after the GM's page reloads (to load a new version of
+   *  the game mid-session, or after a crash). The GM screen saves this every few seconds. */
+  saveState(): SavedTable {
+    if (this.world) for (const h of this.world.heroes.values()) { const p = this.party.get(h.id); if (p) p.gold = h.gold; }
+    return {
+      v: 1, at: Date.now(), opts: { table: this.opts.table, gm: this.opts.gm, max: this.opts.max, public: this.opts.public, shared: this.opts.shared, rules: this.rules }, tid: this.tid,
+      party: [...this.party.values()].map(p => ({ ...p, online: false, peer: -1 })),
+      rules: this.rules, open: this.open, status: this.status, caption: this.caption, table: this.table,
+      scene: this.scene, dungeon: this.dungeon,
+    };
+  }
+  /** Picks up a saved table: same table id (so kids' games find it again by themselves), same heroes and
+   *  progress, same quest, same dungeon. Call before start(); the room restarts fresh once hosted. */
+  resume(s: SavedTable) {
+    this.tid = s.tid;
+    for (const p of s.party) { const c = checkParty({ heroes: [{ ...p, peer: 0 }] })?.[0]; if (c) this.party.set(c.id, { ...c, online: false, peer: -1 }); }
+    this.rules = checkRules(s.rules); this.open = s.open !== false; this.status = s.status === 'playing' ? 'playing' : 'gathering';
+    this.caption = cleanText(s.caption); this.table = checkTable(s.table) ?? this.table;
+    this.dungeon = s.dungeon ?? null;
+    const scene = s.scene;
+    this.once('hosted', () => { if (scene) { try { this.startScene(scene.card, scene.seed); } catch { /* a bad card: start without a room */ } } this.changed(); });
+  }
 
   // ---------------------------------------------------------------- dungeons: a run of chunks with breaks between
 

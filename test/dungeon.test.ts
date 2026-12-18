@@ -149,6 +149,35 @@ ok(pits > 0 && rocks > 0 && bridges > 0, `obstacles appear: ${pits} pit tiles, $
   gm.stop(); kid.leave?.();
 }
 
+// The GM's page reloads mid-dungeon: the table is picked up again and the kid finds it by itself.
+{
+  const { GmSession, KidSession } = await import('../src/net/session');
+  const URL = process.env.RELAY_URL || 'ws://127.0.0.1:3400/v1/ws';
+  const until = async (f: () => boolean, ms = 15000) => { const end = Date.now() + ms; while (Date.now() < end) { if (f()) return true; await new Promise(r => setTimeout(r, 50)); } return false; };
+  const gm1 = new GmSession({ table: 'Reload Table', gm: 'Dad', max: 4, public: true, url: URL });
+  await gm1.start();
+  const kid = new KidSession({ id: 'reload000001', name: 'Pip', cls: 'ranger', color: 'green' }, URL);
+  await kid.join({ code: gm1.code });
+  await until(() => gm1.party.size === 1);
+  gm1.startDungeon(makeDungeon('cave', 'short', 5, 'Reload Caves'));
+  gm1.nextChunk();
+  gm1.setQuest('Find the sock', ['Look']);
+  gm1.giveXpAll(70);
+  await until(() => !!kid.room);
+  const saved = JSON.parse(JSON.stringify(gm1.saveState()));
+  let rejoined = 0, scenes = 0; kid.on('rejoined', () => rejoined++); kid.on('scene', () => scenes++);
+  gm1.stop();                                                  // the GM's page goes away
+  await new Promise(r => setTimeout(r, 1500));
+  const gm2 = new GmSession({ ...saved.opts, url: URL });
+  gm2.resume(saved);
+  await gm2.start();                                           // ...and comes back with the saved table
+  ok(gm2.tid === gm1.tid && gm2.dungeon?.index === 1 && gm2.table.quest?.title === 'Find the sock', 'the table comes back with its id, dungeon place and quest');
+  ok(await until(() => rejoined === 1 && gm2.party.get('reload000001')?.online === true, 20000), 'the kid finds the table again by itself');
+  ok((gm2.party.get('reload000001')?.prog.xp || 0) >= 70, 'the hero keeps its XP');
+  ok(await until(() => scenes >= 1 && kid.room?.card.title === gm2.scene?.card.title && JSON.stringify(kid.room!.tiles) === JSON.stringify(gm2.world!.room.tiles)), 'and is back in the same dungeon part');
+  gm2.stop(); kid.leave();
+}
+
 // A full table turns away a new hero (watchers don't count).
 {
   const { GmSession, KidSession } = await import('../src/net/session');

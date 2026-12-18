@@ -13,7 +13,8 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, props: Record<string,
 
 const WEIGHTS: [string, number][] = [['Off', 0], ['Rare', 1], ['Some', 3], ['Often', 6]];
 
-export function advancedPanel(cfg: TestConfig, start: { gm(c: TestConfig): void }): HTMLElement {
+export function advancedPanel(cfg: TestConfig, start: { gm(c: TestConfig): void; tune: { open(): void; button(on: boolean): void; buttonOn(): boolean } }): HTMLElement {
+  if (!cfg.bot) cfg.gm.start = 'manual';            // from the lobby, wait for Start by default (time to add players and robots)
   let preset: 'normal' | 'crazy' | 'custom' = isCrazy(cfg) ? 'crazy' : 'normal';
   const body = el('div', { class: 'advanced-body' });
   const chips = <T,>(all: readonly T[], cur: () => T, label: (t: T) => string, set: (t: T) => void) =>
@@ -21,7 +22,12 @@ export function advancedPanel(cfg: TestConfig, start: { gm(c: TestConfig): void 
   const g = cfg.gm;
   const render = () => {
     const link = () => location.origin + location.pathname + '?' + toQuery({ ...cfg, bot: 'gm' });
+    const fabBox = el('input', { type: 'checkbox', checked: start.tune.buttonOn(), onchange: (e: Event) => start.tune.button((e.target as HTMLInputElement).checked) });
     body.replaceChildren(
+      el('h2', {}, '🎛️ Tune the look'),
+      el('p', { class: 'muted small' }, 'Sliders for sizes, text, light, the mini-map and the buttons. Changes show at once, even in the middle of a game, and are saved on this device. Press F2 any time to open them.'),
+      el('div', { class: 'step-btns' }, el('button', { class: 'btn ghost', type: 'button', onclick: start.tune.open }, '🎛️ Open the sliders'),
+        el('label', { class: 'check' }, fabBox, ' Show a 🎛️ button on this device')),
       el('h2', {}, '🤖 Robot Game Master'),
       el('p', { class: 'muted small' }, 'This page opens a public table and runs it by itself: dungeons, doors, rewards, forever. Heroes join from other computers (real kids, or 🤖 Robot players). For testing before a real game.'),
       chips(['normal', 'crazy', 'custom'] as const, () => preset, p => ({ normal: '🙂 Normal', crazy: '🤪 Crazy', custom: '🛠️ Custom' })[p], p => {
@@ -45,8 +51,12 @@ export function advancedPanel(cfg: TestConfig, start: { gm(c: TestConfig): void 
           el('select', { onchange: (e: Event) => { g.respice = Number((e.target as HTMLSelectElement).value); } },
             ...[0, 0.2, 0.4, 0.7, 1].map(v => el('option', { value: String(v), selected: g.respice === v }, Math.round(v * 100) + '%')))),
       ),
-      el('p', { class: 'muted small label' }, 'Start when this many heroes have joined:'),
-      chips([0, 1, 2, 3, 4, 6, 8] as const, () => g.kids, k => k === 0 ? 'Right away' : String(k), k => { g.kids = k; }),
+      el('p', { class: 'muted small label' }, 'Robot heroes the robot GM brings itself (they run in its page):'),
+      chips([0, 1, 2, 3, 4, 5, 6, 7] as const, () => g.robots, n => String(n), n => { g.robots = n; }),
+      el('p', { class: 'muted small label' }, 'Start the adventure:'),
+      chips(['manual', 0, 1, 2, 3, 4, 6, 8] as const, () => g.start === 'manual' ? 'manual' : g.kids,
+        k => k === 'manual' ? '▶ When I press Start' : k === 0 ? 'Right away' : `When ${k} hero${k === 1 ? ' is' : 'es are'} in`,
+        k => { if (k === 'manual') g.start = 'manual'; else { g.start = 'heroes'; g.kids = k; } }),
       chips(['short', 'medium', 'long'] as const, () => g.length, l => ({ short: 'Short dungeons', medium: 'Medium', long: 'Long' })[l], l => { g.length = l; }),
       chips(['mixed', 'dungeon', 'cave', 'forest'] as const, () => g.theme, t => ({ mixed: 'All places', dungeon: '🏰', cave: '🪨', forest: '🌲' })[t], t => { g.theme = t; }),
       el('label', { class: 'action-row' }, el('span', {}, 'Repeatable run (seed number, blank = random)'),

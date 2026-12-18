@@ -1,6 +1,6 @@
 // Story Table: lobby, hero maker, GM table and kids' table (milestone 0).
 
-import { GmSession, KidSession, Lobby, TableInfo } from './net/session';
+import { GmSession, SavedTable, KidSession, Lobby, TableInfo } from './net/session';
 import { CLASSES, COLORS, KINDS, Hero, HeroClass, HeroColor, HeroKind, PartyMember, cleanName, newId, TableRules, checkRules, DEFAULT_RULES, ADVANCED_CLASSES, ADVANCED_KINDS } from './net/protocol';
 import type { RoomListing } from './net/meetpoint';
 import { heroPortrait, colorSwatch } from './gfx/sprites';
@@ -26,6 +26,7 @@ function h<K extends keyof HTMLElementTagNameMap>(tag: K, props: Record<string, 
   for (const [k, v] of Object.entries(props)) {
     if (k.startsWith('on')) el.addEventListener(k.slice(2), v);
     else if (k === 'class') el.className = v;
+    else if (k.startsWith('data-')) el.setAttribute(k, String(v));
     else if (v !== undefined && v !== null && v !== false) (el as any)[k] = v;
   }
   for (const c of kids) if (c !== null && c !== undefined && c !== false) el.append(c as any);
@@ -88,9 +89,28 @@ const store = {
 };
 const heroes = () => store.get<Hero[]>('heroes', []);
 function saveHero(hero: Hero) { store.set('heroes', [hero, ...heroes().filter(x => x.id !== hero.id)].slice(0, 12)); }
+const forgetTable = () => store.set('gmTable', null);
+/** A table this device was running (saved in the last 20 minutes), to offer to pick up again. */
+function savedTable(): SavedTable | null {
+  const t = store.get<SavedTable | null>('gmTable', null);
+  return t && t.v === 1 && Date.now() - t.at < 20 * 60_000 ? t : null;
+}
 function forgetHero(id: string) { store.set('heroes', heroes().filter(x => x.id !== id)); }
 
 // ---------------------------------------------------------------- lobby (browsable tables)
+
+function resumeBanner() {
+  const t = savedTable();
+  if (!t) return '';
+  const mins = Math.max(1, Math.round((Date.now() - t.at) / 60000));
+  const box = h('div', { class: 'resume-banner' },
+    h('b', {}, `🔁 You were running ${t.opts.table}`),
+    h('span', { class: 'muted' }, `${t.party.length} hero${t.party.length === 1 ? '' : 'es'}${t.dungeon ? ' · in ' + t.dungeon.plan.title : ''}${t.scene ? ' · ' + t.scene.card.title : ''} · ${mins} min ago`),
+    h('div', { class: 'step-btns' },
+      h('button', { class: 'btn', onclick: () => gmTable({ ...t.opts, shared: t.opts.shared ?? true, rules: t.rules }, t) }, '▶ Pick it up again'),
+      h('button', { class: 'tiny', onclick: () => { forgetTable(); box.remove(); } }, 'Forget it')));
+  return box;
+}
 
 function lobbyScreen() {
   const list = h('div', { class: 'tables' }, h('p', { class: 'muted' }, 'Looking for tables…'));
@@ -131,6 +151,7 @@ function lobbyScreen() {
     h('div', { class: 'topbar' }, backToSite(), audioButton()),
     h('h1', { class: 'logo' }, 'Story Table'),
     h('p', { class: 'tag' }, 'Your Game Master tells the story. You play it.'),
+    resumeBanner(),
     h('h2', {}, 'Join a table'),
     list,
     h('form', { class: 'code-row', onsubmit: (e: Event) => {
@@ -413,8 +434,9 @@ function gmSetupScreen() {
   );
 }
 
-async function gmTable(opts: { table: string; gm: string; max: number; public: boolean; shared: boolean; rules: TableRules }) {
+async function gmTable(opts: { table: string; gm: string; max: number; public: boolean; shared: boolean; rules: TableRules }, saved?: SavedTable) {
   const session = new GmSession(opts);
+  if (saved) session.resume(saved);
   const status = h('div', { class: 'status' }, 'Opening the table…');
   const codeBox = h('div', { class: 'code-box' }, '······');
   const party = h('div', { class: 'gm-party' });
@@ -422,12 +444,13 @@ async function gmTable(opts: { table: string; gm: string; max: number; public: b
   const open = h('input', { type: 'checkbox', checked: true, onchange: () => session.setOpen(open.checked) });
   const begin = h('button', { class: 'btn', onclick: () => { session.beginAdventure(); begin.disabled = true; begin.textContent = 'Adventure under way!'; } }, 'Begin the adventure');
   let stopped = false;
-  const close = () => { stopped = true; session.stop(); lobbyScreen(); };
+  const close = () => { stopped = true; forgetTable(); session.stop(); lobbyScreen(); };
 
   const renderParty = (p: PartyMember[]) => {
     party.replaceChildren(p.length ? h('div', { class: 'party' }, ...p.map(m =>
       h('div', { class: 'member' + (m.online ? '' : ' away') },
         heroPortrait(m.cls, m.color, 5, undefined, m.prog.gear, m.kind), h('b', {}, `${m.name} ★${levelForXp(m.prog.xp)}`),
+        h('small', { class: 'member-hearts', 'data-hero': m.id }, ''),
         h('small', {}, m.online ? `${m.kind && m.kind !== 'human' ? KIND_INFO[m.kind].name + ' ' : ''}${CLASS_INFO[m.cls].name} · 🪙 ${m.gold}` : 'away'),
         h('small', { class: 'gm-only', title: 'Big moments ✨ and setbacks 😕 this session (only you see this)' },
           `✨${session.moments.get(m.id)?.highs || 0} 😕${session.moments.get(m.id)?.lows || 0}`),
@@ -438,6 +461,16 @@ async function gmTable(opts: { table: string; gm: string; max: number; public: b
       : h('p', { class: 'muted' }, 'Waiting for heroes. Read out the code!'));
   };
   renderParty([]);
+  // Live hearts on each hero's card while a room is running (from the game state, a few times a second).
+  let heartsAt = 0;
+  session.on('state', (snap: Snapshot) => {
+    const now = performance.now(); if (now - heartsAt < 250) return; heartsAt = now;
+    for (const el of party.querySelectorAll<HTMLElement>('.member-hearts')) {
+      const hs = snap.h.find(x => x[0] === el.dataset.hero);
+      el.textContent = !hs ? '' : hs[4] & 2 ? '👻 knocked out' : '❤️'.repeat(Math.max(0, hs[5])) + '🤍'.repeat(Math.max(0, hs[6] - hs[5]));
+    }
+  });
+  session.on('endscene', () => party.querySelectorAll<HTMLElement>('.member-hearts').forEach(el => { el.textContent = ''; }));
 
   // The quest: a scroll on every kid's screen, with steps to tick off.
   const questPanel = h('div', { class: 'dice-panel' });
@@ -670,6 +703,7 @@ async function gmTable(opts: { table: string; gm: string; max: number; public: b
   session.on('event', (e: SimEvent) => view?.event(e));
   session.on('endscene', endView);
 
+  const robotPanel = TK.attachGm(session);     // the testkit's robot GM (if this page is one) and its controls
   screen(
     h('div', { class: 'topbar' }, status, h('span', { class: 'topbar-btns' }, audioButton(),
       h('button', { class: 'tiny', onclick: () => { if (confirm('Close the table for everyone?')) close(); } }, 'Close table'))),
@@ -683,6 +717,7 @@ async function gmTable(opts: { table: string; gm: string; max: number; public: b
           say, h('button', { class: 'btn' }, 'Say')),
         rooms),
       h('div', { class: 'gm-side' },
+        ...robotPanel,
         h('p', { class: 'muted center' }, 'Table code'),
         codeBox,
         party,
@@ -702,8 +737,15 @@ async function gmTable(opts: { table: string; gm: string; max: number; public: b
   party.after(watching);
   session.on('watchers', (names: string[]) => { watching.hidden = !names.length; watching.textContent = `👀 Watching: ${names.join(', ')}`; });
   session.on('reconnecting', () => { status.textContent = 'Connection lost, reopening the table…'; status.className = 'status warn'; codeBox.textContent = '······'; });
-  TK.attachGm(session);
-  try { await session.start(); }
+  // Keep a copy of the table on this device, so reloading the page (for a new version of the game, or after
+  // a crash) can pick it up again: heroes, progress, quest and dungeon carry on, and kids rejoin by themselves.
+  if (!TK.isRobotPage()) {
+    const save = () => { if (!stopped && session.code) store.set('gmTable', session.saveState()); };
+    const timer = setInterval(save, 5000);
+    addEventListener('pagehide', save);
+    cleanup.push(() => { clearInterval(timer); removeEventListener('pagehide', save); });
+  }
+  try { await session.start(); if (saved) toast(`Picked up ${opts.table} again. Heroes will find their way back.`); }
   catch (e: any) {
     if (stopped) return;
     toast(e.code === 'too-many-rooms' ? 'Too many tables open from this network.' : 'Could not open the table. Try again.');

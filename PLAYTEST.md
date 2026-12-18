@@ -63,6 +63,12 @@ If something fails, note what happened just before, and send the GM's and the ki
 - **Hidden helpers for the GM:** the ✨/😕 counts on each hero card show who's had a rough time; the
   "😈" button quietly tips the dice against mean behaviour.
 
+## Between rounds: tweak and update without stopping
+
+- **Tune by eye:** press F2 for live sliders (sizes, text, light, buttons). See TESTING.md.
+- **New version mid-session:** reload the GM page and press **🔁 Pick it up again**; kids come back by
+  themselves. The room restarts, but heroes, levels, quest and dungeon progress carry on.
+
 ## 3. What to write down
 
 Fun first: when did kids laugh, cheer or get bored? Then: anything confusing, anything that broke, which

@@ -58,4 +58,27 @@ const Q = (s: string) => new URLSearchParams(s);
   ok(gm.party.size === 1 && kid.party.length === 1, 'the hero is still at the table afterwards');
   gm.stop(); kid.leave();
 }
+// Headless robot heroes (the robot GM's own robots): join through the relay and actually play.
+{
+  const { GmSession } = await import('../src/net/session');
+  const { HeadlessRobot } = await import('../src/testkit/headless');
+  const { PRESET_ROOMS } = await import('../src/game/cards');
+  const URL = process.env.RELAY_URL || 'ws://127.0.0.1:3400/v1/ws';
+  const gm = new GmSession({ table: 'Robot Fill', gm: 'Bot', max: 8, public: false, url: URL });
+  await gm.start();
+  const robots = [new HeadlessRobot('random', URL), new HeadlessRobot('wizard', URL)];
+  await Promise.all(robots.map(r => r.join(gm.code)));
+  await new Promise(r => setTimeout(r, 300));
+  ok(gm.party.size === 2 && robots[1].hero.cls === 'wizard', 'two robot heroes joined (one wizard, as asked)');
+  gm.startScene(PRESET_ROOMS[0]);
+  await new Promise(r => setTimeout(r, 400));
+  const start = [...gm.world!.heroes.values()].map(h => [h.x, h.y]);
+  await new Promise(r => setTimeout(r, 4000));
+  const moved = [...gm.world!.heroes.values()].filter((h, i) => Math.hypot(h.x - start[i][0], h.y - start[i][1]) > 1).length;
+  ok(moved === 2, `both robot heroes walk around by themselves (${moved} moved)`);
+  for (const r of robots) r.leave();
+  await new Promise(r => setTimeout(r, 500));
+  ok([...gm.party.values()].every(p => !p.online), 'removing the robots takes them off the table');
+  gm.stop();
+}
 if (fails) { console.log(`${fails} FAILED`); process.exit(1); } else { console.log('all passed'); process.exit(0); }

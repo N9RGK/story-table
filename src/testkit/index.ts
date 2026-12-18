@@ -10,9 +10,10 @@ import type { Pilot } from '../play/pilot';
 import { fromQuery, TestConfig } from './config';
 import { STATS, observe, startTelemetry } from './telemetry';
 import { Autopilot } from './autopilot';
-import { runGmBot } from './gm-bot';
+import { runGmBot, control } from './gm-bot';
 import { startRobotKid, Target, KidApp } from './kid-bot';
 import { advancedPanel as panel } from './panel';
+import { installTuner, openTuner, showTuneButton, tuneButtonOn } from './tune-panel';
 
 export const ENABLED = true;          // the build swaps in off.ts when TESTKIT=0
 
@@ -25,6 +26,10 @@ export interface TestApp extends KidApp {
 let cfg: TestConfig = fromQuery(new URLSearchParams(location.search));
 let app: TestApp | null = null;
 if (ENABLED && cfg.stats) startTelemetry(true);
+if (ENABLED && typeof document !== 'undefined') installTuner();
+
+/** True on a robot's page (its own settings restart it, so the app doesn't offer to resume it). */
+export function isRobotPage() { return ENABLED && cfg.bot !== null; }
 
 /** Called once at startup. Returns true if a robot took over this page (so the app skips the lobby). */
 export function boot(a: TestApp): boolean {
@@ -49,11 +54,44 @@ export function startRobotKid2(target: Target) {
   startRobotKid(app, cfg, target);
 }
 
-/** The GM screen calls this once its session is up: telemetry, and the robot GM if this page is one. */
-export function attachGm(session: GmSession) {
-  if (!ENABLED) return;
+/** The GM screen calls this with its session: telemetry, and the robot GM if this page is one.
+ *  Returns the robot GM's control panel (start, add robot heroes, open a tab to play), to show on the screen. */
+export function attachGm(session: GmSession): HTMLElement[] {
+  if (!ENABLED) return [];
   if (cfg.stats) observe(session, 'gm');
-  if (cfg.bot === 'gm') runGmBot(session, cfg);
+  if (cfg.bot !== 'gm') return [];
+  runGmBot(session, cfg);
+  return [robotGmPanel(session)];
+}
+
+function robotGmPanel(gm: GmSession): HTMLElement {
+  const box = document.createElement('div');
+  box.className = 'robot-gm-panel';
+  const btn = (label: string, title: string, on: () => void, cls = 'btn') => { const b = document.createElement('button'); b.className = cls; b.type = 'button'; b.textContent = label; b.title = title; b.onclick = on; return b; };
+  const render = () => {
+    const heroes = [...gm.party.values()].filter(p => p.online);
+    const robots = control.robots.length, people = heroes.length - heroes.filter(h => control.robots.some(r => r.hero.id === h.id)).length;
+    const head = document.createElement('h2'); head.textContent = control.started ? '🤖 Robot GM is running' : '🤖 Robot GM is waiting';
+    const info = document.createElement('p'); info.className = 'muted small';
+    info.textContent = `${people} player${people === 1 ? '' : 's'} and ${robots} robot hero${robots === 1 ? '' : 'es'} at the table. `
+      + (control.started ? 'Anyone can still join.' : 'Join from other tabs or computers, add robots, then press Start.');
+    const row = document.createElement('div'); row.className = 'step-btns';
+    if (!control.started) row.append(btn('▶ Start the adventure', 'Begin now with whoever is here', () => { control.startNow(); render(); }));
+    row.append(
+      btn('➕ Robot hero', 'Add a robot hero that plays by itself (runs in this page)', () => { if (gm.code) control.addRobot(gm.code, cfg.kid.cls).then(render); }, 'btn ghost'),
+      btn('➖', 'Remove the newest robot hero', () => { control.removeRobot(); setTimeout(render, 300); }, 'btn ghost'),
+    );
+    const row2 = document.createElement('div'); row2.className = 'step-btns';
+    row2.append(
+      btn('🎮 Open a tab to play', 'Opens the game in a new tab: join this table there as a hero', () => window.open(location.pathname, '_blank'), 'btn ghost'),
+      btn('👀 Open a tab to watch', 'Opens the game in a new tab to watch', () => window.open(location.pathname, '_blank'), 'btn ghost'),
+    );
+    box.replaceChildren(head, info, row, row2);
+  };
+  control.changed = render;
+  gm.on('party', render);
+  render();
+  return box;
 }
 
 /** A hero's table screen calls this: telemetry, and for a robot hero, a pilot and automatic reward picks. */
@@ -81,7 +119,7 @@ export function robotButton(target: () => Promise<Target | null> | Target, look:
 }
 
 export function advancedPanel(): HTMLElement[] {
-  return ENABLED ? [panel(cfg, { gm: startRobotGm })] : [];
+  return ENABLED ? [panel(cfg, { gm: startRobotGm, tune: { open: openTuner, button: showTuneButton, buttonOn: tuneButtonOn } })] : [];
 }
 
 export { STATS };
