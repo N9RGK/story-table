@@ -9,14 +9,13 @@ import {
   Input, Snapshot, SimEvent, stepHero, ABILITIES, EMOTES, SIM_KINDS, PROJ_KINDS, HF, MF, HeroState, YOINK, BREATH, KIND_PERKS,
 } from '../game/sim';
 import type { PartyMember } from '../net/protocol';
-import { floorTile, wallTile, doorTile, propSprite, monsterSprite, hawkSprite, gateTile, plateTile, leverSprite, blockSprite, trapTile, puddleSprite, holeSprite, iceBlock, ashPile, skeletonFlash } from '../gfx/art';
+import * as hd from '../gfx/hd';
+import { blit } from '../gfx/hd';
 import { statsOf, levelForXp, pendingPicks, gearPowers } from '../game/progress';
-import { heroSprite } from '../gfx/sprites';
 import { sfx, say as speak, Pri } from '../audio/audio';
 
-const TILE = 16;
 const INTERP_MS = 110;
-const MAX_PIXELS = 1920 * 1080;
+const MAX_PIXELS = 3840 * 2160;
 const EMOTE_ICONS = ['👋', '🙌', '💃', '🦘'];
 const EMOTE_WORDS = [['Hi!', 'Hello!', 'Yoo-hoo!'], ['Yay!', 'Woo!', 'Hooray!'], ['♪', '♫', '♪♫'], ['Boing!', 'Wheee!', 'Hup!']];
 const HIT_WORDS = ['BONK!', 'POW!', 'WHACK!', 'BOP!', 'THWACK!', 'ZAP!'];
@@ -154,14 +153,14 @@ export class RoomView {
         else if (e.ab === 'bonk') this.add({ kind: 'arc', x: h.x, y: h.y - 0.3, ax, ay, t: 0, life: 0.15, r: 1.0, spread: 1.0, color: '#ffd6f0' });
         else if (e.ab === 'bash') sparks(h.x, h.y, 8, ['#d8cfbd', '#a99f8e'], 2.5, 2);
         else if (e.ab === 'frost') for (let i = 0; i < 16; i++) {
-          const a = Math.atan2(ay, ax) + (Math.random() - 0.5) * 1.4, s = 3 + Math.random() * 3;
+          const dd = this.dirE(ax, ay), a = Math.atan2(dd.y, dd.x) + (Math.random() - 0.5) * 1.4, s = 3 + Math.random() * 3;
           this.add({ kind: 'spark', x: h.x, y: h.y - 0.3, vx: Math.cos(a) * s, vy: Math.sin(a) * s, t: 0, life: 0.5, color: i % 2 ? '#bff3ff' : '#ffffff', size: 1.4, grav: 0 });
         }
         else if (e.ab === 'heal') this.add({ kind: 'ring', x: h.x, y: h.y - 0.2, t: 0, life: 0.6, r: 3, color: '#ff8fc8' });
         else if (e.ab === 'bubble') this.add({ kind: 'ring', x: h.x, y: h.y - 0.2, t: 0, life: 0.6, r: 2.6, color: '#9fe7ff' });
         else if (e.ab === 'blink') sparks(h.x, h.y - 0.3, 12, ['#b48cff', '#ffffff'], 2, 0, 1.2);
         else if (e.ab === 'dash') sparks(h.x, h.y, 6, ['#ffffff', '#d8cfbd'], 1.5, 0);
-        else if (e.ab === 'smite') { this.add({ kind: 'arc', x: h.x, y: h.y - 0.3, ax, ay, t: 0, life: 0.22, r: 1.45, spread: 1.4, color: '#fff2b0' }); sparks(h.x + ax, h.y - 0.3 + ay, 6, ['#fff2b0', '#ffffff'], 2); }
+        else if (e.ab === 'smite') { this.add({ kind: 'arc', x: h.x, y: h.y - 0.3, ax, ay, t: 0, life: 0.22, r: 1.45, spread: 1.4, color: '#fff2b0' }); sparks(h.x + this.dirE(ax, ay).x, h.y - 0.3 + this.dirE(ax, ay).y * 0.5, 6, ['#fff2b0', '#ffffff'], 2); }
         else if (e.ab === 'chop') this.add({ kind: 'arc', x: h.x, y: h.y - 0.3, ax, ay, t: 0, life: 0.2, r: 1.4, spread: 1.5, color: '#ffd0b0' });
         else if (e.ab === 'stab') this.add({ kind: 'arc', x: h.x, y: h.y - 0.3, ax, ay, t: 0, life: 0.1, r: 1.0, spread: 0.6, color: '#e2e8f0' });
         else if (e.ab === 'rally') { this.add({ kind: 'ring', x: h.x, y: h.y - 0.2, t: 0, life: 0.7, r: 3.5, color: '#fff2b0' }); say(h.x, h.y - 1.3, 'FOR THE KINGDOM!', '#fff2b0', 1.3, 1.2); }
@@ -169,7 +168,7 @@ export class RoomView {
         else if (e.ab === 'berserk') { this.shake = 0.35; say(h.x, h.y - 1.8, 'RAAAAAAH!', '#ff6b4a', 2, 1.4); sparks(h.x, h.y - 0.5, 20, ['#ff6b4a', '#ffffff'], 4, 1, 1.5); }
         else if (e.ab === 'vanish') { sparks(h.x, h.y - 0.3, 22, ['#9a9aa8', '#cfcfcf', '#ffffff'], 2.5, -1, 1.8); say(h.x, h.y - 1.2, '*poof*', '#cfcfcf', 1.2, 0.9); }
         else if (e.ab === 'breath') for (let i = 0; i < 18; i++) {
-          const a = Math.atan2(ay, ax) + (Math.random() - 0.5) * 1.0, sp = 3 + Math.random() * 3;
+          const dd = this.dirE(ax, ay), a = Math.atan2(dd.y, dd.x) + (Math.random() - 0.5) * 1.0, sp = 3 + Math.random() * 3;
           this.add({ kind: 'spark', x: h.x, y: h.y - 0.4, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, t: 0, life: 0.45, color: ['#ffd34d', '#ff7a2f', '#ff4040'][i % 3], size: 1.6, grav: -1 });
         }
         return;
@@ -177,7 +176,7 @@ export class RoomView {
       case 'hit': {
         sfx('bonk', 0.8, e.i < 0 ? 0.7 : 0.9 + Math.random() * 0.3);
         if (e.i < 0) {                                   // a prop got whacked but didn't break yet
-          const p = this.room.props[-1 - e.i]; if (p) sparks(p.x, p.y - 0.3, 5, ['#c48a4a', '#f2d29a'], 2.5);
+          const p = this.propE(-1 - e.i); if (p) sparks(p.x, p.y - 0.3, 5, ['#c48a4a', '#f2d29a'], 2.5);
           return;
         }
         const m = this.monsterPos(e.i); if (!m) return;
@@ -193,19 +192,21 @@ export class RoomView {
         const h = hp(e.id); if (h) { say(h.x, h.y - 1.3, 'Oopsie!', '#cfe4ff', 1.5, 1.5); sparks(h.x, h.y - 0.4, 14, ['#ffffff', '#cfe4ff'], 2, -1, 1.3); } return; }
       case 'rev': { sfx('revive'); if (mine(e.id)) speak('You\'re back!', Pri.Normal); const h = hp(e.id); if (h) { say(h.x, h.y - 1.3, 'I\'m back!', '#a8ffb0', 1.4, 1.2); sparks(h.x, h.y - 0.4, 16, ['#ffe066', '#a8ffb0', '#ffffff'], 3); } return; }
       case 'heal': { if (mine(e.id)) sfx('heal', 0.6, 1.2); const h = hp(e.id); if (h) { say(h.x, h.y - 1.2, '+♥♥', '#ff8fc8', 1.2, 0.9); sparks(h.x, h.y - 0.4, 6, ['#ff8fc8'], 1.5, -2, 1.3); } return; }
-      case 'defeat':
+      case 'defeat': {
+        const d = this.E(e.x, e.y);
         sfx('pop'); sfx('babble', 0.6, 1.3);
-        sparks(e.x, e.y - 0.3, 16, ['#ffffff', '#d8d0e8', '#b9aecf'], 2.5, -1, 1.6);
-        say(e.x, e.y - 1, String(e.say || 'Ow!').slice(0, 20), '#ffffff', 1.3, 1.3);
-        coins(e.x, e.y, Number(e.coins) || 0, Array.isArray(e.to) ? e.to : []);
+        sparks(d.x, d.y - 0.3, 16, ['#ffffff', '#d8d0e8', '#b9aecf'], 2.5, -1, 1.6);
+        say(d.x, d.y - 1, String(e.say || 'Ow!').slice(0, 20), '#ffffff', 1.3, 1.3);
+        coins(d.x, d.y, Number(e.coins) || 0, Array.isArray(e.to) ? e.to : []);
         return;
+      }
       case 'smash': {
-        const p = this.room.props[e.p]; if (!p) return;
-        sfx('smash', 1, p.kind === 'pot' ? 1.3 : 1);
+        const pr = this.room.props[e.p], p = this.propE(e.p); if (!pr || !p) return;
+        sfx('smash', 1, pr.kind === 'pot' ? 1.3 : 1);
         if (e.surprise === 'goblin') { sfx('babble', 0.9, 1.8); speak('A goblin! Catch it!', Pri.Chatter); }
         else if (e.surprise === 'chicken') sfx('bawk');
         else if (e.surprise === 'shower') { sfx('fanfare', 0.6, 1.5); speak('Jackpot!', Pri.Chatter); }
-        const debris = p.kind === 'pot' ? ['#d9774a', '#a84e2e'] : p.kind === 'bush' ? ['#3f9446', '#5fbf5f'] : ['#c48a4a', '#9a6436', '#f2d29a'];
+        const debris = pr.kind === 'pot' ? ['#d9774a', '#a84e2e'] : pr.kind === 'bush' ? ['#3f9446', '#5fbf5f'] : ['#c48a4a', '#9a6436', '#f2d29a'];
         sparks(p.x, p.y - 0.3, 14, debris, 3.5, 8, 1.4);
         coins(p.x, p.y, Number(e.coins) || 0, Array.isArray(e.to) ? e.to : []);
         if (e.surprise === 'goblin') say(p.x, p.y - 1.2, 'EEK! A goblin!', '#a8ff8a', 1.5, 1.6);
@@ -214,7 +215,7 @@ export class RoomView {
         return;
       }
       case 'chest': {
-        const p = this.room.props[e.p]; if (!p) return;
+        const p = this.propE(e.p); if (!p) return;
         const who = this.member(e.by)?.name || 'Someone';
         sfx('burp'); speak(`${who} found treasure!`, Pri.Normal);
         say(p.x, p.y - 1.1, ['BURP!', 'Ta-daa!', 'Ooh, shiny!', '*chest sneezes*', 'Hello, gold!'][e.p % 5], '#ffe066', 1.6, 1.8);
@@ -223,13 +224,15 @@ export class RoomView {
         coins(p.x, p.y, Number(e.coins) || 0, Array.isArray(e.to) ? e.to : []);
         return;
       }
-      case 'boom':
+      case 'boom': {
+        const d = this.E(e.x, e.y);
         sfx('boom');
-        this.add({ kind: 'ring', x: e.x, y: e.y, t: 0, life: 0.35, r: 1.8, color: '#ffb347' });
-        sparks(e.x, e.y, 26, ['#ffd34d', '#ff7a2f', '#ff4040', '#ffffff'], 5, 2, 1.8);
-        say(e.x, e.y - 0.8, 'KABOOM!', '#ffb347', 1.8, 0.9);
+        this.add({ kind: 'ring', x: d.x, y: d.y, t: 0, life: 0.35, r: 1.8, color: '#ffb347' });
+        sparks(d.x, d.y - 0.3, 26, ['#ffd34d', '#ff7a2f', '#ff4040', '#ffffff'], 5, 2, 1.8);
+        say(d.x, d.y - 1, 'KABOOM!', '#ffb347', 1.8, 0.9);
         this.shake = Math.max(this.shake, 0.3);
         return;
+      }
       case 'bawk': { sfx('bawk'); const m = this.monsterPos(e.i); if (m) { say(m.x, m.y - 1, 'BAWK!!', '#ffffff', 1.5, 1); sparks(m.x, m.y - 0.4, 8, ['#ffffff'], 2, 1, 1.2); } return; }
       case 'escape': { sfx('babble', 0.8, 1.8); const m = this.monsterPos(e.i); if (m) { say(m.x, m.y - 1, 'Byeee!', '#a8ff8a', 1.3, 1.2); sparks(m.x, m.y - 0.3, 10, ['#ffffff', '#d8d0e8'], 2, -1, 1.4); } return; }
       case 'emote': {
@@ -254,8 +257,8 @@ export class RoomView {
         return;
       }
       case 'disarm': {
-        const t = this.room.traps[e.t]; if (!t) return;
-        sfx('click', 0.8, 1.4); say(t.x + 0.5, t.y, 'Disarmed!', '#a8ffb0', 1.2, 1.2);
+        const t0 = this.room.traps[e.t]; if (!t0) return; const t = this.E(t0.x + 0.5, t0.y + 0.5);
+        sfx('click', 0.8, 1.4); say(t.x, t.y - 0.6, 'Disarmed!', '#a8ffb0', 1.2, 1.2);
         if (mine(e.id)) speak('You found a trap and disarmed it. Sneaky!', Pri.Normal);
         return;
       }
@@ -286,12 +289,12 @@ export class RoomView {
         speak('Surprise! That chest is a mimic!', Pri.Important);
         return;
       }
-      case 'lever': { const l = this.room.levers[e.l]; sfx('click', 1, 0.5); if (l) say(l.x + 0.5, l.y - 0.5, 'CLUNK!', '#ffffff', 1.2, 0.9); return; }
+      case 'lever': { const l0 = this.room.levers[e.l]; sfx('click', 1, 0.5); const l = l0 && this.E(l0.x + 0.5, l0.y + 0.5); if (l) say(l.x, l.y - 0.8, 'CLUNK!', '#ffffff', 1.2, 0.9); return; }
       case 'plate': if (e.on > 0) sfx('click', 0.7, 1.2); if (e.on === e.of && e.of > 1) speak('All the plates are pressed!', Pri.Chatter); return;
       case 'push': sfx('smash', 0.4, 0.5); return;
       case 'gate': {
         sfx('fanfare'); this.shake = 0.2;
-        const g = this.room.gate; if (g) sparks(g.x + 0.5, g.y + 0.5, 20, ['#ffe066', '#ffffff'], 3);
+        const g0 = this.room.gate, g = g0 && this.E(g0.x + 0.5, g0.y + 0.5); if (g) sparks(g.x, g.y - 0.6, 20, ['#ffe066', '#ffffff'], 3);
         this.showBanner('The gate opens!', 'Treasure awaits...', 2500);
         speak('The gate opens!', Pri.Important);
         return;
@@ -348,7 +351,7 @@ export class RoomView {
   private monsterPos(i: number) {
     const s = this.snaps[this.snaps.length - 1]?.s;
     const m = s?.m.find(m => m[0] === i);
-    return m ? { x: m[2] / 100, y: m[3] / 100, boss: !!(m[5] & MF.boss) } : null;
+    return m ? { ...this.E(m[2] / 100, m[3] / 100), boss: !!(m[5] & MF.boss) } : null;
   }
 
   private flashHurt() {
@@ -535,21 +538,50 @@ export class RoomView {
     if (k.has('w') || k.has('arrowup')) my -= 1;
     if (k.has('s') || k.has('arrowdown')) my += 1;
     if (this.stick) { mx = this.stick.x; my = this.stick.y; if (Math.hypot(mx, my) < 0.2) mx = my = 0; }
+    // The screen is isometric: turn "up the screen" into "north-west in the world", and so on.
+    const mag = Math.min(1, Math.hypot(mx, my));
+    if (mag > 0) {
+      const wx = (mx + 2 * my) / 2, wy = (2 * my - mx) / 2, d = Math.hypot(wx, wy) || 1;
+      mx = wx / d * mag; my = wy / d * mag;
+    }
     const c = this.counter;
     return { mx, my, a: [...c.a], e: [c.e[0], c.e[1]] };
   }
 
-  // ------------------------------------------------------------ drawing
+  // ------------------------------------------------------------ drawing (isometric, full resolution)
+  // World tiles are diamonds T wide and T/2 tall. Effects and labels live in "E space": screen-aligned units
+  // of U pixels (about one hero tall), with up = -y, so "a little above someone's head" is simply y - 1.
 
-  private scale = 3;
+  private T = 96;                 // tile width on screen, in canvas pixels
+  private U = 77;                 // one E unit, in canvas pixels
+  private ox = 0; private oy = 0; // where world (0, 0) lands on the canvas
+  private cam?: { x: number; y: number };
+  private floorCache?: { cv: HTMLCanvasElement; key: string; x0: number; y0: number };
+  private wallKind?: Uint8Array;  // 0 none, 1 back (cached), 2 pillar, 3 low front wall, 4 back door
+  private faceX = new Map<string, { sx: number; face: number }>();
+
+  private E(wx: number, wy: number) { return { x: (wx - wy) * 0.5 * this.T / this.U, y: (wx + wy) * 0.25 * this.T / this.U }; }
+  private dirE(ax: number, ay: number) { const x = (ax - ay), y = (ax + ay) / 2, d = Math.hypot(x, y) || 1; return { x: x / d, y: y / d }; }
+  private propE(i: number) { const p = this.room.props[i]; return p ? this.E(p.x, p.y) : null; }
+  private sx(wx: number, wy: number) { return this.ox + (wx - wy) * this.T / 2; }
+  private sy(wx: number, wy: number) { return this.oy + (wx + wy) * this.T / 4; }
+  private ex(x: number) { return this.ox + x * this.U; }
+  private ey(y: number) { return this.oy + y * this.U; }
+  private get WH() { return this.T * 0.95; }
+
   private resize() {
     const r = this.el.getBoundingClientRect();
     if (!r.width || !r.height) return;
     const dpr = Math.min(devicePixelRatio || 1, Math.sqrt(MAX_PIXELS / (r.width * r.height)));
     this.cv.width = Math.round(r.width * dpr); this.cv.height = Math.round(r.height * dpr);
     this.cv.style.width = r.width + 'px'; this.cv.style.height = r.height + 'px';
-    const fit = Math.min(this.cv.width / (this.room.w * TILE), this.cv.height / ((this.room.h + 0.6) * TILE));
-    this.scale = fit >= 2 && Math.floor(fit) / fit > 0.85 ? Math.floor(fit) : fit;
+    const W = this.cv.width, H = this.cv.height, { w, h } = this.room;
+    const fit = Math.min(W * 0.97 / ((w + h) / 2), H * 0.95 / ((w + h) / 4 + 1.15));
+    // Small rooms fill the screen; big dungeons keep a comfortable size and the camera follows the party.
+    this.T = Math.max(16, Math.floor(Math.min(fit * 1.0, H / 5.5)) & ~1);
+    this.T = Math.max(this.T, Math.floor(Math.min(H / 11, W / 14)) & ~1);
+    this.U = this.T * 0.8;
+    this.floorCache = undefined;
   }
 
   private frame(now: number) {
@@ -593,60 +625,160 @@ export class RoomView {
     return { heroes, monsters, projectiles, open: new Set(b.s.c), gone: new Set(b.s.g) };
   }
 
+  // ---- the map: which walls are tall, which are cut away so you can see in, which fade when you walk behind
+
+  private tileAt(x: number, y: number) { const { w, h } = this.room; return x < 0 || y < 0 || x >= w || y >= h ? T.Wall : this.room.tiles[y * w + x]; }
+  private open(x: number, y: number) { const t = this.tileAt(x, y); return t !== T.Wall && t !== T.Door; }
+  private classifyWalls() {
+    const { w, h } = this.room, k = new Uint8Array(w * h);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const t = this.tileAt(x, y);
+      if (t !== T.Wall && t !== T.Door) continue;
+      const behind = this.open(x - 1, y) || this.open(x, y - 1) || this.open(x - 1, y - 1);
+      const front = this.open(x + 1, y) || this.open(x, y + 1) || this.open(x + 1, y + 1);
+      if (t === T.Door) k[y * w + x] = behind ? 3 : 4;
+      else k[y * w + x] = !behind && !front ? 0 : !behind ? 1 : !front ? 3 : 2;
+    }
+    this.wallKind = k;
+  }
+
+  /** Floor, and the walls nothing can ever stand behind, drawn once per size into one big picture. */
+  private floorLayer() {
+    const { room, T: Tw } = this, { w, h } = room, WH = this.WH;
+    const key = `${Tw}:${room.card.theme}`;
+    if (this.floorCache?.key === key) return this.floorCache;
+    if (!this.wallKind) this.classifyWalls();
+    const x0 = h * Tw / 2 + 2, y0 = WH + Tw * 0.6;            // canvas position of world (0, 0)
+    const cv = document.createElement('canvas');
+    cv.width = Math.ceil((w + h) * Tw / 2 + 4); cv.height = Math.ceil((w + h) * Tw / 4 + y0 + 4);
+    const g = cv.getContext('2d')!;
+    const theme = room.card.theme;
+    const at = (x: number, y: number) => ({ x: x0 + (x - y) * Tw / 2, y: (x + y) * Tw / 4 + y0 });
+    const order: [number, number][] = [];
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) order.push([x, y]);
+    order.sort((a, b) => a[0] + a[1] - (b[0] + b[1]));
+    for (const [x, y] of order) {                                 // the ground
+      const t = this.tileAt(x, y), k = this.wallKind![y * w + x];
+      if ((t === T.Wall || t === T.Door) && k === 0) continue;
+      if (t === T.Wall && theme !== 'forest' && k !== 3) continue;
+      const p = at(x, y); blit(g, hd.floorTile(theme, room.deco[y * w + x], Tw), p.x, p.y);
+    }
+    // a soft dark edge where floor meets wall (ambient occlusion)
+    g.save(); g.globalCompositeOperation = 'source-atop';
+    for (const [x, y] of order) {
+      if (!this.open(x, y)) continue;
+      const p = at(x + 0.5, y + 0.5);
+      const near = [[-1, 0], [0, -1], [1, 0], [0, 1]].filter(([dx, dy]) => !this.open(x + dx, y + dy));
+      for (const [dx, dy] of near) {
+        const q = at(x + 0.5 + dx * 0.5, y + 0.5 + dy * 0.5);
+        const gr = g.createRadialGradient(q.x, q.y, 0, q.x, q.y, Tw * 0.5);
+        gr.addColorStop(0, 'rgba(0,0,0,0.28)'); gr.addColorStop(1, 'rgba(0,0,0,0)');
+        g.fillStyle = gr; g.beginPath(); g.ellipse(p.x + (q.x - p.x), q.y, Tw * 0.5, Tw * 0.25, 0, 0, Math.PI * 2); g.fill();
+      }
+    }
+    g.restore();
+    for (const [x, y] of order) {                                 // back walls and back doors
+      const k = this.wallKind![y * w + x];
+      if (k !== 1 && k !== 4) continue;
+      const p = at(x, y);
+      if (theme === 'forest' && k === 1) { const c = at(x + 0.5, y + 0.5); blit(g, hd.tree(Tw, room.deco[y * w + x], false), c.x, c.y); }
+      else if (k === 4) { if (theme !== 'forest') blit(g, hd.doorBlock(theme, Tw, WH, this.open(x, y + 1) ? 'L' : 'R'), p.x, p.y); }
+      else blit(g, hd.wallBlock(theme, room.deco[y * w + x], Tw, WH), p.x, p.y);
+    }
+    this.floorCache = { cv, key, x0, y0 };
+    return this.floorCache;
+  }
+
+  private camera(W: number, H: number, focus: { x: number; y: number } | null, dt: number) {
+    const { w, h } = this.room, Tw = this.T;
+    const mapW = (w + h) * Tw / 2, mapH = (w + h) * Tw / 4 + this.WH;
+    // map-local centre (relative to world (0,0) on screen)
+    let cx = (w - h) * Tw / 4, cy = (w + h) * Tw / 8 - this.WH / 2;
+    if (mapW > W * 0.98 || mapH > H * 0.96) {
+      if (focus) {
+        const fx = (focus.x - focus.y) * Tw / 2, fy = (focus.x + focus.y) * Tw / 4 - Tw * 0.4;
+        const lim = (v: number, c: number, half: number, span: number) => span <= half * 2 ? c : Math.max(c - span / 2 + half, Math.min(c + span / 2 - half, v));
+        cx = lim(fx, cx, W / 2, mapW + Tw); cy = lim(fy, cy, H / 2, mapH + Tw);
+      }
+      if (!this.cam) this.cam = { x: cx, y: cy };
+      const k = 1 - Math.exp(-dt * 6);
+      this.cam.x += (cx - this.cam.x) * k; this.cam.y += (cy - this.cam.y) * k;
+    } else this.cam = { x: cx, y: cy };
+    return this.cam;
+  }
+
   private draw(now: number, dt: number) {
     const { ctx, room } = this;
-    const W = this.cv.width, H = this.cv.height, s = this.scale;
-    ctx.imageSmoothingEnabled = false;
-    ctx.fillStyle = '#1b1428'; ctx.fillRect(0, 0, W, H);
-    this.shake = Math.max(0, this.shake - dt);
-    const sh = this.shake > 0 ? this.shake * 30 * s / 3 : 0;
-    const ox = Math.round((W - room.w * TILE * s) / 2 + (Math.random() - 0.5) * sh);
-    const oy = Math.round((H - room.h * TILE * s) / 2 + TILE * s * 0.3 + (Math.random() - 0.5) * sh);
-    const P = (x: number) => Math.round(x * TILE * s);
-    const theme = room.card.theme;
-    const frame = Math.floor(now / 250);
-
-    for (let y = 0; y < room.h; y++) for (let x = 0; x < room.w; x++) {
-      const t = room.tiles[y * room.w + x], v = room.deco[y * room.w + x];
-      const img = t === T.Wall ? wallTile(theme, v, y + 1 < room.h && room.tiles[(y + 1) * room.w + x] !== T.Wall)
-        : t === T.Door ? doorTile(theme) : t === T.Gate ? gateTile(theme, this.puzzle.o) : floorTile(theme, v);
-      ctx.drawImage(img, ox + P(x), oy + P(y), P(1), P(1));
-    }
-
+    const W = this.cv.width, H = this.cv.height, Tw = this.T, U = this.U;
+    ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
+    const bgc = room.card.theme === 'forest' ? '#1d3a22' : room.card.theme === 'cave' ? '#1e150f' : '#141020';
+    ctx.fillStyle = bgc; ctx.fillRect(0, 0, W, H);
     const b = this.bodies(now);
     const zs = this.snaps[this.snaps.length - 1]?.s.z;
     if (zs) this.puzzle = { o: !!zs.o, l: zs.l, b: zs.b, t: zs.t };
-    // Floor things: plates, traps, puddles.
-    const heldBy = (x: number, y: number) => this.puzzle.b.some(([bx, by]) => bx === x && by === y)
-      || (b?.heroes.some(h => !(h.flags & HF.ghost) && Math.floor((h.id === this.opts.myHeroId && this.me ? this.me : h).x) === x
-        && Math.floor((h.id === this.opts.myHeroId && this.me ? this.me : h).y) === y) ?? false);
-    for (const p of room.plates) ctx.drawImage(plateTile(this.puzzle.o || heldBy(p.x, p.y)), ox + P(p.x), oy + P(p.y), P(1), P(1));
+
+    // camera: follow my hero, or the middle of the party for the GM
+    let focus: { x: number; y: number } | null = this.me ? { x: this.me.x, y: this.me.y } : null;
+    if (!focus && b?.heroes.length) { const n = b.heroes.length; focus = { x: b.heroes.reduce((s, h) => s + h.x, 0) / n, y: b.heroes.reduce((s, h) => s + h.y, 0) / n }; }
+    const cam = this.camera(W, H, focus, dt);
+    this.shake = Math.max(0, this.shake - dt);
+    const sh = this.shake > 0 ? this.shake * Tw * 0.25 : 0;
+    this.ox = Math.round(W / 2 - cam.x + (Math.random() - 0.5) * sh);
+    this.oy = Math.round(H / 2 - cam.y + (Math.random() - 0.5) * sh);
+    const theme = room.card.theme;
+    const frame = Math.floor(now / 150);
+
+    const fl = this.floorLayer();
+    ctx.drawImage(fl.cv, this.ox - fl.x0, this.oy - fl.y0);
+
+    // Floor things: plates, traps, puddles and mouse holes.
+    const heroAt = (x: number, y: number) => b?.heroes.some(h => !(h.flags & HF.ghost) && Math.floor((h.id === this.opts.myHeroId && this.me ? this.me : h).x) === x
+        && Math.floor((h.id === this.opts.myHeroId && this.me ? this.me : h).y) === y) ?? false;
+    const heldBy = (x: number, y: number) => this.puzzle.b.some(([bx, by]) => bx === x && by === y) || heroAt(x, y);
+    for (const p of room.plates) blit(ctx, hd.plate(Tw, this.puzzle.o || heldBy(p.x, p.y)), this.sx(p.x + 0.5, p.y + 0.5), this.sy(p.x + 0.5, p.y + 0.5));
     const meM = this.opts.myHeroId ? this.member(this.opts.myHeroId) : undefined;
     const sharp = !this.opts.myHeroId || meM?.cls === 'thief' || !!(meM && KIND_PERKS[meM.kind || 'human'].see);   // the GM, thieves, elves and halflings spot traps
     room.traps.forEach((t, i) => {
-      ctx.drawImage(trapTile(theme, !!this.puzzle.t[i]), ox + P(t.x), oy + P(t.y), P(1), P(1));
+      const cx = this.sx(t.x + 0.5, t.y + 0.5), cy = this.sy(t.x + 0.5, t.y + 0.5);
+      blit(ctx, hd.trapTile(Tw, !!this.puzzle.t[i]), cx, cy);
       if (sharp && !this.puzzle.t[i]) {
-        ctx.strokeStyle = `rgba(255,224,102,${0.35 + 0.25 * Math.sin(now / 250)})`; ctx.lineWidth = Math.max(2, this.scale);
-        ctx.strokeRect(ox + P(t.x) + 3, oy + P(t.y) + 3, P(1) - 6, P(1) - 6);
+        ctx.strokeStyle = `rgba(255,224,102,${0.4 + 0.3 * Math.sin(now / 250)})`; ctx.lineWidth = Math.max(2, Tw * 0.025);
+        ctx.setLineDash([Tw * 0.06, Tw * 0.05]);
+        ctx.beginPath(); ctx.moveTo(cx, cy - Tw * 0.2); ctx.lineTo(cx + Tw * 0.4, cy); ctx.lineTo(cx, cy + Tw * 0.2); ctx.lineTo(cx - Tw * 0.4, cy); ctx.closePath(); ctx.stroke();
+        ctx.setLineDash([]);
       }
     });
     for (const a of room.ambient) {
-      // A puddle that grows an eye stalk now and then; a mouse hole a rat peeks out of.
       const cyc = ((now / 1000) + a.x * 3.7) % 9;
-      if (a.kind === 'puddle') ctx.drawImage(puddleSprite(cyc < 6 ? 0 : cyc < 6.4 ? 1 : cyc > 8.2 && cyc < 8.4 ? 3 : cyc < 8.6 ? 2 : 1), ox + P(a.x), oy + P(a.y), P(1), P(1));
-      else ctx.drawImage(holeSprite(cyc > 5 && cyc < 7.5), ox + P(a.x), oy + P(a.y), P(1), P(1));
+      const cx = this.sx(a.x + 0.5, a.y + 0.5), cy = this.sy(a.x + 0.5, a.y + 0.5);
+      if (a.kind === 'puddle') blit(ctx, hd.puddle(Tw, cyc < 6 ? 0 : cyc < 6.4 ? 1 : cyc > 8.2 && cyc < 8.4 ? 3 : cyc < 8.6 ? 2 : 1), cx, cy);
+      else this.mouseHole(cx, cy, cyc > 5 && cyc < 7.5);
     }
-    type D = { y: number; draw: () => void };
+
+    // Everything that stands up, sorted back to front.
+    type D = { d: number; draw: () => void };
     const list: D[] = [];
+    const k = this.wallKind!, { w } = room;
+    const heroScreens = (b?.heroes || []).map(h => { const p = h.id === this.opts.myHeroId && this.me ? this.me : h; return { x: this.sx(p.x, p.y), y: this.sy(p.x, p.y), d: p.x + p.y }; });
+    for (let y = 0; y < room.h; y++) for (let x = 0; x < w; x++) {
+      const kind = k[y * w + x];
+      if (kind === 2 || kind === 3) list.push({ d: x + y + 1, draw: () => {
+        const px = this.sx(x, y), py = this.sy(x, y), low = kind === 3;
+        const tall = low ? Tw * 0.2 : this.WH;
+        // fade a tall wall when someone is hidden behind it
+        const hidden = !low && heroScreens.some(s => s.d < x + y + 1 && Math.abs(s.x - px) < Tw * 0.6 && s.y < py + Tw * 0.5 && s.y > py - tall);
+        const a = hidden ? 0.4 : 1;
+        if (theme === 'forest') blit(ctx, hd.tree(Tw, room.deco[y * w + x], low), this.sx(x + 0.5, y + 0.5), this.sy(x + 0.5, y + 0.5), false, a);
+        else blit(ctx, hd.wallBlock(theme, room.deco[y * w + x], Tw, tall), px, py, false, a);
+      } });
+    }
+    if (room.gate) { const g = room.gate; list.push({ d: g.x + g.y + 1, draw: () => blit(ctx, hd.gate(Tw, this.puzzle.o), this.sx(g.x + 0.5, g.y + 0.5), this.sy(g.x + 0.5, g.y + 0.5)) }); }
     room.props.forEach((p, i) => {
       if (b?.gone.has(i)) return;
-      list.push({ y: p.y, draw: () => {
-        const img = propSprite(p.kind, b?.open.has(i) ?? false, frame);
-        ctx.drawImage(img, ox + P(p.x - 0.5), oy + P(p.y - 0.75), P(1), P(1));
-      } });
+      list.push({ d: p.x + p.y, draw: () => blit(ctx, hd.prop(p.kind, Tw, b?.open.has(i) ?? false, frame + i), this.sx(p.x, p.y), this.sy(p.x, p.y)) });
     });
-    room.levers.forEach((l, i) => list.push({ y: l.y + 0.5, draw: () => ctx.drawImage(leverSprite(!!this.puzzle.l[i]), ox + P(l.x), oy + P(l.y - 0.25), P(1), P(1)) }));
-    for (const [bx, by] of this.puzzle.b) list.push({ y: by + 0.5, draw: () => ctx.drawImage(blockSprite(), ox + P(bx), oy + P(by - 0.25), P(1), P(1)) });
+    room.levers.forEach((l, i) => list.push({ d: l.x + l.y + 1, draw: () => blit(ctx, hd.prop('lever', Tw, !!this.puzzle.l[i], 0), this.sx(l.x + 0.5, l.y + 0.5), this.sy(l.x + 0.5, l.y + 0.5)) }));
+    for (const [bx, by] of this.puzzle.b) list.push({ d: bx + by + 1, draw: () => blit(ctx, hd.prop('block', Tw, false, 0), this.sx(bx + 0.5, by + 0.5), this.sy(bx + 0.5, by + 0.5)) });
     this.drawn.clear();
     if (b) {
       for (const m of b.monsters) {
@@ -654,120 +786,152 @@ export class RoomView {
         const size = boss ? 1.5 : tiny ? 0.6 : 1;
         const name = boss ? room.monsters[m.i]?.name : undefined;
         if (m.flags & MF.disguised) {           // a mimic pretending to be a chest (it breathes, very slightly)
-          list.push({ y: m.y, draw: () => {
-            const breathe = Math.sin(now / 700 + m.i) > 0.9 ? 1 : 0;
-            ctx.drawImage(propSprite('chest', false, 0), ox + P(m.x - 0.5), oy + P(m.y - 0.75 - breathe * 0.04), P(1), P(1 + breathe * 0.04));
+          list.push({ d: m.x + m.y, draw: () => {
+            const breathe = Math.sin(now / 700 + m.i) > 0.9 ? 1.04 : 1;
+            this.drawC(hd.prop('chest', Tw, false, 0), this.sx(m.x, m.y), this.sy(m.x, m.y), { squash: breathe });
           } });
           continue;
         }
-        list.push({ y: m.y, draw: () => {
-          const img = monsterSprite(m.kind, boss, frame + m.i);
-          const bob = m.kind === 'bat' ? Math.sin(now / 150 + m.i) * 0.15 - 0.3 : 0;
+        list.push({ d: m.x + m.y, draw: () => {
+          const fx = this.sx(m.x, m.y), fy = this.sy(m.x, m.y);
+          const face = this.screenFace('m' + m.i, fx, m.face);
+          const mS = Math.round(U * size);
+          const fly = m.kind === 'bat' ? U * (0.45 + Math.sin(now / 150 + m.i) * 0.12) : 0;
           const windup = !!(m.flags & MF.windup);
-          const lean = windup ? Math.sin(now / 40) * 0.04 : 0;
-          this.shadow(ox + P(m.x), oy + P(m.y + 0.15), P(0.35 * size));
-          this.sprite(img, ox + P(m.x + lean), oy + P(m.y - 0.55 * size + bob), P(size), m.face < 0, 1, m.flags & MF.hit ? 'white' : m.flags & MF.frozen ? 'ice' : windup ? 'red' : '');
-          if (windup) this.label('!', ox + P(m.x), oy + P(m.y - 0.6 * size - 0.15), '#ff5050', 1.6);
-          if (m.flags & MF.flee && m.kind !== 'chicken' && frame % 4 < 2) this.label('Eek!', ox + P(m.x), oy + P(m.y - 0.7), '#a8ff8a', 0.9);
-          if (name) this.label(name, ox + P(m.x), oy + P(m.y - 0.6 * size - 0.05), '#ffd34d');
-          if (m.hp < m.maxHp && m.kind !== 'chicken') this.bar(ox + P(m.x), oy + P(m.y + 0.3), P(boss ? 1.2 : 0.7), m.hp / m.maxHp);
+          const lean = windup ? Math.sin(now / 40) * U * 0.04 : 0;
+          this.shadow(fx, fy, Tw * 0.2 * size, fly ? 0.15 : 0.3);
+          const tint = m.flags & MF.hit ? 'white' : m.flags & MF.frozen ? 'ice' : windup ? 'red' : '';
+          const moving = Math.floor(now / 140 + m.i);
+          this.drawC(hd.monster(m.kind, boss, mS, moving), fx + lean, fy - fly, { flip: face < 0, tint });
+          const top = fy - fly - mS * (m.kind === 'rat' || m.kind === 'slime' || m.kind === 'mimic' ? 0.55 : 0.95);
+          if (windup) this.label('!', fx, top - U * 0.05, '#ff5050', 1.6);
+          if (m.flags & MF.flee && m.kind !== 'chicken' && frame % 6 < 3) this.label('Eek!', fx, top - U * 0.1, '#a8ff8a', 0.9);
+          if (name) this.label(name, fx, top - U * 0.02, '#ffd34d');
+          if (m.hp < m.maxHp && m.kind !== 'chicken') this.bar(fx, fy + Tw * 0.1, Tw * (boss ? 0.6 : 0.38), m.hp / m.maxHp);
         } });
       }
-      for (const p of b.projectiles) list.push({ y: p.y, draw: () => this.projectile(p, ox, oy, P, now) });
+      for (const p of b.projectiles) list.push({ d: p.x + p.y, draw: () => this.projectile(p, now) });
       const party = this.opts.party();
       for (const h of b.heroes) {
         const mine = h.id === this.opts.myHeroId;
         const pos = mine && this.me ? this.me : h;
         const member = party.find(p => p.id === h.id);
         if (!member) continue;
-        this.drawn.set(h.id, { x: pos.x, y: pos.y });
-        list.push({ y: pos.y, draw: () => this.hero(h, member, pos, mine, ox, oy, P, now) });
+        this.drawn.set(h.id, this.E(pos.x, pos.y));
+        list.push({ d: pos.x + pos.y + 0.01, draw: () => this.hero(h, member, pos, mine, now) });
       }
     }
-    list.sort((p, q) => p.y - q.y).forEach(d => d.draw());
+    list.sort((p, q) => p.d - q.d).forEach(d => d.draw());
 
-    if (room.card.night && b) this.night(W, H, ox, oy, P, now, b.heroes, b.projectiles);
-    this.effects(dt, ox, oy, P, s);
+    this.lights(now, b?.projectiles || []);
+    if (room.card.night && b) this.night(W, H, now, b.heroes, b.projectiles);
+    this.effects(dt);
     if (now > this.sneezeAt) {                  // a torch that sneezes now and then
       this.sneezeAt = now + 18000 + Math.random() * 20000;
       const torches = room.props.filter((p, i) => p.kind === 'torch' && !room.gone?.has(i));
       const t = torches[Math.floor(Math.random() * torches.length)];
-      if (t) { this.add({ kind: 'text', x: t.x, y: t.y - 1, vy: -0.4, t: 0, life: 1.2, text: 'ACHOO!', color: '#ffb347', size: 1.1 });
-        for (let i = 0; i < 8; i++) this.add({ kind: 'spark', x: t.x, y: t.y - 0.6, vx: (Math.random() - 0.5) * 3, vy: -Math.random() * 2, t: 0, life: 0.5, color: '#ffd34d', size: 1, grav: 3 });
+      if (t) { const e = this.E(t.x, t.y);
+        this.add({ kind: 'text', x: e.x, y: e.y - 1, vy: -0.4, t: 0, life: 1.2, text: 'ACHOO!', color: '#ffb347', size: 1.1 });
+        for (let i = 0; i < 8; i++) this.add({ kind: 'spark', x: e.x, y: e.y - 0.6, vx: (Math.random() - 0.5) * 3, vy: -Math.random() * 2, t: 0, life: 0.5, color: '#ffd34d', size: 1, grav: 3 });
         sfx('pop', 0.4, 2); }
     }
+    ctx.drawImage(this.vignette(W, H), 0, 0);
     if (this.flash > 0) { this.flash -= dt; ctx.fillStyle = `rgba(255,255,255,${Math.max(0, this.flash * 3)})`; ctx.fillRect(0, 0, W, H); }
   }
 
-  private hero(h: HeroDraw, member: PartyMember, pos: { x: number; y: number }, mine: boolean, ox: number, oy: number, P: (x: number) => number, now: number) {
-    const ctx = this.ctx;
+  /** Which way someone faces on screen: whichever way they last moved across it. */
+  private screenFace(id: string, sx: number, worldFace: number) {
+    const f = this.faceX.get(id);
+    if (!f) { this.faceX.set(id, { sx, face: worldFace < 0 ? -1 : 1 }); return worldFace < 0 ? -1 : 1; }
+    const d = sx - f.sx;
+    if (Math.abs(d) > this.T * 0.01) { f.face = d < 0 ? -1 : 1; f.sx = sx; }
+    return f.face;
+  }
+
+  private mouseHole(cx: number, cy: number, peek: boolean) {
+    const c = this.ctx, Tw = this.T;
+    c.fillStyle = '#120c18'; c.beginPath(); c.ellipse(cx, cy, Tw * 0.12, Tw * 0.05, 0, 0, Math.PI * 2); c.fill();
+    if (peek) {
+      c.fillStyle = '#9b95a8'; c.beginPath(); c.ellipse(cx, cy - Tw * 0.03, Tw * 0.07, Tw * 0.05, 0, Math.PI, 0); c.fill();
+      for (const s of [-1, 1]) { c.fillStyle = '#fff'; c.beginPath(); c.arc(cx + s * Tw * 0.025, cy - Tw * 0.05, Tw * 0.014, 0, Math.PI * 2); c.fill(); }
+      c.fillStyle = '#ff8fb1'; c.beginPath(); c.arc(cx, cy - Tw * 0.025, Tw * 0.01, 0, Math.PI * 2); c.fill();
+    }
+  }
+
+  private hero(h: HeroDraw, member: PartyMember, pos: { x: number; y: number }, mine: boolean, now: number) {
+    const ctx = this.ctx, U = this.U, Tw = this.T;
     const ghost = !!(h.flags & HF.ghost);
     const moving = mine && this.me ? this.me.moving : !!(h.flags & HF.moving);
-    const face = mine && this.me ? this.me.face : h.face;
-    let hop = moving ? Math.abs(Math.sin(now / 90)) * 0.12 : 0, squash = moving ? 1 + Math.sin(now / 45) * 0.04 : 1, tilt = 0;
+    const fx = this.sx(pos.x, pos.y), fy = this.sy(pos.x, pos.y), E = this.E(pos.x, pos.y);
+    const face = this.screenFace(h.id, fx, mine && this.me ? this.me.face : h.face);
+    let hop = moving ? Math.abs(Math.sin(now / 90)) * 0.08 : 0, squash = moving ? 1 + Math.sin(now / 45) * 0.03 : 1 + Math.sin(now / 400) * 0.012, tilt = 0;
     const emoting = h.emoteT > 0;
-    if (emoting && h.emote === 3) hop = Math.abs(Math.sin(now / 110)) * 0.6;                   // jump up and down
-    if (emoting && h.emote === 2) { tilt = Math.sin(now / 120) * 0.25; hop = Math.abs(Math.sin(now / 120)) * 0.15; }   // dance
-    if (emoting && h.emote === 1) { hop = 0.25 + Math.sin(now / 60) * 0.05; squash = 1.08; }   // cheer: arms up, stretch
-    if (ghost) hop = 0.3 + Math.sin(now / 300) * 0.12;
+    if (emoting && h.emote === 3) hop = Math.abs(Math.sin(now / 110)) * 0.5;
+    if (emoting && h.emote === 2) { tilt = Math.sin(now / 120) * 0.25; hop = Math.abs(Math.sin(now / 120)) * 0.12; }
+    if (emoting && h.emote === 1) { hop = 0.2 + Math.sin(now / 60) * 0.04; squash = 1.06; }
+    if (ghost) hop = 0.3 + Math.sin(now / 300) * 0.1;
     const fl = this.flourish.get(h.id);
-    let size = member.kind === 'halfling' ? 0.85 : 1;
-    if (member.kind === 'mermaid' && moving) { hop = Math.abs(Math.sin(now / 140)) * 0.35; squash = 1 + Math.sin(now / 70) * 0.12; }   // flop, flop
-    if (h.flags & HF.berserk) size *= 1.5;
-    else if (h.flags & HF.scrawny) size *= 0.7;
+    let size = 1, grow = 1;
+    if (member.kind === 'mermaid' && moving) { hop = Math.abs(Math.sin(now / 140)) * 0.3; squash = 1 + Math.sin(now / 70) * 0.12; }
+    if (h.flags & HF.berserk) size = 1.5;
+    else if (h.flags & HF.scrawny) size = 0.7;
     if (fl) {
       const t = (now - fl.at) / 1000;
       if (t > 3) this.flourish.delete(h.id);
       else {
-        if (t < 0.6) tilt = t / 0.6 * Math.PI * 2;                       // a happy spin
-        hop = Math.max(hop, Math.sin(Math.min(1, t / 0.8) * Math.PI) * 0.6);
-        if ((fl.cls === 'warrior' || fl.cls === 'barbarian') && t < 1.4) size = 1 + 0.8 * Math.sin(Math.min(1, t / 1.4) * Math.PI);   // grows huge for a moment
+        if (t < 0.6) tilt = t / 0.6 * Math.PI * 2;
+        hop = Math.max(hop, Math.sin(Math.min(1, t / 0.8) * Math.PI) * 0.5);
+        if ((fl.cls === 'warrior' || fl.cls === 'barbarian') && t < 1.4) grow = 1 + 0.8 * Math.sin(Math.min(1, t / 1.4) * Math.PI);
       }
     }
-    if (!ghost) this.shadow(ox + P(pos.x), oy + P(pos.y + 0.15), P(0.32));
+    const S = Math.round(U * size), lift = hop * U;
+    if (!ghost) this.shadow(fx, fy, Tw * 0.2 * size * (1 - hop * 0.4), 0.32);
     if (h.flags & HF.shield) {
-      ctx.strokeStyle = 'rgba(159,231,255,0.9)'; ctx.lineWidth = Math.max(2, this.scale);
-      ctx.fillStyle = 'rgba(159,231,255,0.18)';
-      ctx.beginPath(); ctx.arc(ox + P(pos.x), oy + P(pos.y - 0.25), P(0.62), 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      const g = ctx.createRadialGradient(fx, fy - S * 0.5, S * 0.2, fx, fy - S * 0.5, S * 0.75);
+      g.addColorStop(0, 'rgba(159,231,255,0.05)'); g.addColorStop(0.8, 'rgba(159,231,255,0.25)'); g.addColorStop(1, 'rgba(200,245,255,0.8)');
+      ctx.fillStyle = g; ctx.beginPath(); ctx.ellipse(fx, fy - S * 0.5, S * 0.65, S * 0.75, 0, 0, Math.PI * 2); ctx.fill();
     }
     const blink = h.flags & HF.inv && !ghost && Math.floor(now / 80) % 2 === 0;
     const sneaky = member.prog.gear.trinket === 'invis-ring';
-    if (h.flags & HF.ash) {                    // zapped: skeleton flash, then a little pile of ash with blinking eyes
+    if (h.flags & HF.ash) {                    // zapped: a skeleton flash, then a little pile of ash with blinking eyes
       const zap = this.zapAt.get(h.id) ?? now, t = (now - zap) / 1000;
-      if (t < 0.5) { if (Math.floor(now / 70) % 2) ctx.drawImage(skeletonFlash(), ox + P(pos.x - 0.5), oy + P(pos.y - 1.1), P(1), P(1)); }
-      else ctx.drawImage(ashPile(), ox + P(pos.x - 0.5), oy + P(pos.y - 0.85), P(1), P(1));
-      this.label(member.name, ox + P(pos.x), oy + P(pos.y - 0.7), mine ? '#ffe066' : '#ffffff');
+      if (t < 0.5) { if (Math.floor(now / 70) % 2) this.drawC(hd.monster('skeleton', false, S, 0), fx, fy, { tint: 'white' }); }
+      else blit(ctx, hd.ashPile(S), fx, fy);
+      this.label(member.name, fx, fy - S * 0.45, mine ? '#ffe066' : '#ffffff');
       return;
     }
-    const idle = this.idleAntic(h.id, member, pos, moving, now);
+    const idle = this.idleAntic(h.id, member, E, moving, now);
     const vanished = !!(h.flags & HF.vanish) || idle === 'gone';
-    ctx.globalAlpha = vanished ? (mine ? 0.35 : 0.12) : ghost ? 0.5 : blink ? 0.55 : sneaky ? 0.7 : 1;
-    const frameN = Math.floor(now / 180);
-    const slimed = !!(h.flags & HF.slow), iced = !!(h.flags & HF.frozen);
-    const berserk = !!(h.flags & HF.berserk);
-    this.sprite(heroSprite(member.cls, member.color, member.prog.gear, frameN, member.kind), ox + P(pos.x), oy + P(pos.y - 0.6 * size - hop), P(size), face < 0,
-      iced ? 1 : squash, ghost ? 'ghost' : iced ? 'ice' : slimed ? 'slime' : berserk ? 'red' : '', iced ? 0 : tilt);
-    if (berserk && Math.random() < 0.3) this.add({ kind: 'spark', x: pos.x + (Math.random() - 0.5) * 0.6, y: pos.y - 1.2 * size, vx: (Math.random() - 0.5), vy: -1.5, t: 0, life: 0.6, color: '#ffffff', size: 1.6, grav: -1 });
-    ctx.globalAlpha = 1;
-    if (iced) ctx.drawImage(iceBlock(), ox + P(pos.x - 0.55), oy + P(pos.y - 0.75), P(1.1), P(1.05));
-    if (slimed && Math.floor(now / 300) % 3 === 0) this.add({ kind: 'spark', x: pos.x + (Math.random() - 0.5) * 0.5, y: pos.y - 0.2, vx: 0, vy: 1, t: 0, life: 0.5, color: '#6fdc6a', size: 1, grav: 2 });
+    const alpha = vanished ? (mine ? 0.35 : 0.12) : ghost ? 0.5 : blink ? 0.55 : sneaky ? 0.7 : 1;
+    const slimed = !!(h.flags & HF.slow), iced = !!(h.flags & HF.frozen), berserk = !!(h.flags & HF.berserk);
+    const look = { cls: member.cls, color: member.color, kind: member.kind || 'human', gear: member.prog.gear };
+    const cheer = emoting && h.emote === 1;
+    const walk = moving && !iced ? Math.floor(now / 130) : 0;
+    this.drawC(hd.hero(look, S, walk, cheer ? 'cheer' : ''), fx, fy - lift, {
+      flip: face < 0, squash: iced ? 1 : squash, tilt: iced ? 0 : tilt, scale: grow, alpha,
+      tint: ghost ? 'ghost' : iced ? 'ice' : slimed ? 'slime' : berserk ? 'red' : '',
+    });
+    if (berserk && Math.random() < 0.3) this.add({ kind: 'spark', x: E.x + (Math.random() - 0.5) * 0.6, y: E.y - 1.2 * size, vx: (Math.random() - 0.5), vy: -1.5, t: 0, life: 0.6, color: '#ffffff', size: 1.6, grav: -1 });
+    if (iced) blit(ctx, hd.iceBlock(S), fx, fy);
+    if (slimed && Math.floor(now / 300) % 3 === 0) this.add({ kind: 'spark', x: E.x + (Math.random() - 0.5) * 0.5, y: E.y - 0.2, vx: 0, vy: 1, t: 0, life: 0.5, color: '#6fdc6a', size: 1, grav: 2 });
+    const top = fy - lift - S * 1.02 * grow;
     const uh = this.uhoh.get(h.id);
-    if (uh && now - uh < 900) this.bubble('😬 uh-oh', ox + P(pos.x), oy + P(pos.y - 1.15));
+    if (uh && now - uh < 900) this.bubble('😬 uh-oh', fx, top - U * 0.3);
     const lv = levelForXp(member.prog.xp);
-    this.label(ghost ? `👻 ${member.name}` : `${member.name}${lv > 1 ? ' ★' + lv : ''}`, ox + P(pos.x), oy + P(pos.y - 0.62 * size - hop), mine ? '#ffe066' : '#ffffff');
-    if (member.prog.pet === 'hawk' && !ghost) this.hawk(h.id, pos, ox, oy, P, now, fl);
-    if (!mine && !ghost) this.pips(ox + P(pos.x), oy + P(pos.y + 0.32), h.hp, h.maxHp);
+    this.label(ghost ? `👻 ${member.name}` : `${member.name}${lv > 1 ? ' ★' + lv : ''}`, fx, top, mine ? '#ffe066' : '#ffffff');
+    if (member.prog.pet === 'hawk' && !ghost) this.hawk(h.id, E, now, fl);
+    if (!mine && !ghost) this.pips(fx, fy + Tw * 0.12, h.hp, h.maxHp);
     if (ghost && h.revive > 0) {
-      ctx.strokeStyle = '#a8ffb0'; ctx.lineWidth = Math.max(3, this.scale * 1.5);
-      ctx.beginPath(); ctx.arc(ox + P(pos.x), oy + P(pos.y - 0.3), P(0.7), -Math.PI / 2, -Math.PI / 2 + (h.revive / 1.5) * Math.PI * 2); ctx.stroke();
+      ctx.strokeStyle = '#a8ffb0'; ctx.lineWidth = Math.max(3, Tw * 0.04);
+      ctx.beginPath(); ctx.ellipse(fx, fy, Tw * 0.4, Tw * 0.2, 0, -Math.PI / 2, -Math.PI / 2 + (h.revive / 1.5) * Math.PI * 2); ctx.stroke();
     }
     if (emoting) {
       const words = EMOTE_WORDS[h.emote] || EMOTE_WORDS[0];
-      this.bubble(words[h.id.charCodeAt(0) % words.length], ox + P(pos.x), oy + P(pos.y - 1.05 - hop));
+      this.bubble(words[h.id.charCodeAt(0) % words.length], fx, top - U * 0.3);
     }
   }
 
-  // Idle antics: stand still for a while and your hero does something silly.
+  // Idle antics: stand still for a while and your hero does something silly. (pos is in E space)
   private still = new Map<string, number>();
   private anticAt = new Map<string, number>();
   private idleAntic(id: string, m: PartyMember, pos: { x: number; y: number }, moving: boolean, now: number): string {
@@ -779,7 +943,7 @@ export class RoomView {
     if (m.kind === 'halfling' && (now - last) % 9000 > 6000 && (now - last) % 9000 < 7500) return 'gone';   // put the ring on... and vanish
     if (now - last < 8000) return '';
     this.anticAt.set(id, now);
-    const say = (text: string, color = '#ffffff') => this.add({ kind: 'text', x: pos.x, y: pos.y - 1.1, vy: -0.3, t: 0, life: 2, text, color, size: 1.1 });
+    const say = (text: string, color = '#ffffff') => this.add({ kind: 'text', x: pos.x, y: pos.y - 1.5, vy: -0.3, t: 0, life: 2, text, color, size: 1.1 });
     const by: Record<string, () => void> = {
       wizard: () => say('🐇 *pulls a rabbit out of hat*'),
       warrior: () => say('✨ *polishes sword* ...handsome!'),
@@ -790,51 +954,72 @@ export class RoomView {
       thief: () => say('🪙 *juggles coins*', '#ffe066'),
     };
     if (m.kind === 'halfling') say('💍 *fiddles with a ring*');
-    else if (m.kind === 'dragonkin' && Math.random() < 0.5) { say('*sneezes a smoke ring*', '#cfcfcf'); for (let i = 0; i < 8; i++) this.add({ kind: 'spark', x: pos.x, y: pos.y - 0.7, vx: Math.cos(i) * 1.2, vy: Math.sin(i) * 1.2 - 0.5, t: 0, life: 0.8, color: '#9a9aa8', size: 1.3, grav: -0.5 }); }
+    else if (m.kind === 'dragonkin' && Math.random() < 0.5) { say('*sneezes a smoke ring*', '#cfcfcf'); for (let i = 0; i < 8; i++) this.add({ kind: 'spark', x: pos.x, y: pos.y - 0.8, vx: Math.cos(i) * 1.2, vy: Math.sin(i) * 1.2 - 0.5, t: 0, life: 0.8, color: '#9a9aa8', size: 1.3, grav: -0.5 }); }
     else if (m.kind === 'mermaid' && Math.random() < 0.5) say('💁 *flips hair*');
     else (by[m.cls] || (() => say('*yawns*')))();
     return '';
   }
 
-  private hawk(id: string, pos: { x: number; y: number }, ox: number, oy: number, P: (x: number) => number, now: number, fl?: { at: number; cls: string }) {
-    let x: number, y: number, flap = Math.floor(now / 120);
+  private hawk(id: string, pos: { x: number; y: number }, now: number, fl?: { at: number; cls: string }) {
+    let x: number, y: number, flap = Math.floor(now / 120) % 2 === 0;
     const dive = this.hawkDive.get(id);
     const loops = fl && fl.cls === 'ranger' && now - fl.at < 2800;
     const cycle = (now / 1000 + id.charCodeAt(0)) % 10;
     if (dive && now - dive.at < 500) {
-      const k = (now - dive.at) / 500, f = k < 0.5 ? k * 2 : (1 - k) * 2;      // swoop down and back
-      x = pos.x + (dive.x - pos.x) * f; y = pos.y - 1.2 + (dive.y - 0.4 - (pos.y - 1.2)) * f;
-    } else if (loops) {
-      const a = now / 160; x = pos.x + Math.cos(a) * 1.7; y = pos.y - 1.3 + Math.sin(a) * 1.0;
-    } else if (cycle > 7) { x = pos.x + 0.28; y = pos.y - 0.95; flap = 0; }      // landed on the shoulder
-    else { const a = now / 650; x = pos.x + Math.cos(a) * 0.95; y = pos.y - 1.35 + Math.sin(a * 2) * 0.12; }
-    this.ctx.drawImage(hawkSprite(flap), ox + P(x - 0.3), oy + P(y - 0.3), P(0.6), P(0.6));
+      const k = (now - dive.at) / 500, f = k < 0.5 ? k * 2 : (1 - k) * 2;
+      x = pos.x + (dive.x - pos.x) * f; y = pos.y - 1.5 + (dive.y - 0.4 - (pos.y - 1.5)) * f;
+    } else if (loops) { const a = now / 160; x = pos.x + Math.cos(a) * 1.7; y = pos.y - 1.6 + Math.sin(a) * 0.8; }
+    else if (cycle > 7) { x = pos.x + 0.22; y = pos.y - 0.78; flap = false; }        // landed on the shoulder
+    else { const a = now / 650; x = pos.x + Math.cos(a) * 0.95; y = pos.y - 1.6 + Math.sin(a * 2) * 0.12; }
+    blit(this.ctx, hd.hawk(this.U * 0.55, flap), this.ex(x), this.ey(y));
   }
 
-  private projectile(p: { kind: string; x: number; y: number; dx: number; dy: number }, ox: number, oy: number, P: (x: number) => number, now: number) {
-    const ctx = this.ctx, x = ox + P(p.x), y = oy + P(p.y), s = this.scale;
-    const a = Math.atan2(p.dy, p.dx);
+  private projectile(p: { kind: string; x: number; y: number; dx: number; dy: number }, now: number) {
+    const ctx = this.ctx, U = this.U, gx = this.sx(p.x, p.y), gy = this.sy(p.x, p.y), x = gx, y = gy - U * 0.45;
+    const a = Math.atan2((p.dx + p.dy) / 2, p.dx - p.dy);
+    const E = this.E(p.x, p.y);
+    this.shadow(gx, gy, U * 0.1, 0.25);
     if (p.kind === 'arrow') {
       ctx.save(); ctx.translate(x, y); ctx.rotate(a);
-      ctx.fillStyle = '#6b4223'; ctx.fillRect(-5 * s, -0.5 * s, 9 * s, 1.2 * s);
-      ctx.fillStyle = '#e2e8f0'; ctx.beginPath(); ctx.moveTo(6 * s, 0); ctx.lineTo(3 * s, -2 * s); ctx.lineTo(3 * s, 2 * s); ctx.fill();
-      ctx.fillStyle = '#ff6b6b'; ctx.fillRect(-6 * s, -1.5 * s, 2 * s, 3 * s);
+      ctx.strokeStyle = '#6b4223'; ctx.lineWidth = U * 0.035; ctx.beginPath(); ctx.moveTo(-U * 0.28, 0); ctx.lineTo(U * 0.2, 0); ctx.stroke();
+      ctx.fillStyle = '#e2e8f0'; ctx.beginPath(); ctx.moveTo(U * 0.3, 0); ctx.lineTo(U * 0.18, -U * 0.06); ctx.lineTo(U * 0.18, U * 0.06); ctx.fill();
+      ctx.fillStyle = '#ff6b6b'; ctx.beginPath(); ctx.moveTo(-U * 0.2, 0); ctx.lineTo(-U * 0.3, -U * 0.07); ctx.lineTo(-U * 0.34, 0); ctx.lineTo(-U * 0.3, U * 0.07); ctx.fill();
       ctx.restore();
-    } else if (p.kind === 'missile') {
-      ctx.fillStyle = '#d7b8ff'; ctx.beginPath(); ctx.arc(x, y, 2.6 * s, 0, Math.PI * 2); ctx.fill();
-      ctx.fillStyle = '#ffffff'; ctx.beginPath(); ctx.arc(x, y, 1.3 * s, 0, Math.PI * 2); ctx.fill();
-      if (Math.random() < 0.6) this.add({ kind: 'spark', x: p.x, y: p.y, vx: 0, vy: 0, t: 0, life: 0.3, color: '#b48cff', size: 1, grav: 0 });
     } else {
-      const r = (4 + Math.sin(now / 50)) * s;
-      ctx.fillStyle = 'rgba(255,122,47,0.45)'; ctx.beginPath(); ctx.arc(x, y, r * 1.6, 0, Math.PI * 2); ctx.fill();
-      ctx.fillStyle = '#ff7a2f'; ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
-      ctx.fillStyle = '#ffd34d'; ctx.beginPath(); ctx.arc(x, y, r * 0.5, 0, Math.PI * 2); ctx.fill();
-      this.add({ kind: 'spark', x: p.x, y: p.y, vx: (Math.random() - 0.5), vy: -1, t: 0, life: 0.35, color: Math.random() < 0.5 ? '#ffd34d' : '#ff7a2f', size: 1.3, grav: -1 });
+      const fire = p.kind !== 'missile';
+      const r = U * (fire ? 0.16 + Math.sin(now / 50) * 0.015 : 0.1);
+      ctx.save(); ctx.globalCompositeOperation = 'lighter';
+      const g = ctx.createRadialGradient(x, y, 0, x, y, r * 3.2);
+      g.addColorStop(0, fire ? 'rgba(255,200,80,0.9)' : 'rgba(215,184,255,0.9)'); g.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, r * 3.2, 0, Math.PI * 2); ctx.fill();
+      ctx.restore();
+      ctx.fillStyle = fire ? '#ff7a2f' : '#b48cff'; ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = fire ? '#fff0a0' : '#ffffff'; ctx.beginPath(); ctx.arc(x, y, r * 0.55, 0, Math.PI * 2); ctx.fill();
+      if (fire) this.add({ kind: 'spark', x: E.x, y: E.y - 0.45, vx: (Math.random() - 0.5), vy: -1, t: 0, life: 0.35, color: Math.random() < 0.5 ? '#ffd34d' : '#ff7a2f', size: 1.3, grav: -1 });
+      else if (Math.random() < 0.6) this.add({ kind: 'spark', x: E.x, y: E.y - 0.45, vx: 0, vy: 0, t: 0, life: 0.3, color: '#b48cff', size: 1, grav: 0 });
     }
   }
 
-  private night(W: number, H: number, ox: number, oy: number, P: (x: number) => number, now: number, heroes: HeroDraw[], projectiles: { kind: string; x: number; y: number }[]) {
-    const dark = this.darkness(W, H);
+  /** Warm glows from fires and torches, and magic, added on top. */
+  private lights(now: number, projectiles: { kind: string; x: number; y: number }[]) {
+    const ctx = this.ctx, Tw = this.T;
+    ctx.save(); ctx.globalCompositeOperation = 'lighter';
+    const glow = (x: number, y: number, r: number, col: string, a: number) => {
+      const g = ctx.createRadialGradient(x, y, 0, x, y, r);
+      g.addColorStop(0, col.replace('A', String(a))); g.addColorStop(1, col.replace('A', '0'));
+      ctx.fillStyle = g; ctx.beginPath(); ctx.ellipse(x, y, r, r * 0.6, 0, 0, Math.PI * 2); ctx.fill();
+    };
+    this.room.props.forEach((p, i) => {
+      if ((p.kind !== 'campfire' && p.kind !== 'torch') || this.room.gone?.has(i)) return;
+      const f = 1 + Math.sin(now / 90 + i) * 0.04 + Math.sin(now / 37 + i * 3) * 0.03;
+      glow(this.sx(p.x, p.y), this.sy(p.x, p.y) - Tw * 0.2, Tw * (p.kind === 'campfire' ? 2.4 : 1.5) * f, 'rgba(255,150,60,A)', 0.22);
+    });
+    for (const p of projectiles) if (p.kind !== 'arrow') glow(this.sx(p.x, p.y), this.sy(p.x, p.y), Tw * 0.9, p.kind === 'fireball' ? 'rgba(255,140,50,A)' : 'rgba(180,140,255,A)', 0.2);
+    ctx.restore();
+  }
+
+  private night(W: number, H: number, now: number, heroes: HeroDraw[], projectiles: { kind: string; x: number; y: number }[]) {
+    const dark = this.darkness(W, H), Tw = this.T;
     const g = dark.getContext('2d')!;
     g.globalCompositeOperation = 'source-over';
     g.clearRect(0, 0, W, H); g.fillStyle = 'rgba(8,6,28,0.82)'; g.fillRect(0, 0, W, H);
@@ -842,38 +1027,39 @@ export class RoomView {
     const light = (x: number, y: number, r: number) => {
       const gr = g.createRadialGradient(x, y, 0, x, y, r);
       gr.addColorStop(0, 'rgba(0,0,0,1)'); gr.addColorStop(1, 'rgba(0,0,0,0)');
-      g.fillStyle = gr; g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.fill();
+      g.fillStyle = gr; g.beginPath(); g.ellipse(x, y, r, r * 0.75, 0, 0, Math.PI * 2); g.fill();
     };
     this.room.props.forEach((p, i) => { if ((p.kind === 'campfire' || p.kind === 'torch') && !this.room.gone?.has(i))
-      light(ox + P(p.x), oy + P(p.y), P(p.kind === 'campfire' ? 3.6 + Math.sin(now / 120) * 0.15 : 2.2)); });
-    for (const h of heroes) { const d = this.drawn.get(h.id) || h; light(ox + P(d.x), oy + P(d.y - 0.4), P(1.5)); }
-    for (const p of projectiles) if (p.kind !== 'arrow') light(ox + P(p.x), oy + P(p.y), P(p.kind === 'fireball' ? 2.2 : 1));
-    for (const f of this.fx) if (f.kind === 'ring' || f.kind === 'coin') light(ox + P(f.x), oy + P(f.y), P(f.kind === 'ring' ? 2.5 : 0.4));
+      light(this.sx(p.x, p.y), this.sy(p.x, p.y), Tw * (p.kind === 'campfire' ? 2.6 + Math.sin(now / 120) * 0.1 : 1.6)); });
+    for (const h of heroes) { const d = this.drawn.get(h.id); if (d) light(this.ex(d.x), this.ey(d.y - 0.5), Tw * 1.1); }
+    for (const p of projectiles) if (p.kind !== 'arrow') light(this.sx(p.x, p.y), this.sy(p.x, p.y), Tw * (p.kind === 'fireball' ? 1.6 : 0.8));
+    for (const f of this.fx) if (f.kind === 'ring' || f.kind === 'coin') light(this.ex(f.x), this.ey(f.y), Tw * (f.kind === 'ring' ? 1.8 : 0.3));
     this.ctx.drawImage(dark, 0, 0);
   }
 
-  private effects(dt: number, ox: number, oy: number, P: (x: number) => number, s: number) {
-    const ctx = this.ctx;
+  private effects(dt: number) {
+    const ctx = this.ctx, U = this.U, Tw = this.T;
     for (const e of this.fx) {
       e.t += dt;
       if (e.t < 0) continue;
       switch (e.kind) {
-        case 'spark':
+        case 'spark': {
           e.vy += e.grav * dt; e.x += e.vx * dt; e.y += e.vy * dt;
-          ctx.globalAlpha = Math.max(0, 1 - e.t / e.life);
-          ctx.fillStyle = e.color; const sz = Math.max(2, s * 1.6 * e.size);
-          ctx.fillRect(ox + P(e.x) - sz / 2, oy + P(e.y) - sz / 2, sz, sz);
+          const a = Math.max(0, 1 - e.t / e.life), r = Math.max(1.5, U * 0.035 * e.size);
+          ctx.globalAlpha = a; ctx.fillStyle = e.color;
+          ctx.beginPath(); ctx.arc(this.ex(e.x), this.ey(e.y), r, 0, Math.PI * 2); ctx.fill();
           ctx.globalAlpha = 1;
           break;
+        }
         case 'text':
           e.y += e.vy * dt;
           ctx.globalAlpha = Math.max(0, Math.min(1, 1.6 * (1 - e.t / e.life)));
-          this.label(e.text, ox + P(e.x), oy + P(e.y), e.color, e.size * (e.t < 0.12 ? 0.6 + e.t * 3.3 : 1));
+          this.label(e.text, this.ex(e.x), this.ey(e.y), e.color, e.size * (e.t < 0.12 ? 0.6 + e.t * 3.3 : 1));
           ctx.globalAlpha = 1;
           break;
         case 'coin': {
           const target = this.drawn.get(e.to);
-          if (e.t < 0.45 || !target) { e.vy += 9 * dt; e.x += e.vx * dt; e.y += e.vy * dt; e.vx *= 0.97; }
+          if (e.t < 0.45 || !target) { e.vy += 9 * dt; e.x += e.vx * 0.6 * dt; e.y += e.vy * dt; e.vx *= 0.97; }
           else {
             const tx = target.x, ty = target.y - 0.5, d = Math.hypot(tx - e.x, ty - e.y);
             const sp = Math.min(d, (6 + e.t * 10) * dt);
@@ -881,25 +1067,27 @@ export class RoomView {
             if (d < 0.15) { e.done = true; if (e.to === this.opts.myHeroId) sfx('coin', 0.5, 0.95 + Math.random() * 0.15); }
           }
           if (!target && e.t > 1.2) e.done = true;
-          const spin = Math.abs(Math.sin(e.t * 12));
-          const r = Math.max(2, s * 2.2);
-          ctx.fillStyle = '#c08a24'; ctx.beginPath(); ctx.ellipse(ox + P(e.x), oy + P(e.y), r * Math.max(0.25, spin), r, 0, 0, Math.PI * 2); ctx.fill();
-          ctx.fillStyle = '#f6d34a'; ctx.beginPath(); ctx.ellipse(ox + P(e.x), oy + P(e.y), r * Math.max(0.18, spin) * 0.7, r * 0.7, 0, 0, Math.PI * 2); ctx.fill();
+          const spin = Math.abs(Math.sin(e.t * 12)), r = U * 0.075, x = this.ex(e.x), y = this.ey(e.y);
+          ctx.fillStyle = '#b07a1a'; ctx.beginPath(); ctx.ellipse(x, y, r * Math.max(0.2, spin), r, 0, 0, Math.PI * 2); ctx.fill();
+          ctx.fillStyle = '#f6d34a'; ctx.beginPath(); ctx.ellipse(x, y, r * Math.max(0.14, spin) * 0.72, r * 0.72, 0, 0, Math.PI * 2); ctx.fill();
+          if (spin > 0.8) { ctx.fillStyle = '#fffbe0'; ctx.beginPath(); ctx.arc(x - r * 0.25, y - r * 0.3, r * 0.18, 0, Math.PI * 2); ctx.fill(); }
           break;
         }
-        case 'ring':
+        case 'ring': {
           ctx.globalAlpha = Math.max(0, 1 - e.t / e.life);
-          ctx.strokeStyle = e.color; ctx.lineWidth = Math.max(2, s * 1.5);
-          ctx.beginPath(); ctx.arc(ox + P(e.x), oy + P(e.y), P(e.r * Math.min(1, e.t / e.life + 0.2)), 0, Math.PI * 2); ctx.stroke();
+          ctx.strokeStyle = e.color; ctx.lineWidth = Math.max(2, Tw * 0.03);
+          const rx = e.r * Tw * 0.45 * Math.min(1, e.t / e.life + 0.2);
+          ctx.beginPath(); ctx.ellipse(this.ex(e.x), this.ey(e.y), rx, rx * 0.5, 0, 0, Math.PI * 2); ctx.stroke();
           ctx.globalAlpha = 1;
           break;
+        }
         case 'arc': {
-          const a = Math.atan2(e.ay, e.ax), k = e.t / e.life;
+          const d = this.dirE(e.ax, e.ay), a = Math.atan2(d.y * 2, d.x), k = e.t / e.life;
           ctx.globalAlpha = Math.max(0, 1 - k);
-          ctx.strokeStyle = e.color; ctx.lineWidth = Math.max(3, s * 2.5);
-          ctx.beginPath();
-          ctx.arc(ox + P(e.x), oy + P(e.y), P(e.r * (0.7 + k * 0.3)), a - e.spread / 2 + k * 0.4, a + e.spread / 2 * (k * 1.2 - 0.2));
-          ctx.stroke();
+          ctx.strokeStyle = e.color; ctx.lineWidth = Math.max(3, Tw * 0.05); ctx.lineCap = 'round';
+          ctx.save(); ctx.translate(this.ex(e.x), this.ey(e.y)); ctx.scale(1, 0.5);
+          ctx.beginPath(); ctx.arc(0, 0, e.r * Tw * 0.5 * (0.7 + k * 0.3), a - e.spread / 2 + k * 0.4, a + e.spread / 2 * (k * 1.2 - 0.2)); ctx.stroke();
+          ctx.restore();
           ctx.globalAlpha = 1;
           break;
         }
@@ -917,11 +1105,22 @@ export class RoomView {
     }
     return this.darkCanvas;
   }
+  private vig?: HTMLCanvasElement;
+  private vignette(W: number, H: number) {
+    if (!this.vig || this.vig.width !== W || this.vig.height !== H) {
+      this.vig = document.createElement('canvas'); this.vig.width = W; this.vig.height = H;
+      const g = this.vig.getContext('2d')!;
+      const gr = g.createRadialGradient(W / 2, H / 2, Math.min(W, H) * 0.35, W / 2, H / 2, Math.hypot(W, H) * 0.6);
+      gr.addColorStop(0, 'rgba(0,0,0,0)'); gr.addColorStop(1, 'rgba(0,0,0,0.45)');
+      g.fillStyle = gr; g.fillRect(0, 0, W, H);
+    }
+    return this.vig;
+  }
 
   private tints = new Map<CanvasImageSource, Map<string, HTMLCanvasElement>>();
   private tinted(img: HTMLCanvasElement, how: string) {
     let m = this.tints.get(img);
-    if (!m) { m = new Map(); this.tints.set(img, m); }
+    if (!m) { m = new Map(); this.tints.set(img, m); if (this.tints.size > 600) this.tints.clear(); }
     let c = m.get(how);
     if (!c) {
       c = document.createElement('canvas'); c.width = img.width; c.height = img.height;
@@ -936,27 +1135,33 @@ export class RoomView {
     return c;
   }
 
-  private shadow(x: number, y: number, r: number) {
-    const c = this.ctx;
-    c.fillStyle = 'rgba(0,0,0,0.25)';
-    c.beginPath(); c.ellipse(x, y, r, r * 0.4, 0, 0, Math.PI * 2); c.fill();
+  /** Draw a cached sprite at its foot point, with optional flip, squash, tilt, grow and tint. */
+  private drawC(c: { cv: HTMLCanvasElement; ax: number; ay: number }, x: number, y: number, o: { flip?: boolean; squash?: number; tilt?: number; scale?: number; tint?: string; alpha?: number } = {}) {
+    const ctx = this.ctx, sq = o.squash ?? 1, sc = o.scale ?? 1;
+    if ((o.alpha ?? 1) <= 0) return;
+    const img = o.tint ? this.tinted(c.cv, o.tint) : c.cv;
+    if (!o.flip && sq === 1 && !o.tilt && sc === 1 && (o.alpha ?? 1) === 1) { ctx.drawImage(img, Math.round(x - c.ax), Math.round(y - c.ay)); return; }
+    ctx.save();
+    ctx.globalAlpha *= o.alpha ?? 1;
+    ctx.translate(x, y);
+    if (o.tilt) ctx.rotate(o.tilt);
+    ctx.scale((o.flip ? -1 : 1) * sc / sq, sc * sq);
+    ctx.drawImage(img, -c.ax, -c.ay);
+    ctx.restore();
   }
-  private sprite(img: HTMLCanvasElement, cx: number, top: number, size: number, flip: boolean, squash = 1, tint = '', tilt = 0) {
+  private shadow(x: number, y: number, r: number, a = 0.3) {
     const c = this.ctx;
-    c.save();
-    c.translate(cx, top + size);
-    if (tilt) c.rotate(tilt);
-    c.scale(flip ? -1 / squash : 1 / squash, squash);
-    c.drawImage(tint ? this.tinted(img, tint) : img, -size / 2, -size, size, size);
-    c.restore();
+    const g = c.createRadialGradient(x, y, 0, x, y, r);
+    g.addColorStop(0, `rgba(0,0,0,${a})`); g.addColorStop(1, 'rgba(0,0,0,0)');
+    c.fillStyle = g; c.beginPath(); c.ellipse(x, y, r, r * 0.5, 0, 0, Math.PI * 2); c.fill();
   }
   private bar(x: number, y: number, w: number, f: number) {
-    const c = this.ctx, h = Math.max(3, this.scale * 1.2);
-    c.fillStyle = 'rgba(20,12,30,0.8)'; c.fillRect(x - w / 2 - 1, y - 1, w + 2, h + 2);
-    c.fillStyle = f > 0.5 ? '#6fdc6a' : f > 0.25 ? '#f6c94c' : '#ff6b6b'; c.fillRect(x - w / 2, y, w * Math.max(0, f), h);
+    const c = this.ctx, h = Math.max(4, this.T * 0.04);
+    c.fillStyle = 'rgba(20,12,30,0.85)'; c.beginPath(); c.roundRect(x - w / 2 - 2, y - 2, w + 4, h + 4, h); c.fill();
+    c.fillStyle = f > 0.5 ? '#6fdc6a' : f > 0.25 ? '#f6c94c' : '#ff6b6b'; c.beginPath(); c.roundRect(x - w / 2, y, w * Math.max(0, f), h, h / 2); c.fill();
   }
   private pips(x: number, y: number, hp: number, max: number) {
-    const c = this.ctx, r = Math.max(2, this.scale * 0.9), gap = r * 2.6;
+    const c = this.ctx, r = Math.max(3, this.T * 0.022), gap = r * 2.6;
     for (let i = 0; i < max; i++) {
       c.fillStyle = i < hp ? '#ff6b6b' : 'rgba(255,255,255,0.25)';
       c.beginPath(); c.arc(x + (i - (max - 1) / 2) * gap, y, r, 0, Math.PI * 2); c.fill();
@@ -964,19 +1169,21 @@ export class RoomView {
   }
   private label(text: string, x: number, y: number, color: string, big = 1) {
     const c = this.ctx;
-    const px = Math.max(10, Math.round(this.scale * 4.2 * big));
-    c.font = `800 ${px}px ui-rounded, system-ui, sans-serif`;
+    const px = Math.max(12, Math.round(this.T * 0.17 * big));
+    c.font = `800 ${px}px ui-rounded, "Nunito", system-ui, sans-serif`;
     c.textAlign = 'center'; c.textBaseline = 'bottom';
     y = Math.max(px + 2, y);
-    c.lineWidth = Math.max(2, px / 4); c.strokeStyle = 'rgba(20,12,30,0.9)';
+    c.lineJoin = 'round';
+    c.lineWidth = Math.max(3, px / 4.5); c.strokeStyle = 'rgba(20,12,30,0.9)';
     c.strokeText(text, x, y); c.fillStyle = color; c.fillText(text, x, y);
   }
   private bubble(text: string, x: number, y: number) {
     const c = this.ctx;
-    const px = Math.max(11, Math.round(this.scale * 4.5));
-    c.font = `800 ${px}px ui-rounded, system-ui, sans-serif`;
+    const px = Math.max(12, Math.round(this.T * 0.17));
+    c.font = `800 ${px}px ui-rounded, "Nunito", system-ui, sans-serif`;
     const w = c.measureText(text).width + px, h = px * 1.5;
     y = Math.max(h + 4, y);
+    c.fillStyle = 'rgba(0,0,0,0.25)'; c.beginPath(); c.roundRect(x - w / 2 + 3, y - h + 4, w, h, px / 2); c.fill();
     c.fillStyle = '#ffffff';
     c.beginPath(); c.roundRect(x - w / 2, y - h, w, h, px / 2); c.fill();
     c.beginPath(); c.moveTo(x - px / 3, y); c.lineTo(x, y + px / 2); c.lineTo(x + px / 3, y); c.fill();

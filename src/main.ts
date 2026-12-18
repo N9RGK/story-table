@@ -33,7 +33,7 @@ const app = document.getElementById('app')!;
 let cleanup: (() => void)[] = [];
 function screen(...kids: Kids) {
   for (const f of cleanup.splice(0)) f();
-  document.body.classList.remove('playing');
+  document.body.classList.remove('playing', 'gm-wide');
   setGmMode(false);
   app.replaceChildren(h('div', { class: 'screen' }, ...kids));
   window.scrollTo(0, 0);
@@ -593,19 +593,23 @@ async function gmTable(opts: { table: string; gm: string; max: number; public: b
     h('div', { class: 'topbar' }, status, h('span', { class: 'topbar-btns' }, audioButton(),
       h('button', { class: 'tiny', onclick: () => { if (confirm('Close the table for everyone?')) close(); } }, 'Close table'))),
     h('h1', {}, opts.table),
-    h('p', { class: 'muted center' }, 'Table code'),
-    codeBox,
-    party,
-    h('form', { class: 'say-row', onsubmit: (e: Event) => { e.preventDefault(); if (say.value.trim()) { session.say(say.value); say.value = ''; } } },
-      say, h('button', { class: 'btn' }, 'Say')),
-    questPanel,
-    dicePanel,
-    rewards,
-    sceneBar,
-    stage,
-    rooms,
-    h('div', { class: 'gm-controls' }, begin, h('label', { class: 'check' }, open, ' Let new heroes join')),
+    h('div', { class: 'gm-layout' },
+      h('div', { class: 'gm-main' },
+        stage,
+        sceneBar,
+        h('form', { class: 'say-row', onsubmit: (e: Event) => { e.preventDefault(); if (say.value.trim()) { session.say(say.value); say.value = ''; } } },
+          say, h('button', { class: 'btn' }, 'Say')),
+        rooms),
+      h('div', { class: 'gm-side' },
+        h('p', { class: 'muted center' }, 'Table code'),
+        codeBox,
+        party,
+        h('div', { class: 'gm-controls' }, begin, h('label', { class: 'check' }, open, ' Let new heroes join')),
+        questPanel,
+        dicePanel,
+        rewards)),
   );
+  document.body.classList.add('gm-wide');
   cleanup.push(() => { endView(); gmOverlay.dispose(); if (!stopped) session.stop(); });
   setGmMode(true);
 

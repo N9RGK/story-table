@@ -1,3 +1,4 @@
+import { portrait as hdPortrait } from './hd';
 // Placeholder hero sprites, drawn as 16x16 pixel art from simple shapes plus an outline pass.
 // Built from parts (body, head, class gear) the same way the paper-doll monsters will be.
 
@@ -161,21 +162,5 @@ export function heroSprite(cls: HeroClass, color: HeroColor, gear: Gear = {}, fr
 
 /** A canvas element showing a bouncing hero at `scale`x, for HTML screens. */
 export function heroPortrait(cls: HeroClass, color: HeroColor, scale = 5, phase = Math.random() * 6, gear: Gear = {}, kind: HeroKind = 'human'): HTMLCanvasElement {
-  const cv = document.createElement('canvas');
-  cv.width = N * scale; cv.height = (N + 2) * scale;
-  cv.className = 'portrait';
-  const ctx = cv.getContext('2d')!;
-  ctx.imageSmoothingEnabled = false;
-  const src0 = heroSprite(cls, color, gear, 0, kind), src1 = heroSprite(cls, color, gear, 1, kind);
-  const draw = (t: number) => {
-    if (!cv.isConnected && t > 1000) return;              // stop when removed from the page
-    const bob = Math.round((Math.sin(t / 220 + phase) + 1) * 0.5) ;  // 0 or 1 pixel: a chunky retro hop
-    ctx.clearRect(0, 0, cv.width, cv.height);
-    ctx.fillStyle = 'rgba(0,0,0,.18)';
-    ctx.fillRect(4 * scale, (N + 0.5) * scale, 8 * scale, scale);
-    ctx.drawImage(Math.floor(t / 300) % 2 ? src1 : src0, 0, (1 - bob) * scale, N * scale, N * scale);
-    requestAnimationFrame(draw);
-  };
-  requestAnimationFrame(draw);
-  return cv;
+  return hdPortrait({ cls, color, kind, gear }, N * scale, (N + 2) * scale, phase);
 }
