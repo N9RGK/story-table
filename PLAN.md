@@ -662,7 +662,7 @@ renderer as a fallback for tablets and slow machines.
 | A2 | **Materials** | Thinner, coloured outlines; floors and walls get texture (worn flagstones, mortar, cracks, moss, damp, packed dirt, roots) generated at load or from licensed texture sets, with per-tile variation so nothing repeats; muted, natural palette with colour saved for heroes, loot and magic |
 | A3 | **Set dressing** | Decals and clutter that make places feel lived in: cobwebs, bones, broken crates, chains, banners, scorch marks, drips, glowing mushrooms, dust in the light; the new obstacles (rocks, rubble, holes, chasms) drawn to the same standard |
 | A4 | **Effects** | A particle system with additive glow, bloom on bright things, proper fire, frost, lightning, smoke, sparks and hit flashes; screen shake and hit-stop tuned; spell effects that light up the room |
-| A5 | **Pipeline decision (spike)** | Prototype the same room two ways and pick: (a) **pre-rendered sprites** from 3D models rendered headless in Blender to 8-direction sprite sheets at 2 or 3 resolutions (Diablo II style), or (b) **real-time 3D** with WebGL (e.g. three.js) and a fixed isometric camera (Diablo III/IV style). Compare looks, speed, download size, and how easy it is to add new monsters and gear |
+| A5 | **Pipeline decision (spike), Ragnarok-style** | Prototype the same room two ways and pick: (a) **pre-rendered sprites** from 3D models rendered headless in Blender to 8-direction sprite sheets at 2 or 3 resolutions (Diablo II style), or (b) **real-time 3D** with WebGL (e.g. three.js) and a fixed isometric camera (Diablo III/IV style). Compare looks, speed, download size, and how easy it is to add new monsters and gear |
 | A6 | **Characters** | Polished chibi heroes (faces, hair, layered clothes, shading, as above), 8 facing directions, proper walk, run, attack, cast, hurt, knocked-out and emote animations; gear shows on the body (hats, capes, pads, shoes, weapons) through attachment points; kinds (elf, orc, dragonkin, halfling, mermaid) as body variants |
 | A7 | **Monsters** | The same treatment for monsters, starting with the ones in the playtest campaign (kobolds, goblins, skeletons, slimes, rats, bats, mimic), then the wider list (section 6b). Ties into the paper-doll library (section 5a) |
 | A8 | **Interface** | Menus, cards, dice, loot reveal and HUD restyled to match: carved and gilded frames, parchment, item art instead of emoji |
@@ -671,8 +671,19 @@ renderer as a fallback for tablets and slow machines.
 and KayKit, to be checked one by one), commissioned work, or generated and then cleaned up by hand.
 Every asset gets a licence note in the repo. No ripped or look-alike art from existing games.
 
-**Open question:** which of the reference games above is closest to what you picture? The answer decides A5
-(chibi sprites drawn in code, pre-rendered 3D chibi models, or real-time 3D).
+**Decided (2026-12-18): closest to Ragnarok Online.** That sets the direction for A5:
+- **Characters and monsters stay 2D sprites**, chibi, hand-painted look, shown in 8 directions (front,
+  back, sides and diagonals) with Ragnarok-style poses: idle bob, walk, attack, cast, hit, sit, emotes.
+  They're drawn at HD and 4K sizes, so no pixel look. Gear and hats layer on as separate sprite parts
+  (Ragnarok's headgear is a good model: silly hats are part of the fun there too).
+- **Places become textured 3D-looking diorama scenes:** soft painted textures on floors and walls, real
+  height (steps, ledges, chasms), lit by the scene's lights. A5 now picks between: (a) keep the 2D
+  isometric renderer and paint the environment with lit textures, or (b) a WebGL 3D environment with the 2D
+  character sprites standing in it as billboards (this is exactly how Ragnarok does it, and it allows a
+  gently rotating or zooming camera later).
+- **Where character sprites come from:** drawn in code (today's method, upgraded), or painted sheets from
+  an artist or an image model and cleaned up, or rendered from 3D chibi models with a painted shader.
+  Try one hero (the warrior) all three ways before committing.
 
 ## 12. Open questions (need answers before or during milestone 1)
 
