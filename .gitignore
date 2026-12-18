@@ -3,3 +3,4 @@ dist/
 test/.out/
 *.zip
 release/
+soak-out/

@@ -6,13 +6,15 @@
     "build": "node build.mjs",
     "test": "node test/run.mjs",
     "playtest": "node tools/playtest.mjs",
-    "release": "node tools/release.mjs"
+    "release": "node tools/release.mjs",
+    "soak": "node tools/soak.mjs"
   },
   "keywords": [],
   "author": "Dan Julicher",
   "license": "MIT",
   "devDependencies": {
     "esbuild": "^0.28.2",
+    "playwright-core": "^1.66.1",
     "typescript": "^7.1.2",
     "ws": "^8.23.3"
   },

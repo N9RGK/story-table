@@ -1,0 +1,25 @@
+# Run the robot soak test on GitHub's machines: Actions > Soak > Run workflow.
+name: Soak
+on:
+  workflow_dispatch:
+    inputs:
+      kids: { description: 'Bot kids', default: '4' }
+      minutes: { description: 'Minutes', default: '10' }
+jobs:
+  soak:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: git clone --depth 1 https://github.com/n9wxu/julicher-games ../julicher-games
+      - run: npm run soak -- --kids ${{ inputs.kids }} --minutes ${{ inputs.minutes }} --chaos
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: soak-report
+          path: soak-out/

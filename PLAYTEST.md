@@ -1,5 +1,26 @@
 # Playtesting Story Table
 
+## 0. Automated soak test (robots play, about 10 minutes, no people needed)
+
+```sh
+npm run soak                                   # bot GM + 4 bot kids in headless Chrome, 10 minutes, local relay
+npm run soak -- --kids 6 --minutes 30 --chaos  # kids randomly reload or lose the network and come back
+npm run soak -- --headed                       # watch the browsers play
+npm run soak -- --url https://games.julicher.net/play/story-table/   # against the live site
+```
+
+A bot GM opens a table and runs dungeons forever: it sends the party on at every door or stairs, sometimes
+changes what's next, gives XP, and plays a preset room between dungeons. Bot kids join, hunt monsters, smash
+things, head for the way on, emote and level up. Every 5 seconds the script checks that every kid is in the
+same place as the GM, built the identical map, is getting about 20 updates a second, and has no errors.
+It writes `soak-out/report.md` with a timeline and a screenshot of every player, and exits with an error if
+anything went wrong. (Frame rates in the report are low because many browsers share one computer.)
+
+**On real devices:** add `?bot=gm&kids=3` to the game's address on one computer, and `?bot=kid` on the
+others (they join the newest table; or `?bot=kid&code=ABCDEF`). Each shows a green stats box in the corner
+(it turns red if updates stop or an error happens). A real player can add `?stats` to see the same box.
+Mix them: you as the real GM with `?stats`, and bot kids on spare computers, to fill the table.
+
 ## 1. Quick local stability check (before every release, about 30 minutes)
 
 Two or three computers on the same Wi-Fi. On one of them, in this repo: `npm run playtest`, then open the

@@ -4,7 +4,7 @@
 // All the juice lives here: coin fountains, poofs, BONK!s, ghosts, banners and the end-of-room tally.
 
 import type { Room } from '../game/room';
-import { T } from '../game/room';
+import { T, solidAt } from '../game/room';
 import {
   Input, Snapshot, SimEvent, stepHero, ABILITIES, EMOTES, SIM_KINDS, PROJ_KINDS, HF, MF, HeroState, YOINK, BREATH, KIND_PERKS,
 } from '../game/sim';
@@ -68,6 +68,7 @@ export class RoomView {
     onInput?: (inp: Input) => void;
     shared?: boolean;
     steal?: boolean;                         // the table allows pickpocketing (thief's third button)
+    autopilot?: boolean;                     // test bots: the hero plays by itself (?bot=kid)
   }) {
     this.el = document.createElement('div');
     this.el.className = 'room-view';
@@ -548,6 +549,95 @@ export class RoomView {
     });
   }
 
+  // ---- autopilot for test bots: hunt monsters, smash things, head for the way on, wander when stuck
+
+  private auto = { target: null as null | { x: number; y: number }, key: '', path: [] as number[], pathAt: 0, lastX: 0, lastY: 0, stuckAt: 0, pressAt: 0, emoteAt: 0, wander: 0,
+    ignore: new Map<string, number>() };
+  private autoInput(now: number): Input {
+    const c = this.counter, a = this.auto, me = this.me, room = this.room, s = this.snaps[this.snaps.length - 1]?.s;
+    const out: Input = { mx: 0, my: 0, a: [...c.a], e: [c.e[0], c.e[1]] };
+    if (!me || !s) return out;
+    const { w } = room;
+    // stuck? pick somewhere random for a few seconds
+    if (Math.hypot(me.x - a.lastX, me.y - a.lastY) > 0.3) { a.lastX = me.x; a.lastY = me.y; a.stuckAt = now; }
+    if (now - a.stuckAt > 2500) {                       // stuck: give up on that target for a while, wander a bit
+      if (a.key) a.ignore.set(a.key, now + 25000);
+      a.wander = now + 2000; a.stuckAt = now; a.pathAt = 0;
+    }
+    const skip = (k: string) => (a.ignore.get(k) || 0) > now;
+    if (now > a.pathAt) {
+      a.pathAt = now + 400;
+      const mine = s.h.find(h => h[0] === this.opts.myHeroId);
+      const ghost = !!mine && !!(mine[4] & HF.ghost);
+      let goal: { x: number; y: number } | null = null, near = 99, key = '';
+      if (ghost) {                                                   // ghosts go to a living friend
+        for (const h of s.h) if (h[0] !== this.opts.myHeroId && !(h[4] & HF.ghost)) { const d = Math.hypot(h[1] / 100 - me.x, h[2] / 100 - me.y); if (d < near) { near = d; goal = { x: h[1] / 100, y: h[2] / 100 }; } }
+      } else if (now > a.wander) {
+        for (const m of s.m) {                                       // the nearest monster that's awake or close
+          if (m[6] <= 0 || (m[5] & MF.disguised) || skip('m' + m[0])) continue;
+          const d = Math.hypot(m[2] / 100 - me.x, m[3] / 100 - me.y);
+          if (d < near && d < 12) { near = d; goal = { x: m[2] / 100, y: m[3] / 100 }; key = 'm' + m[0]; }
+        }
+        if (!goal) room.props.forEach((p, i) => {                    // otherwise something to smash (or a chest)
+          if (s.g.includes(i) || s.c.includes(i) || p.kind === 'torch' || p.kind === 'campfire' || p.kind === 'mushroom' || skip('p' + i)) return;
+          const d = Math.hypot(p.x - me.x, p.y - me.y);
+          if (d < near && d < 10) { near = d; goal = { x: p.x, y: p.y }; key = 'p' + i; }
+        });
+        if (!goal && room.exit) goal = { x: room.exit.x + 0.5, y: room.exit.y + 0.5 };
+        if (!goal && room.gate && !s.z.o) for (const p of room.plates) { goal = { x: p.x + 0.5, y: p.y + 0.5 }; break; }
+      }
+      if (!goal) {                                                    // wander
+        for (let t = 0; t < 30 && !goal; t++) { const x = Math.floor(Math.random() * w), y = Math.floor(Math.random() * room.h); if (!solidAt(room, x + 0.5, y + 0.5)) goal = { x: x + 0.5, y: y + 0.5 }; }
+      }
+      a.target = goal; a.key = key;
+      a.path = goal ? this.findPath(me.x, me.y, goal.x, goal.y) : [];
+      if (goal && key && (!a.path.length && Math.hypot(goal.x - me.x, goal.y - me.y) > 1.5 || a.path.length > 40)) {   // can't get there (or too far round): skip it
+        a.ignore.set(key, now + 25000); a.pathAt = 0;
+      }
+    }
+    // follow the path, then the target itself
+    let tx = a.target?.x, ty = a.target?.y;
+    while (a.path.length) {
+      const i = a.path[0], px = i % w + 0.5, py = Math.floor(i / w) + 0.5;
+      if (Math.hypot(px - me.x, py - me.y) < 0.45 && a.path.length > 1) { a.path.shift(); continue; }
+      tx = px; ty = py; break;
+    }
+    if (tx !== undefined && ty !== undefined) {
+      const dx = tx - me.x, dy = ty - me.y, d = Math.hypot(dx, dy);
+      if (d > 0.35) { out.mx = dx / d; out.my = dy / d; }
+    }
+    // swing at things in reach; now and then use other powers and emote
+    const reach = a.target ? Math.hypot(a.target.x - me.x, a.target.y - me.y) : 99;
+    if (now > a.pressAt && (reach < 1.6 || Math.random() < 0.04)) {
+      a.pressAt = now + 350 + Math.random() * 300;
+      const b = Math.random() < 0.75 ? 0 : 1 + Math.floor(Math.random() * 5);
+      this.press(b); out.a = [...c.a];
+    }
+    if (now > a.emoteAt) { a.emoteAt = now + 15000 + Math.random() * 20000; if (a.emoteAt - now > 0 && Math.random() < 0.6) { this.emote(Math.floor(Math.random() * 4)); out.e = [c.e[0], c.e[1]]; } }
+    return out;
+  }
+  /** Shortest walk over tiles (breadth-first); returns tile indices from here to there. */
+  private findPath(x0: number, y0: number, x1: number, y1: number): number[] {
+    const { w, h } = this.room, N = w * h;
+    const from = Math.floor(y0) * w + Math.floor(x0), to = Math.floor(y1) * w + Math.floor(x1);
+    const prev = new Int32Array(N).fill(-1); prev[from] = from;
+    const q = [from];
+    for (let qi = 0; qi < q.length; qi++) {
+      const i = q[qi]; if (i === to) break;
+      const x = i % w, y = (i / w) | 0;
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const nx = x + dx, ny = y + dy, j = ny * w + nx;
+        if (nx < 0 || ny < 0 || nx >= w || ny >= h || prev[j] >= 0) continue;
+        if (j !== to && solidAt(this.room, nx + 0.5, ny + 0.5)) continue;
+        prev[j] = i; q.push(j);
+      }
+    }
+    if (prev[to] < 0) return [];
+    const path: number[] = [];
+    for (let i = to; i !== from; i = prev[i]) path.push(i);
+    return path.reverse();
+  }
+
   private readInput(): Input {
     let mx = 0, my = 0;
     const k = this.keys;
@@ -608,7 +698,7 @@ export class RoomView {
     const dt = Math.min(0.1, (now - this.last) / 1000);
     this.last = now;
     if (this.opts.myHeroId) {
-      const input = this.readInput();
+      const input = this.opts.autopilot ? this.autoInput(now) : this.readInput();
       this.opts.onInput?.(input);
       const f = this.myState?.flags || 0;
       if (this.me && !(f & (HF.frozen | HF.ash))) {

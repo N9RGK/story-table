@@ -23,6 +23,7 @@ npm ci
 npm run build          # dist/ (protocol "dev", not minified)
 npm test               # needs the relay running: (cd ../julicher-games/relay && npm install && node server.mjs)
 npm run playtest       # builds, starts the relay and preview server, prints LAN addresses to open
+npm run soak           # robots play for 10 minutes and check everyone stays in sync (see PLAYTEST.md)
 ```
 
 CI (`.github/workflows/ci.yml`) type-checks, builds and runs every test, including real network sessions
@@ -44,12 +45,13 @@ through a relay, on each push and pull request.
 | `src/audio/audio.ts` | Speech (browser voices) and synthesized sound effects |
 | `web/index.html` | The page and all CSS |
 | `test/` | Test suites (`npm test`) |
-| `tools/playtest.mjs`, `tools/release.mjs`, `tools/shot/` | Local playtest, release builder, screenshot harness |
+| `tools/playtest.mjs`, `tools/release.mjs`, `tools/soak.mjs`, `tools/shot/` | Local playtest, release builder, robot soak test, screenshot harness |
+| `src/play/bot.ts` | Test bots (`?bot=gm`, `?bot=kid`) and the stats box (`?stats`); the kid autopilot is in `view.ts` |
 | `site/story-table.jpg` | The picture on games.julicher.net |
 
 ## Releasing a new version
 
-1. Make sure `main` is green in CI and you've done the quick checks in PLAYTEST.md.
+1. Make sure `main` is green in CI, `npm run soak -- --chaos` passes, and you've done the quick checks in PLAYTEST.md.
 2. Decide if the **relay protocol** changes (below). If it does, bump `storyTable.protocol` in `package.json`.
 3. Bump `version` in `package.json`, commit, then tag and push:
    ```sh
