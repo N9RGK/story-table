@@ -405,6 +405,40 @@ and nothing needs reading to play:
   e.g. the evil wizard's laugh.
 
 
+## 6e. More heroes: classes and kinds (ideas from the 2026-12-17 call)
+
+Every class must play and look clearly different: no "fighter, warrior and guard" that all feel the same.
+Each gets a strong role, a silhouette you can tell apart at a glance, 2 to 4 buttons, and its own idle
+antics and level-up flourish.
+
+- **Already built:** Warrior, Ranger (with hawk), Healer, Wizard.
+- **Paladin:** the Warrior's opposite in feel: extra big, extra brash, extra SHINY. Gleaming armour, a
+  booming voice, a heroic pose button that rallies friends (small shield for everyone nearby), a holy
+  smite. Never sneaks.
+- **Barbarian:** a **Berserk** button: they hulk up, go red and steaming, huge and extra strong for a few
+  seconds... then shrink into a scrawny, puffing little guy who's weak for a while.
+- **Thief / rogue:** sneaking, picking locks, finding traps, a smoke-puff vanish. Stealing from people is
+  a **GM-controlled option**: off for little kids, on for older ones (with consequences: guards, grumpy
+  shopkeepers, karma).
+- **Kinds (ancestry), separate from class, each with a small perk and lots of personality:**
+  - **Halfling:** small and clever, a bonus on puzzles; secrets glow faintly for them (or they get a
+    **Find secret** button). Idle: pulls a ring out of their pocket, fiddles with it, now and then puts it
+    on and vanishes, then pops back. (Just an idle gag, not an item they keep.)
+  - **Elf:** pointy ears, sharp eyes, graceful; spots hidden things a little sooner.
+  - **Orc:** big and tusky; townsfolk NPCs cower and hide until the orc steps away (and warm up as they
+    get to know them). Strong, a bit clumsy.
+  - **Dragonkin:** scaly, with a fire-breath button (and accidental sneezes of smoke).
+  - **Silly options the GM can allow or not:** e.g. a **mermaid** who has to flop around everywhere on
+    land (very slow, very funny, great in water rooms).
+- **Unlocks:** some advanced classes and kinds (Dragonkin, Barbarian...) can be unlocked by getting a
+  hero to level 5, to give kids something to aim for. To tune in playtesting.
+- **The GM decides what's allowed:** on "Open a table", the GM ticks which classes and kinds are
+  available this session (e.g. no thieves, no mermaids), and can turn on "older kids" options.
+- **Idle "bored" animations for everyone:** when a hero stands still for a while they do something
+  silly, by class and kind: the wizard pulls a rabbit out of their hat, the warrior polishes their sword
+  and admires their reflection, the ranger's hawk steals their snack, the healer picks a flower, the
+  barbarian flexes, the halfling plays with that ring, the dragonkin sneezes smoke rings.
+
 ## 7. Play scenes on the kids' devices
 
 1. **Lobby:** enter the code the GM reads out, pick or make a character.
@@ -584,6 +618,7 @@ while the GM's device reconnects, and loses anything that happened in between. P
 | 1 ✅ | **One room, hand-written** | A room card in JSON becomes a tile map; 2+ kids run around in it, host-authoritative |
 | 2 ✅ | **Fighting and smashing** | Sword, fireball, bow, heal; kobolds chase and attack; hearts, knock-outs (cheering ghosts), room cleared; breakable barrels and crates with coin fountains (auto-collect, shared loot option, smash points); emotes (wave, cheer, dance, jump) |
 | 2b ✅ | **Levels, gear, hats, pets** | Automatic experience plus GM awards, shiny level-up and upgrade picks; visible gear slots (capes, shoulder pads...), silly hats with small effects; the Ranger's hawk and a few pets |
+| 2h | **More heroes** | Paladin, Barbarian (berserk), Thief (GM toggle); kinds: halfling, elf, orc, dragonkin, (mermaid); GM chooses allowed classes; level-5 unlocks; idle antics |
 | 2g | **Host handoff** | GM role separate from host; warm deputy with periodic saves; planned and unplanned handoff; GM key to reclaim; ask the relay for host resume |
 | 2f ✅ | **Challenges and dice** | Story challenges with turns, spotlight and on-screen dice; "Try anything" uses the same dice |
 | 2e ✅ | **Voice and sound** | Spoken text everywhere (browser speech), sound effects, monster barks, per-device voice settings |
