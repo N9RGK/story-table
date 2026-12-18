@@ -86,7 +86,19 @@
     padding: 12px 18px; border-radius: var(--r); box-shadow: 0 6px 20px rgba(0,0,0,.4); max-width: 90vw; z-index: 10; animation: pop .2s; }
   .room-view { position: relative; width: 100%; height: 62vh; min-height: 280px; border-radius: var(--r); overflow: hidden;
     touch-action: none; user-select: none; -webkit-user-select: none; background: #1b1428; }
+  [hidden] { display: none !important; }
   .room-view canvas { display: block; }
+  .room-view canvas.minimap { position: absolute; top: 52px; right: 12px; z-index: 1; pointer-events: none; opacity: 0.92;
+    background: rgba(12,8,20,0.55); border-radius: 12px; padding: 6px; box-sizing: content-box; }
+  .dungeon-bar { background: var(--card); border-radius: var(--r); padding: 12px 14px; display: flex; flex-direction: column; gap: 10px; border: 2px solid transparent; }
+  .dungeon-bar.ready { border-color: #ffd34d; box-shadow: 0 0 0 4px rgba(255,211,77,.18); animation: pop .3s; }
+  .dungeon-steps { display: flex; flex-wrap: wrap; gap: 6px; }
+  .dstep { font-size: 13px; padding: 4px 10px; border-radius: 999px; background: rgba(255,255,255,.06); color: var(--muted); }
+  .dstep.done { opacity: .6; }
+  .dstep.now { background: #ffd34d; color: #2b2140; font-weight: 800; }
+  .dungeon-next { display: flex; flex-direction: column; gap: 8px; }
+  .dungeon-plan { margin: 4px 0 0; padding-left: 22px; line-height: 1.7; }
+  .btn.big { font-size: 18px; padding: 14px 18px; }
   /* The GM on a big monitor: the map large on the left, the controls in a column on the right. */
   body.gm-wide #app { max-width: min(2400px, 98vw); }
   .gm-layout { display: grid; gap: 16px; grid-template-columns: 1fr; }

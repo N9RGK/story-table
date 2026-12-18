@@ -13,6 +13,7 @@ import { Meetpoint } from './meetpoint';
 import { Clock } from './clock';
 import { RoomCard, checkRoomCard } from '../game/cards';
 import { Room, buildRoom } from '../game/room';
+import { DungeonPlan, ChunkKind, respice } from '../game/dungeon';
 import { TableState, Diff, Roll, rollD20, succeeds, MAX_MISSES, checkTable } from '../game/challenge';
 import {
   HeroProgress, statsOf, levelForXp, xpForLevel, pendingPicks, upgradeChoices, giveItem, takeItem, wear, newProgress,
@@ -151,6 +152,7 @@ export class GmSession extends Emitter {
   /** Starts a room for everyone. Throws if the card is bad. */
   startScene(cardIn: unknown) {
     const card = checkRoomCard(cardIn);
+    if (this.world) this.bank();                 // moving straight on from another room: keep the gold
     const seed = Math.floor(Math.random() * 2 ** 31);
     this.scene = { card, seed };
     this.world = new World(buildRoom(card, seed), seed, { shared: this.opts.shared ?? true });
@@ -380,6 +382,31 @@ export class GmSession extends Emitter {
   clearQuest() { this.table.quest = null; this.sendTable(); }
 
   openGate() { this.world?.openGate(); }
+
+  // ---------------------------------------------------------------- dungeons: a run of chunks with breaks between
+
+  dungeon: { plan: DungeonPlan; index: number } | null = null;
+  /** Starts a dungeon plan at its first chunk. */
+  startDungeon(plan: DungeonPlan) {
+    this.dungeon = { plan, index: 0 };
+    this.startScene(plan.chunks[0].card);
+    this.emit('dungeon', this.dungeon);
+  }
+  /** At a break: change what's coming next (same place in the dungeon, a new kind of place). */
+  respiceNext(kind: ChunkKind, title?: string) {
+    const d = this.dungeon; if (!d || d.index + 1 >= d.plan.chunks.length) return;
+    d.plan = respice(d.plan, d.index + 1, kind, title);
+    this.emit('dungeon', d);
+  }
+  /** Through the door or down the stairs, into the next chunk. */
+  nextChunk() {
+    const d = this.dungeon; if (!d || d.index + 1 >= d.plan.chunks.length) return false;
+    d.index++;
+    this.startScene(d.plan.chunks[d.index].card);
+    this.emit('dungeon', d);
+    return true;
+  }
+  leaveDungeon() { this.dungeon = null; this.emit('dungeon', null); }
 
   endScene() {
     this.bank();

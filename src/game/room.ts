@@ -3,7 +3,8 @@
 
 import type { RoomCard, PropKind, MonsterKind, Side } from './cards';
 
-export const enum T { Floor = 0, Wall = 1, Door = 2, Gate = 3 }
+export const enum T { Floor = 0, Wall = 1, Door = 2, Gate = 3, Pit = 4, Rock = 5, Bridge = 6 }
+import { buildChunk } from './chunk';
 
 export interface Prop { kind: PropKind; x: number; y: number; solid: boolean; }
 export interface MonsterSpawn { kind: MonsterKind; boss: boolean; name?: string; x: number; y: number; }
@@ -26,6 +27,8 @@ export interface Room {
   keyProp: number;                 // index of the smashable prop hiding the key, or -1
   traps: { x: number; y: number }[];    // hidden click-uh-oh plates (tile corners)
   ambient: { kind: 'puddle' | 'hole'; x: number; y: number }[];   // little critters that peek out (cosmetic)
+  /** Dungeon chunks: the break at the far end. Standing on (x, y) tells the GM the party is ready to go on. */
+  exit?: { x: number; y: number; kind: 'door' | 'stairs'; door?: { x: number; y: number } };
 }
 
 export function rng(seed: number) {
@@ -39,9 +42,10 @@ export function rng(seed: number) {
   };
 }
 
-const SOLID_PROPS: Record<PropKind, boolean> = { chest: true, campfire: true, barrel: true, crate: true, pot: true, mushroom: false, bush: true, torch: false };
+export const SOLID_PROPS: Record<PropKind, boolean> = { chest: true, campfire: true, barrel: true, crate: true, pot: true, mushroom: false, bush: true, torch: false, rubble: true };
 
 export function buildRoom(card: RoomCard, seed: number): Room {
+  if (card.layout) return buildChunk(card, seed);
   const r = rng(seed);
   const [w, h] = card.size;
   const tiles = new Uint8Array(w * h);
@@ -238,11 +242,13 @@ export function buildRoom(card: RoomCard, seed: number): Room {
   return { card, w, h, tiles, props, monsters, spawns, deco, gate, plates, levers, blocks, keyProp, traps, ambient };
 }
 
-/** Is this point inside a solid tile or solid prop? */
-export function solidAt(room: Room, x: number, y: number): boolean {
+/** Is this point inside a solid tile or solid prop? Flying things (arrows, bats) pass over pits. */
+export function solidAt(room: Room, x: number, y: number, fly = false): boolean {
   const tx = Math.floor(x), ty = Math.floor(y);
   if (tx < 0 || ty < 0 || tx >= room.w || ty >= room.h) return true;
-  if (room.tiles[ty * room.w + tx] === T.Wall) return true;
+  const t = room.tiles[ty * room.w + tx];
+  if (t === T.Wall || t === T.Rock) return true;
+  if (t === T.Pit && !fly) return true;
   if (room.tiles[ty * room.w + tx] === T.Door) return true;   // doors are closed for now
   if (room.tiles[ty * room.w + tx] === T.Gate && !room.gateOpen) return true;
   for (const b of room.blocks) if (b.x === tx && b.y === ty) return true;

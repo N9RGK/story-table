@@ -3,11 +3,11 @@
 A silly tabletop adventure party game for games.julicher.net: the Game Master tells the story, the kids
 play it on their tablets. See [PLAN.md](PLAN.md) for the design and milestones.
 
-## Status: milestones 0, 1, 2, voice/sound, challenges/dice, levels/gear, quests/puzzles/traps, more heroes, and the isometric HD look done
+## Status: milestones 0, 1, 2, voice/sound, challenges/dice, levels/gear, quests/puzzles/traps, more heroes, the isometric HD look, and a first pass at procedural dungeons done
 
-The look: a Diablo-style isometric view drawn in code at full screen resolution (up to 4K), made for gaming PCs. Next up: whole procedurally generated dungeons (PLAN.md section 10a).
+The look: a Diablo-style isometric view drawn in code at full screen resolution (up to 4K), made for gaming PCs. Dungeons: the GM builds one (theme + length), the party explores big generated chunks with fog of war and a mini-map, and at each door or stairs the GM can change what's next (PLAN.md section 10a).
 
-Screenshots without a network: `node tools/shot/build.mjs`, serve `test/.out/shot/` and open `harness.html?room=3` (add `&night=1`, `&kid=1`).
+Screenshots without a network: `node tools/shot/build.mjs`, serve `test/.out/shot/` and open `harness.html?room=3` (add `&night=1`, `&kid=1`), or a dungeon chunk with `harness.html?chunk=chasm&theme=cave&seed=4`.
 
 - Browsable list of open tables (auto-refreshing), or join with a 6-letter code
 - Hero maker: name (with silly-name dice), 4 classes, 8 colours, saved on the device

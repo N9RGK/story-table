@@ -723,7 +723,7 @@ That sets the direction for A5:
 | 2d ✅ | **Quests, puzzles and traps** | Quest scroll and reminders; plates, levers, gates, blocks, keys; click-uh-oh traps (spikes, ice, lightning to ash pile), mimics; ambient critters |
 | 2c | **Combos and try anything** | Puddles, oil, ice and their reactions with fire and frost; the GM's "Try anything" dice roll |
 | 2i ✅ | **Isometric HD look** | Diablo-style isometric renderer at full resolution up to 4K, all-new drawn-in-code art for heroes, gear, monsters, props, walls and floors; torch light; camera follows the party; GM screen with a big map and a side panel |
-| 2j | **Procedural dungeons** | Mostly linear dungeons built from regular-size chunks with breaks (doors, stairs, bridges); the GM re-spices the next chunk at each break; big, irregular rooms with rocks, rubble, holes and chasms; fog of war and a mini-map (section 10a) |
+| 2j 🟡 | **Procedural dungeons** (first pass built 2026-12-18: chunks, breaks, re-spice, obstacles, fog, mini-map) | Mostly linear dungeons built from regular-size chunks with breaks (doors, stairs, bridges); the GM re-spices the next chunk at each break; big, irregular rooms with rocks, rubble, holes and chasms; fog of war and a mini-map (section 10a) |
 | A0–A8 | **Art upgrade** | Less cartoon, step by step: light and shadow, materials, set dressing, effects, 2D-vs-3D decision, characters, monsters, interface (section 11a) |
 | 2a | **Library foundations** | Paper-doll monster system (body types, parts, palettes, sizes), behaviour set, procedural room builder, first 3 tile themes and 10 monsters |
 | 3 | **GM console, no AI** | Card editor and library, confirm queue, push rooms, give items, pause/end scene |

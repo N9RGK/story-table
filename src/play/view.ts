@@ -80,6 +80,16 @@ export class RoomView {
       const c = counters.get(opts.myHeroId)!; while (c.a.length < 6) c.a.push(0);
       this.controls();
     }
+    if (!opts.myHeroId) {                    // the GM can drag the map to look around; double-click to follow the party again
+      let drag: { x: number; y: number; px: number; py: number } | null = null;
+      const k = () => this.cv.width / Math.max(1, this.cv.clientWidth);
+      this.cv.addEventListener('pointerdown', e => { drag = { x: e.clientX, y: e.clientY, px: this.pan.x, py: this.pan.y }; this.cv.setPointerCapture(e.pointerId); });
+      this.cv.addEventListener('pointermove', e => { if (drag) { this.pan.x = drag.px - (e.clientX - drag.x) * k(); this.pan.y = drag.py - (e.clientY - drag.y) * k(); } });
+      const end = () => { drag = null; };
+      this.cv.addEventListener('pointerup', end); this.cv.addEventListener('pointercancel', end);
+      this.cv.addEventListener('dblclick', () => { this.pan.x = 0; this.pan.y = 0; });
+      this.cv.title = 'Drag to look around · double-click to follow the party';
+    }
     const ro = new ResizeObserver(() => this.resize());
     ro.observe(this.el);
     this.disposers.push(() => ro.disconnect());
@@ -300,6 +310,14 @@ export class RoomView {
         return;
       }
       case 'locked': return;              // the GM's device checks pockets; a 'locked' moment comes back if there's no key
+      case 'exit': {
+        const ex = this.room.exit, who = this.member(e.id)?.name || 'Someone';
+        sfx('fanfare', 0.6, 1.3);
+        const what = ex?.kind === 'stairs' ? 'the stairs down' : 'the way on';
+        this.showBanner(`${who} found ${what}!`, this.opts.myHeroId ? 'The Game Master will say what\'s next...' : 'Say what\'s next, then send them through', 4000);
+        speak(`${who} found ${what}! Wait for the Game Master.`, Pri.Important);
+        return;
+      }
       case 'bounce': sfx('revive'); speak('Everyone bounces back! Try again!', Pri.Important); this.showBanner('Everyone bounces back!', 'Phew! Try again!', 2200); return;
       case 'cleared': sfx('fanfare'); this.showTally(Array.isArray(e.tally) ? e.tally : []); return;
     }
@@ -556,6 +574,7 @@ export class RoomView {
   private U = 77;                 // one E unit, in canvas pixels
   private ox = 0; private oy = 0; // where world (0, 0) lands on the canvas
   private cam?: { x: number; y: number };
+  private pan = { x: 0, y: 0 };
   private floorCache?: { cv: HTMLCanvasElement; key: string; x0: number; y0: number };
   private wallKind?: Uint8Array;  // 0 none, 1 back (cached), 2 pillar, 3 low front wall, 4 back door
   private faceX = new Map<string, { sx: number; face: number }>();
@@ -657,16 +676,25 @@ export class RoomView {
     const order: [number, number][] = [];
     for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) order.push([x, y]);
     order.sort((a, b) => a[0] + a[1] - (b[0] + b[1]));
+    const hole = (x: number, y: number) => { const t = this.tileAt(x, y); return t === T.Pit || t === T.Bridge; };
+    const ex = room.exit;
     for (const [x, y] of order) {                                 // the ground
       const t = this.tileAt(x, y), k = this.wallKind![y * w + x];
       if ((t === T.Wall || t === T.Door) && k === 0) continue;
       if (t === T.Wall && theme !== 'forest' && k !== 3) continue;
-      const p = at(x, y); blit(g, hd.floorTile(theme, room.deco[y * w + x], Tw), p.x, p.y);
+      const p = at(x, y);
+      if (t === T.Pit || t === T.Bridge) {
+        blit(g, hd.pit(theme, Tw, !hole(x, y - 1), !hole(x - 1, y)), p.x, p.y);
+        if (t === T.Bridge) blit(g, hd.bridge(Tw), p.x, p.y);
+        continue;
+      }
+      if (ex && ex.kind === 'stairs' && ex.x === x && ex.y === y) { blit(g, hd.stairs(theme, Tw), p.x, p.y); continue; }
+      blit(g, hd.floorTile(theme, room.deco[y * w + x], Tw), p.x, p.y);
     }
     // a soft dark edge where floor meets wall (ambient occlusion)
     g.save(); g.globalCompositeOperation = 'source-atop';
     for (const [x, y] of order) {
-      if (!this.open(x, y)) continue;
+      if (!this.open(x, y) || hole(x, y)) continue;
       const p = at(x + 0.5, y + 0.5);
       const near = [[-1, 0], [0, -1], [1, 0], [0, 1]].filter(([dx, dy]) => !this.open(x + dx, y + dy));
       for (const [dx, dy] of near) {
@@ -686,6 +714,7 @@ export class RoomView {
       else blit(g, hd.wallBlock(theme, room.deco[y * w + x], Tw, WH), p.x, p.y);
     }
     this.floorCache = { cv, key, x0, y0 };
+    this.makeFog();
     return this.floorCache;
   }
 
@@ -723,13 +752,15 @@ export class RoomView {
     const cam = this.camera(W, H, focus, dt);
     this.shake = Math.max(0, this.shake - dt);
     const sh = this.shake > 0 ? this.shake * Tw * 0.25 : 0;
-    this.ox = Math.round(W / 2 - cam.x + (Math.random() - 0.5) * sh);
-    this.oy = Math.round(H / 2 - cam.y + (Math.random() - 0.5) * sh);
+    this.ox = Math.round(W / 2 - cam.x - this.pan.x + (Math.random() - 0.5) * sh);
+    this.oy = Math.round(H / 2 - cam.y - this.pan.y + (Math.random() - 0.5) * sh);
     const theme = room.card.theme;
     const frame = Math.floor(now / 150);
 
     const fl = this.floorLayer();
     ctx.drawImage(fl.cv, this.ox - fl.x0, this.oy - fl.y0);
+    const w0 = room.w;
+    if (b) this.explore(b.heroes, fl);
 
     // Floor things: plates, traps, puddles and mouse holes.
     const heroAt = (x: number, y: number) => b?.heroes.some(h => !(h.flags & HF.ghost) && Math.floor((h.id === this.opts.myHeroId && this.me ? this.me : h).x) === x
@@ -752,7 +783,16 @@ export class RoomView {
       const cyc = ((now / 1000) + a.x * 3.7) % 9;
       const cx = this.sx(a.x + 0.5, a.y + 0.5), cy = this.sy(a.x + 0.5, a.y + 0.5);
       if (a.kind === 'puddle') blit(ctx, hd.puddle(Tw, cyc < 6 ? 0 : cyc < 6.4 ? 1 : cyc > 8.2 && cyc < 8.4 ? 3 : cyc < 8.6 ? 2 : 1), cx, cy);
-      else this.mouseHole(cx, cy, cyc > 5 && cyc < 7.5);
+      else this.mouseHole(this.sx(a.x + 0.5, a.y + 1), this.sy(a.x + 0.5, a.y + 1), cyc > 5 && cyc < 7.5);
+    }
+    if (room.exit && (!this.fogOn || this.explored?.[room.exit.y * w0 + room.exit.x])) {    // the way on: a soft pulsing glow
+      const cx = this.sx(room.exit.x + 0.5, room.exit.y + 0.5), cy = this.sy(room.exit.x + 0.5, room.exit.y + 0.5);
+      const pulse = 0.5 + 0.5 * Math.sin(now / 400);
+      ctx.save(); ctx.globalCompositeOperation = 'lighter';
+      const g = ctx.createRadialGradient(cx, cy, 0, cx, cy, Tw * 0.7);
+      g.addColorStop(0, `rgba(255,214,90,${0.25 + 0.2 * pulse})`); g.addColorStop(1, 'rgba(255,214,90,0)');
+      ctx.fillStyle = g; ctx.beginPath(); ctx.ellipse(cx, cy, Tw * 0.7, Tw * 0.35, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.restore();
     }
 
     // Everything that stands up, sorted back to front.
@@ -772,6 +812,8 @@ export class RoomView {
         else blit(ctx, hd.wallBlock(theme, room.deco[y * w + x], Tw, tall), px, py, false, a);
       } });
     }
+    for (let y = 0; y < room.h; y++) for (let x = 0; x < w; x++) if (room.tiles[y * w + x] === T.Rock)
+      list.push({ d: x + y + 1, draw: () => blit(ctx, hd.rock(theme, Tw, room.deco[y * w + x]), this.sx(x + 0.5, y + 0.5), this.sy(x + 0.5, y + 0.5)) });
     if (room.gate) { const g = room.gate; list.push({ d: g.x + g.y + 1, draw: () => blit(ctx, hd.gate(Tw, this.puzzle.o), this.sx(g.x + 0.5, g.y + 0.5), this.sy(g.x + 0.5, g.y + 0.5)) }); }
     room.props.forEach((p, i) => {
       if (b?.gone.has(i)) return;
@@ -824,6 +866,9 @@ export class RoomView {
     list.sort((p, q) => p.d - q.d).forEach(d => d.draw());
 
     this.lights(now, b?.projectiles || []);
+    if (this.fogOn && this.fog) ctx.drawImage(this.fog, 0, 0, this.fog.width, this.fog.height, this.ox - fl.x0, this.oy - fl.y0, fl.cv.width, fl.cv.height);
+    if (room.exit && (!this.fogOn || this.explored?.[room.exit.y * w0 + room.exit.x]) && this.opts.myHeroId)
+      this.label(room.exit.kind === 'stairs' ? '⬇ Stairs down' : '🚪 The way on', this.sx(room.exit.x + 0.5, room.exit.y + 0.5), this.sy(room.exit.x + 0.5, room.exit.y + 0.5) - Tw * 0.35, '#ffe08a', 0.85);
     if (room.card.night && b) this.night(W, H, now, b.heroes, b.projectiles);
     this.effects(dt);
     if (now > this.sneezeAt) {                  // a torch that sneezes now and then
@@ -837,6 +882,123 @@ export class RoomView {
     }
     ctx.drawImage(this.vignette(W, H), 0, 0);
     if (this.flash > 0) { this.flash -= dt; ctx.fillStyle = `rgba(255,255,255,${Math.max(0, this.flash * 3)})`; ctx.fillRect(0, 0, W, H); }
+  }
+
+  // ---- exploring: fog of war over places nobody has seen yet (kids only), and the mini-map
+
+  private get fogOn() { return !!this.room.card.layout && !!this.opts.myHeroId; }
+  private explored?: Uint8Array;
+  private fog?: HTMLCanvasElement;
+  private lastTile = new Map<string, number>();
+  private static FOG = 0.25;               // the fog is drawn at quarter size: it's soft anyway, and big maps stay light
+  private makeFog() {
+    const fl = this.floorCache!; const k = RoomView.FOG;
+    if (!this.explored) this.explored = new Uint8Array(this.room.w * this.room.h);
+    if (!this.fogOn) return;
+    this.fog = document.createElement('canvas');
+    this.fog.width = Math.ceil(fl.cv.width * k); this.fog.height = Math.ceil(fl.cv.height * k);
+    const g = this.fog.getContext('2d')!;
+    g.fillStyle = '#07050c'; g.fillRect(0, 0, this.fog.width, this.fog.height);
+    // redraw what was already explored (after a resize)
+    const { w, h } = this.room;
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (this.explored[y * w + x]) this.clearFog(x + 0.5, y + 0.5, 1.2);
+    this.lastTile.clear();
+  }
+  private clearFog(wx: number, wy: number, rad: number) {
+    if (!this.fog || !this.floorCache) return;
+    const k = RoomView.FOG, Tw = this.T, fl = this.floorCache;
+    const cx = (fl.x0 + (wx - wy) * Tw / 2) * k, cy = (fl.y0 + (wx + wy) * Tw / 4) * k;
+    const rx = rad * Tw * 0.72 * k, ry = rx * 0.5 + this.WH * 0.5 * k;
+    const g = this.fog.getContext('2d')!;
+    g.save(); g.globalCompositeOperation = 'destination-out';
+    g.translate(cx, cy - this.WH * 0.3 * k); g.scale(1, ry / rx);
+    const gr = g.createRadialGradient(0, 0, rx * 0.55, 0, 0, rx);
+    gr.addColorStop(0, 'rgba(0,0,0,1)'); gr.addColorStop(1, 'rgba(0,0,0,0)');
+    g.fillStyle = gr; g.beginPath(); g.arc(0, 0, rx, 0, Math.PI * 2); g.fill();
+    g.restore();
+  }
+  private explore(heroes: HeroDraw[], _fl: unknown) {
+    const { w, h } = this.room, R = 6.5;
+    if (!this.explored) this.explored = new Uint8Array(w * h);
+    let changed = false;
+    for (const hd0 of heroes) {
+      const p = hd0.id === this.opts.myHeroId && this.me ? this.me : hd0;
+      const key = Math.floor(p.y) * w + Math.floor(p.x);
+      if (this.lastTile.get(hd0.id) === key) continue;
+      this.lastTile.set(hd0.id, key);
+      for (let y = Math.max(0, Math.floor(p.y - R)); y <= Math.min(h - 1, Math.ceil(p.y + R)); y++)
+        for (let x = Math.max(0, Math.floor(p.x - R)); x <= Math.min(w - 1, Math.ceil(p.x + R)); x++)
+          if (Math.hypot(x + 0.5 - p.x, y + 0.5 - p.y) <= R && !this.explored[y * w + x]) { this.explored[y * w + x] = 1; changed = true; }
+      this.clearFog(p.x, p.y, R + 0.5);
+    }
+    if (changed) this.miniDirty = true;
+    this.minimap(heroes);
+  }
+
+  private mini?: HTMLCanvasElement;
+  private miniBase?: HTMLCanvasElement;
+  private miniDirty = true;
+  private miniAt = 0;
+  private minimap(heroes: HeroDraw[]) {
+    if (!this.room.card.layout) return;
+    const now = performance.now();
+    if (now - this.miniAt < 150) return;
+    this.miniAt = now;
+    const { w, h, tiles } = this.room;
+    const dpr = Math.min(2, devicePixelRatio || 1);
+    const cssW = Math.min(300, Math.max(180, this.el.clientWidth * 0.16));
+    const mt = (cssW * dpr) / ((w + h) / 2);                // one tile's diamond width on the mini-map
+    const W = Math.ceil((w + h) * mt / 2), H = Math.ceil((w + h) * mt / 4) + 2;
+    if (!this.mini) {
+      this.mini = document.createElement('canvas'); this.mini.className = 'minimap';
+      this.el.append(this.mini);
+    }
+    if (this.mini.width !== W || this.mini.height !== H) { this.mini.width = W; this.mini.height = H; this.miniDirty = true; }
+    this.mini.style.width = W / dpr + 'px'; this.mini.style.height = H / dpr + 'px';
+    const X = (x: number, y: number) => (x - y) * mt / 2 + h * mt / 2, Y = (x: number, y: number) => (x + y) * mt / 4 + 1;
+    const all = !this.fogOn;
+    if (this.miniDirty || !this.miniBase) {
+      this.miniDirty = false;
+      this.miniBase = this.miniBase && this.miniBase.width === W && this.miniBase.height === H ? this.miniBase : document.createElement('canvas');
+      this.miniBase.width = W; this.miniBase.height = H;
+      const g = this.miniBase.getContext('2d')!;
+      g.clearRect(0, 0, W, H);
+      const seen = (x: number, y: number) => x >= 0 && y >= 0 && x < w && y < h && (all || this.explored![y * w + x]);
+      for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+        const t = tiles[y * w + x];
+        let col = '';
+        if (t === T.Wall || t === T.Door) {
+          if (![[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => seen(x + dx, y + dy) && tiles[(y + dy) * w + x + dx] !== T.Wall)) continue;
+          col = 'rgba(120,110,150,0.9)';
+        } else {
+          if (!seen(x, y)) continue;
+          col = t === T.Pit ? '#050308' : t === T.Rock ? '#8a84a0' : t === T.Bridge ? '#b98448' : this.explored![y * w + x] ? 'rgba(220,212,240,0.85)' : 'rgba(170,160,200,0.45)';
+        }
+        g.fillStyle = col;
+        const cx = X(x + 0.5, y + 0.5), cy = Y(x + 0.5, y + 0.5);
+        g.beginPath(); g.moveTo(cx, cy - mt / 4 - 0.3); g.lineTo(cx + mt / 2 + 0.3, cy); g.lineTo(cx, cy + mt / 4 + 0.3); g.lineTo(cx - mt / 2 - 0.3, cy); g.fill();
+      }
+    }
+    const g = this.mini.getContext('2d')!;
+    g.clearRect(0, 0, W, H);
+    g.drawImage(this.miniBase, 0, 0);
+    const ex = this.room.exit;
+    if (ex && (all || this.explored![ex.y * w + ex.x])) {
+      g.fillStyle = '#ffd34d'; g.beginPath(); g.arc(X(ex.x + 0.5, ex.y + 0.5), Y(ex.x + 0.5, ex.y + 0.5), Math.max(3, mt * 0.6), 0, Math.PI * 2); g.fill();
+    }
+    if (!this.opts.myHeroId) {                 // the GM sees where the monsters are
+      const s = this.snaps[this.snaps.length - 1]?.s;
+      for (const m of s?.m || []) { g.fillStyle = '#ff6b6b'; g.beginPath(); g.arc(X(m[2] / 100, m[3] / 100), Y(m[2] / 100, m[3] / 100), Math.max(1.5, mt * 0.35), 0, Math.PI * 2); g.fill(); }
+    }
+    const party = this.opts.party();
+    for (const hd0 of heroes) {
+      const p = hd0.id === this.opts.myHeroId && this.me ? this.me : hd0;
+      const m = party.find(q => q.id === hd0.id);
+      const mine = hd0.id === this.opts.myHeroId;
+      g.fillStyle = m ? hd.HERO_COLORS[m.color] : '#fff';
+      g.strokeStyle = '#ffffff'; g.lineWidth = mine ? 2 * dpr : dpr;
+      g.beginPath(); g.arc(X(p.x, p.y), Y(p.x, p.y), Math.max(2.5, mt * (mine ? 0.9 : 0.65)), 0, Math.PI * 2); g.fill(); g.stroke();
+    }
   }
 
   /** Which way someone faces on screen: whichever way they last moved across it. */

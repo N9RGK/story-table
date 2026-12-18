@@ -331,6 +331,19 @@ export function prop(kind: PropKind | 'lever' | 'block', T: number, state: boole
         g.restore();
         break;
       }
+      case 'rubble': {
+        shadow(0.34);
+        const rr2 = rng(7);
+        const stones: [number, number, number][] = [];
+        for (let i = 0; i < 9; i++) stones.push([(rr2() - 0.5) * T * 0.5, -rr2() * T * 0.08, T * (0.05 + rr2() * 0.06)]);
+        stones.sort((a, b) => a[1] - b[1]);
+        for (const [x, y, rad] of stones) {
+          g.beginPath(); g.ellipse(x, y - rad * 0.6, rad * 1.2, rad * 0.9, rr2() * 0.6, 0, Math.PI * 2);
+          paint(g, rr2() < 0.3 ? '#a0705a' : '#8d8a9c', lw * 0.8, 0.25, -0.3, y - rad * 1.5, y);
+        }
+        rr(g, -T * 0.12, -T * 0.2, T * 0.16, T * 0.07, T * 0.01); paint(g, '#9a6a4a', lw * 0.8, 0.2, -0.2, -T * 0.2, -T * 0.13);   // a broken brick on top
+        break;
+      }
       case 'block': {
         shadow(0.32);
         const s = T * 0.24;
@@ -827,4 +840,92 @@ export function portrait(look: Look, cssW: number, cssH: number, phase = Math.ra
   };
   requestAnimationFrame(draw);
   return cv;
+}
+
+/** A boulder (or two) sitting on a tile, anchored at the tile's ground centre. */
+export function rock(theme: Theme, T: number, variant: number) {
+  return cached(`rock:${theme}:${T}:${variant % 6}`, T * 1.1, T * 1.0, T * 0.55, T * 0.75, g => {
+    const r = rng(variant * 53 + 5), lw = Math.max(1.5, T * 0.014);
+    const base = theme === 'forest' ? '#8d93a0' : theme === 'cave' ? '#9a7c62' : '#8a86a0';
+    ell(g, 0, 0, T * 0.4, T * 0.17); g.fillStyle = 'rgba(0,0,0,0.3)'; g.fill();
+    const n = 1 + (variant % 3 === 0 ? 1 : 0) + (variant % 5 === 0 ? 1 : 0);
+    for (let k = 0; k < n; k++) {
+      const ox = k === 0 ? 0 : (r() - 0.5) * T * 0.4, oy = k === 0 ? 0 : r() * T * 0.06, sc = k === 0 ? 1 : 0.55;
+      const rw = T * 0.3 * sc, rh = T * (0.3 + r() * 0.15) * sc;
+      g.beginPath();
+      g.moveTo(ox - rw, oy);
+      g.bezierCurveTo(ox - rw * 1.1, oy - rh * 0.8, ox - rw * 0.4, oy - rh * 1.25, ox + rw * 0.1, oy - rh * 1.2);
+      g.bezierCurveTo(ox + rw * 0.8, oy - rh * 1.15, ox + rw * 1.15, oy - rh * 0.5, ox + rw, oy);
+      g.closePath();
+      paint(g, base, lw, 0.3, -0.35, oy - rh * 1.2, oy);
+      g.strokeStyle = 'rgba(40,30,40,0.35)'; g.lineWidth = lw * 0.7;
+      g.beginPath(); g.moveTo(ox - rw * 0.2, oy - rh * 0.9); g.lineTo(ox, oy - rh * 0.55); g.lineTo(ox + rw * 0.25, oy - rh * 0.6); g.stroke();
+      shine(g, ox - rw * 0.35, oy - rh * 0.85, rw * 0.22, rh * 0.12, 0.3);
+      if (theme === 'forest' || r() < 0.3) { ell(g, ox + rw * 0.1, oy - rh * 1.1, rw * 0.4, rh * 0.15); g.fillStyle = 'rgba(90,170,80,0.55)'; g.fill(); }
+    }
+  });
+}
+
+/** Stairs going down, drawn into a floor tile (anchored at the tile's top corner, like floorTile). */
+export function stairs(theme: Theme, T: number) {
+  const H = T / 2;
+  return cached(`stairs:${theme}:${T}`, T + 2, H + 2, T / 2 + 1, 1, g => {
+    const p = THEME[theme];
+    poly(g, [0, 0, T / 2, H / 2, 0, H, -T / 2, H / 2]); g.fillStyle = '#0c0912'; g.fill();
+    g.save(); poly(g, [0, 0, T / 2, H / 2, 0, H, -T / 2, H / 2]); g.clip();
+    for (let k = 0; k < 5; k++) {        // steps descending towards the far (north-west) corner
+      const f = k / 5, f2 = (k + 0.55) / 5;
+      const a = (u: number, v: number) => [(u - v) * T / 2, (u + v) * H / 2];
+      const [x1, y1] = a(f, 0), [x2, y2] = a(f, 1), [x3, y3] = a(f2, 1), [x4, y4] = a(f2, 0);
+      poly(g, [x1, y1 + k * H * 0.12, x2, y2 + k * H * 0.12, x3, y3 + k * H * 0.12, x4, y4 + k * H * 0.12]);
+      g.fillStyle = shade(p.floor, -0.15 - k * 0.12); g.fill();
+    }
+    g.restore();
+    g.strokeStyle = shade(p.wallTop, 0.1); g.lineWidth = Math.max(2, T / 40);
+    poly(g, [0, 0, T / 2, H / 2, 0, H, -T / 2, H / 2]); g.stroke();
+  });
+}
+
+/** Wooden planks over a chasm, anchored at the tile's top corner. Planks run along the world's x direction. */
+export function bridge(T: number) {
+  const H = T / 2;
+  return cached(`bridge:${T}`, T + 2, H + T * 0.2, T / 2 + 1, 1, g => {
+    const a = (u: number, v: number): [number, number] => [(u - v) * T / 2, (u + v) * H / 2];
+    for (let k = 0; k < 4; k++) {
+      const v0 = 0.08 + k * 0.23, v1 = v0 + 0.19;
+      const pts = [...a(-0.02, v0), ...a(1.02, v0), ...a(1.02, v1), ...a(-0.02, v1)];
+      poly(g, pts); g.fillStyle = k % 2 ? '#a8743e' : '#b98448'; g.fill();
+      g.strokeStyle = 'rgba(60,35,20,0.6)'; g.lineWidth = Math.max(1, T / 90); g.stroke();
+      // a thin side to the planks
+      const [x1, y1] = a(1.02, v0), [x2, y2] = a(1.02, v1);
+      poly(g, [x1, y1, x2, y2, x2, y2 + T * 0.04, x1, y1 + T * 0.04]); g.fillStyle = '#6b4223'; g.fill();
+    }
+    // rope rails at both edges
+    g.strokeStyle = '#d8c08a'; g.lineWidth = Math.max(1.5, T / 70);
+    for (const v of [0.04, 0.98]) { const [x1, y1] = a(0, v), [x2, y2] = a(1, v); g.beginPath(); g.moveTo(x1, y1 - T * 0.12); g.quadraticCurveTo((x1 + x2) / 2, (y1 + y2) / 2 - T * 0.06, x2, y2 - T * 0.12); g.stroke(); }
+  });
+}
+
+/** A pit or chasm tile: a drop into darkness, with cliff faces on the far sides. Anchored at the top corner. */
+export function pit(theme: Theme, T: number, farY: boolean, farX: boolean) {
+  const H = T / 2;
+  return cached(`pit:${theme}:${T}:${farY}:${farX}`, T + 2, H + 2, T / 2 + 1, 1, g => {
+    const p = THEME[theme];
+    const dia = () => poly(g, [0, 0, T / 2, H / 2, 0, H, -T / 2, H / 2]);
+    dia();
+    const gr = g.createLinearGradient(0, 0, 0, H); gr.addColorStop(0, '#000000'); gr.addColorStop(1, '#120d1a');
+    g.fillStyle = gr; g.fill();
+    g.save(); dia(); g.clip();
+    const D = T * 0.42;
+    // cliff below the far edges: the ground there drops away, so we see its face
+    if (farY) {   // edge from top corner (0,0) to right corner (T/2, H/2)
+      poly(g, [0, 0, T / 2, H / 2, T / 2, H / 2 + D, 0, D]);
+      const f = g.createLinearGradient(0, 0, 0, D + H / 2); f.addColorStop(0, p.wallR); f.addColorStop(1, 'rgba(0,0,0,0)'); g.fillStyle = f; g.fill();
+    }
+    if (farX) {   // edge from left corner (-T/2, H/2) to top corner (0,0)
+      poly(g, [-T / 2, H / 2, 0, 0, 0, D, -T / 2, H / 2 + D]);
+      const f = g.createLinearGradient(0, 0, 0, D + H / 2); f.addColorStop(0, p.wallL); f.addColorStop(1, 'rgba(0,0,0,0)'); g.fillStyle = f; g.fill();
+    }
+    g.restore();
+  });
 }

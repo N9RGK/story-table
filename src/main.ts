@@ -10,7 +10,8 @@ import { StoryOverlay } from './play/story-overlay';
 import { DIFFS, Diff, TableState } from './game/challenge';
 import { revealLoot, levelUpCard, pickUpgrade, myHeroPanel } from './play/hero-ui';
 import { newProgress, PACKABLE, POCKET, ITEMS, POCKET_ITEMS, levelForXp, pendingPicks, itemName, itemIcon } from './game/progress';
-import { PRESET_ROOMS, RoomCard } from './game/cards';
+import { PRESET_ROOMS, RoomCard, THEMES, Theme } from './game/cards';
+import { makeDungeon, CHUNK_KINDS, CHUNK_INFO, kindFromWords, DungeonPlan, ChunkKind } from './game/dungeon';
 import { CAMPAIGNS, Step } from './game/campaigns';
 import { say as speak, Pri, settings as audio, saveSettings, englishVoices, setGmMode, gmMode, sfx, stopSpeaking } from './audio/audio';
 import type { Room } from './game/room';
@@ -570,10 +571,66 @@ async function gmTable(opts: { table: string; gm: string; max: number; public: b
       ...c.chapters.map(ch => h('details', { class: 'chapter' }, h('summary', {}, ch.title), ...ch.steps.map(stepEl))))));
   rooms.prepend(campaign);
 
+  // Dungeons: a run of big generated chunks. At each break you can keep what's next or change it.
+  let dTheme: Theme = 'dungeon', dLen: 'short' | 'medium' | 'long' = 'medium', dPlan: DungeonPlan | null = null;
+  const dName = h('input', { class: 'name-input', placeholder: 'The Goblin Warrens', maxLength: 40 });
+  const dungeonMaker = h('div', { class: 'dungeon-maker' });
+  const renderMaker = () => {
+    const chips = <T extends string>(all: readonly T[], cur: T, label: (t: T) => string, set: (t: T) => void) =>
+      h('div', { class: 'step-btns' }, ...all.map(t => h('button', { class: 'chip' + (t === cur ? ' on' : ''), onclick: () => { set(t); renderMaker(); } }, label(t))));
+    dungeonMaker.replaceChildren(
+      h('h2', {}, '🏰 Build a dungeon'),
+      h('p', { class: 'muted' }, 'A run of big places, one after another. At each door or stairs the party waits for you, and you can change what\'s next.'),
+      chips(THEMES, dTheme, t => ({ dungeon: '🏰 Dungeon', cave: '🪨 Caves', forest: '🌲 Forest' } as Record<string, string>)[t], t => { dTheme = t; dPlan = null; }),
+      chips(['short', 'medium', 'long'] as const, dLen, t => ({ short: 'Short (3 parts)', medium: 'Medium (5)', long: 'Long (7)' })[t], t => { dLen = t; dPlan = null; }),
+      dName,
+      h('div', { class: 'step-btns' },
+        h('button', { class: 'btn', onclick: () => { dPlan = makeDungeon(dTheme, dLen, Math.floor(Math.random() * 2 ** 31), dName.value.trim() || 'The Dungeon'); renderMaker(); } }, dPlan ? '🎲 Roll a different one' : '🎲 Make the dungeon'),
+        dPlan ? h('button', { class: 'btn', onclick: () => { session.startDungeon(dPlan!); } }, '▶ Start the dungeon') : ''),
+      dPlan ? h('ol', { class: 'dungeon-plan' }, ...dPlan.chunks.map(c => h('li', {}, `${CHUNK_INFO[c.kind].icon} ${c.title}`))) : '',
+    );
+  };
+  renderMaker();
+  rooms.prepend(dungeonMaker);
+
+  // While in a dungeon: where we are, what's next, change it, and go on.
+  const dungeonBar = h('div', { class: 'dungeon-bar' });
+  dungeonBar.hidden = true;
+  let atBreak = false;
+  const renderDungeonBar = () => {
+    const d = session.dungeon;
+    dungeonBar.hidden = !d || !view;
+    if (!d) return;
+    const cur = d.plan.chunks[d.index], next = d.plan.chunks[d.index + 1];
+    const words = h('input', { class: 'name-input', placeholder: 'Or say what it is: "the throne room!"', maxLength: 40 });
+    dungeonBar.classList.toggle('ready', atBreak);
+    dungeonBar.replaceChildren(
+      h('div', { class: 'dungeon-steps' }, ...d.plan.chunks.map((c, i) =>
+        h('span', { class: 'dstep' + (i < d.index ? ' done' : i === d.index ? ' now' : '') , title: c.title }, `${i < d.index ? '✓' : CHUNK_INFO[c.kind].icon} ${c.title}`))),
+      next ? h('div', { class: 'dungeon-next' },
+        h('b', {}, atBreak ? '🚪 They\'re at the way on! Next up: ' : 'Next up: ', `${CHUNK_INFO[next.kind].icon} ${next.title}`),
+        h('div', { class: 'step-btns' }, ...CHUNK_KINDS.filter(k => k !== 'entrance').map(k =>
+          h('button', { class: 'chip' + (k === next.kind ? ' on' : ''), title: `Make the next part a ${CHUNK_INFO[k].name.toLowerCase()}`, onclick: () => session.respiceNext(k as ChunkKind) }, `${CHUNK_INFO[k].icon} ${CHUNK_INFO[k].name}`))),
+        h('form', { class: 'say-row', onsubmit: (e: Event) => {
+          e.preventDefault();
+          const t = words.value.trim(); if (!t) return;
+          const k = kindFromWords(t) || next.kind;
+          const title = t.replace(/^(it'?s|this is|you find|you see)\s+/i, '').replace(/[!.]+$/, '');
+          session.respiceNext(k, title.charAt(0).toUpperCase() + title.slice(1, 40));
+          toast(`Next up: ${CHUNK_INFO[k].icon} ${title}`);
+        } }, words, h('button', { class: 'btn' }, 'Change it')),
+        h('button', { class: 'btn big', onclick: () => { atBreak = false; session.nextChunk(); } }, d.plan.chunks[d.index + 1] ? `▶ Send them through to ${next.title}` : ''))
+      : h('div', { class: 'dungeon-next' }, h('b', {}, `🏁 ${cur.title} is the last part of ${d.plan.title}.`),
+        h('button', { class: 'btn', onclick: () => { session.leaveDungeon(); session.endScene(); } }, 'Finish the dungeon')),
+    );
+  };
+  session.on('dungeon', () => { atBreak = false; renderDungeonBar(); });
+  session.on('event', (e: SimEvent) => { if (e.k === 'exit') { atBreak = true; renderDungeonBar(); const who = session.party.get(e.id)?.name || 'Someone'; toast(`🚪 ${who} reached the way on. Say what's next, then send them through.`); } });
+
   const sceneBar = h('div', { class: 'scene-bar' });
   const stage = h('div', { class: 'stage gm-stage' });
   let view: RoomView | null = null;
-  const endView = () => { view?.dispose(); view = null; sceneBar.replaceChildren(); rooms.hidden = false; };
+  const endView = () => { view?.dispose(); view = null; sceneBar.replaceChildren(); rooms.hidden = false; renderDungeonBar(); };
   session.on('scene', (card: RoomCard, _seed: number, room: Room) => {
     endView();
     rooms.hidden = true;
@@ -584,6 +641,7 @@ async function gmTable(opts: { table: string; gm: string; max: number; public: b
         h('button', { class: 'btn', onclick: () => session.endScene() }, 'End scene')));
     view = new RoomView(room, { party: () => [...session.party.values()] });
     stage.append(view.el);
+    renderDungeonBar();
   });
   session.on('state', (s: Snapshot) => view?.pushState(s));
   session.on('event', (e: SimEvent) => view?.event(e));
@@ -597,6 +655,7 @@ async function gmTable(opts: { table: string; gm: string; max: number; public: b
       h('div', { class: 'gm-main' },
         stage,
         sceneBar,
+        dungeonBar,
         h('form', { class: 'say-row', onsubmit: (e: Event) => { e.preventDefault(); if (say.value.trim()) { session.say(say.value); say.value = ''; } } },
           say, h('button', { class: 'btn' }, 'Say')),
         rooms),

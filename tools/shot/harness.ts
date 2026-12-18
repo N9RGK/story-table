@@ -1,6 +1,7 @@
 // A screenshot harness: one room, a party, a few monsters, no network. Open harness.html?room=N&w=..&kid=1
 import { buildRoom } from '../../src/game/room';
 import { PRESET_ROOMS } from '../../src/game/cards';
+import { makeChunk } from '../../src/game/dungeon';
 import { World, snapshot } from '../../src/game/sim';
 import { RoomView } from '../../src/play/view';
 import { newProgress } from '../../src/game/progress';
@@ -8,7 +9,7 @@ import type { PartyMember } from '../../src/net/protocol';
 import { heroPortrait } from '../../src/gfx/sprites';
 
 const q = new URLSearchParams(location.search);
-const card = { ...PRESET_ROOMS[Number(q.get('room') || 0)] };
+const card = q.get('chunk') ? makeChunk(q.get('chunk') as any, (q.get('theme') || 'dungeon') as any, 0.5, Number(q.get('seed') || 11)) : { ...PRESET_ROOMS[Number(q.get('room') || 0)] };
 if (q.get('night')) (card as any).night = true;
 const room = buildRoom(card as any, 7);
 const world = new World(room, 7);
@@ -28,7 +29,16 @@ const view = new RoomView(room, { party: () => party, myHeroId: q.get('kid') ? '
 document.getElementById('app')!.append(view.el);
 // spread heroes around the spawn area
 let n = 0;
-for (const h of (world as any).heroes.values()) { const s = room.spawns[n % room.spawns.length]; h.x = s.x + (n % 3) * 0.7; h.y = s.y + Math.floor(n / 3) * 0.8; n++; }
+for (const h of (world as any).heroes.values()) { const s = room.spawns[n % room.spawns.length]; h.x = s.x; h.y = s.y; n++; }
+if (q.get('walk')) {      // move the party part way along, to show exploring
+  const f = Number(q.get('walk'));
+  const sp = room.spawns[0], ex = room.exit!;
+  // find a walkable tile near the point f of the way from spawn to exit
+  const tx = sp.x + (ex.x - sp.x) * f, ty = sp.y + (ex.y - sp.y) * f;
+  let best = sp, bd = 1e9;
+  for (let y = 0; y < room.h; y++) for (let x = 0; x < room.w; x++) if (room.tiles[y * room.w + x] === 0) { const d = Math.hypot(x - tx, y - ty); if (d < bd) { bd = d; best = { x: x + 0.5, y: y + 0.5 }; } }
+  let k = 0; for (const h of (world as any).heroes.values()) { h.x = best.x + (k % 3) * 0.3; h.y = best.y + Math.floor(k / 3) * 0.3; k++; }
+}
 for (let i = 0; i < 4; i++) { world.step(); view.pushState(snapshot(world)); }
 setInterval(() => { world.step(); view.pushState(snapshot(world)); }, 50);
 (window as any).ready = true;

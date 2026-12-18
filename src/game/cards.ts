@@ -6,7 +6,7 @@ export const THEMES = ['dungeon', 'cave', 'forest'] as const;
 export type Theme = typeof THEMES[number];
 export const MONSTERS = ['kobold', 'slime', 'skeleton', 'goblin', 'rat', 'bat', 'mimic'] as const;
 export type MonsterKind = typeof MONSTERS[number];
-export const PROPS = ['chest', 'campfire', 'barrel', 'crate', 'pot', 'mushroom', 'bush', 'torch'] as const;
+export const PROPS = ['chest', 'campfire', 'barrel', 'crate', 'pot', 'mushroom', 'bush', 'torch', 'rubble'] as const;
 export type PropKind = typeof PROPS[number];
 export type Side = 'N' | 'S' | 'E' | 'W';
 
@@ -25,12 +25,23 @@ export interface RoomCard {
   puzzle?: { kind: PuzzleKind; count: number };
   /** Hidden click-uh-oh traps on the floor. */
   traps?: number;
+  /** A dungeon chunk instead of a single box room: big, irregular, explored with the camera following.
+   *  It ends at a break (a door or stairs) where the GM decides what comes next. See dungeon.ts. */
+  layout?: Layout;
+  exitKind?: ExitKind;
+  obstacles?: { rocks: number; rubble: number; holes: number; chasm: boolean; pillars: number };
 }
+
+export const LAYOUTS = ['halls', 'tunnels', 'cave', 'throne', 'vault', 'lair'] as const;
+export type Layout = typeof LAYOUTS[number];
+export const EXIT_KINDS = ['door', 'stairs'] as const;
+export type ExitKind = typeof EXIT_KINDS[number];
 
 export const PUZZLES = ['plates', 'levers', 'block', 'key'] as const;
 export type PuzzleKind = typeof PUZZLES[number];
 
 export const MAX_MONSTERS = 16;
+export const MAX_CHUNK_MONSTERS = 28;
 const clamp = (v: unknown, lo: number, hi: number, d: number) => {
   const n = Math.round(Number(v));
   return Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : d;
@@ -45,11 +56,13 @@ export function checkRoomCard(c: any): RoomCard {
   const size = Array.isArray(c.size) ? c.size : [12, 10];
   const exits: Side[] = Array.isArray(c.exits) ? [...new Set<Side>(c.exits.filter((s: any) => ['N', 'S', 'E', 'W'].includes(s)))] : ['S'];
   let total = 0;
+  const layout: Layout | undefined = LAYOUTS.includes(c.layout) ? c.layout : undefined;
+  const maxM = layout ? MAX_CHUNK_MONSTERS : MAX_MONSTERS;
   const creatures: RoomCard['creatures'] = [];
   for (const m of Array.isArray(c.creatures) ? c.creatures.slice(0, 8) : []) {
     if (!m || !MONSTERS.includes(m.kind)) throw new Error(`Unknown monster "${str(m?.kind, 20)}". Try: ${MONSTERS.join(', ')}.`);
     const boss = !!m.boss;
-    const count = Math.min(boss ? 1 : clamp(m.count, 1, 8, 1), MAX_MONSTERS - total);
+    const count = Math.min(boss ? 1 : clamp(m.count, 1, layout ? 12 : 8, 1), maxM - total);
     if (count <= 0) break;
     total += count;
     creatures.push({ kind: m.kind, count, boss, name: str(m.name, 24) || undefined });
@@ -61,11 +74,19 @@ export function checkRoomCard(c: any): RoomCard {
   }
   return {
     type: 'room', title: str(c.title, 40) || 'A room', theme, night: !!c.night,
-    size: [clamp(size[0], 7, 22, 12), clamp(size[1], 7, 16, 10)],
+    size: layout ? [clamp(size[0], 24, 64, 44), clamp(size[1], 16, 44, 28)] : [clamp(size[0], 7, 22, 12), clamp(size[1], 7, 16, 10)],
     exits: exits.length ? exits : ['S' as Side], creatures, objects,
     clutter: c.clutter === 'none' || c.clutter === 'lots' ? c.clutter : 'some',
     puzzle: c.puzzle && PUZZLES.includes(c.puzzle.kind) ? { kind: c.puzzle.kind, count: clamp(c.puzzle.count, 1, 4, 2) } : undefined,
     traps: clamp(c.traps, 0, 8, 0) || undefined,
+    ...(layout ? {
+      layout,
+      exitKind: EXIT_KINDS.includes(c.exitKind) ? c.exitKind : 'door',
+      obstacles: {
+        rocks: clamp(c.obstacles?.rocks, 0, 30, 6), rubble: clamp(c.obstacles?.rubble, 0, 20, 4),
+        holes: clamp(c.obstacles?.holes, 0, 12, 2), chasm: !!c.obstacles?.chasm, pillars: clamp(c.obstacles?.pillars, 0, 24, 0),
+      },
+    } : {}),
   };
 }
 

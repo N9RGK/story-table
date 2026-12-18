@@ -115,25 +115,26 @@ export type SimEvent =
   | { k: 'locked'; id: string }
   | { k: 'scrawny'; id: string }
   | { k: 'yoink'; id: string; i: number; coins: number; to: string[] }
-  | { k: 'disarm'; id: string; t: number };
+  | { k: 'disarm'; id: string; t: number }
+  | { k: 'exit'; id: string };
 
-export const EVENT_KINDS = new Set(['atk', 'hit', 'hurt', 'ko', 'rev', 'defeat', 'smash', 'chest', 'boom', 'heal', 'bawk', 'escape', 'emote', 'bounce', 'cleared', 'loot', 'peck', 'click', 'trap', 'unfreeze', 'mimic', 'lever', 'plate', 'push', 'gate', 'locked', 'scrawny', 'yoink', 'disarm']);
+export const EVENT_KINDS = new Set(['exit', 'atk', 'hit', 'hurt', 'ko', 'rev', 'defeat', 'smash', 'chest', 'boom', 'heal', 'bawk', 'escape', 'emote', 'bounce', 'cleared', 'loot', 'peck', 'click', 'trap', 'unfreeze', 'mimic', 'lever', 'plate', 'push', 'gate', 'locked', 'scrawny', 'yoink', 'disarm']);
 
 // ------------------------------------------------------------------ movement (shared with prediction)
 
-function blocked(room: Room, x: number, y: number, r: number) {
-  return solidAt(room, x - r, y - r) || solidAt(room, x + r, y - r) || solidAt(room, x - r, y + r) || solidAt(room, x + r, y + r);
+function blocked(room: Room, x: number, y: number, r: number, fly = false) {
+  return solidAt(room, x - r, y - r, fly) || solidAt(room, x + r, y - r, fly) || solidAt(room, x - r, y + r, fly) || solidAt(room, x + r, y + r, fly);
 }
 
 /** Moves a body with collision, sliding along walls. */
-export function moveBody(room: Room, b: { x: number; y: number }, dx: number, dy: number, r: number) {
+export function moveBody(room: Room, b: { x: number; y: number }, dx: number, dy: number, r: number, fly = false) {
   // Split big moves so fast things can't pass through walls.
   const steps = Math.max(1, Math.ceil(Math.max(Math.abs(dx), Math.abs(dy)) / 0.25));
   let hit = false;
   for (let s = 0; s < steps; s++) {
     const sx = dx / steps, sy = dy / steps;
-    if (sx) { if (!blocked(room, b.x + sx, b.y, r)) b.x += sx; else hit = true; }
-    if (sy) { if (!blocked(room, b.x, b.y + sy, r)) b.y += sy; else hit = true; }
+    if (sx) { if (!blocked(room, b.x + sx, b.y, r, fly)) b.x += sx; else hit = true; }
+    if (sy) { if (!blocked(room, b.x, b.y + sy, r, fly)) b.y += sy; else hit = true; }
   }
   return hit;
 }
@@ -170,7 +171,7 @@ export function freeSpot(room: Room, x: number, y: number, r = HERO_R) {
 
 // ------------------------------------------------------------------ the world
 
-const BREAKABLE = new Set(['barrel', 'crate', 'pot', 'bush']);
+const BREAKABLE = new Set(['barrel', 'crate', 'pot', 'bush', 'rubble']);
 
 export class World {
   heroes = new Map<string, HeroState>();
@@ -181,6 +182,7 @@ export class World {
   opened = new Set<number>();       // chests
   tick = 0;
   cleared = false;
+  exitReached = false;            // dungeon chunks: someone has reached the door or stairs at the far end
   private nextProj = 1;
   private allGhostT = 0;
   levers: boolean[];
@@ -195,7 +197,7 @@ export class World {
     this.r = rng(seed ^ 0x5eed);
     room.gone = new Set();
     room.monsters.forEach(m => this.spawn(m.kind, m.x, m.y, { boss: m.boss, name: m.name }));
-    this.propHp = room.props.map(p => (BREAKABLE.has(p.kind) ? (p.kind === 'barrel' ? 2 : 1) : 0));
+    this.propHp = room.props.map(p => (BREAKABLE.has(p.kind) ? (p.kind === 'barrel' || p.kind === 'rubble' ? 2 : 1) : 0));
     this.cleared = !this.hostiles().length;
     room.gateOpen = false;
     room.blocks = room.blocks.map(b => ({ ...b }));
@@ -276,6 +278,10 @@ export class World {
       this.cleared = true;
       for (const h of this.heroes.values()) { if (h.ghost) ev.push({ k: 'rev', id: h.id }); h.ghost = false; h.hp = h.maxHp; }
       ev.push({ k: 'cleared', tally: [...this.heroes.values()].map(h => [h.id, h.gold, h.smashes, h.bonks]) });
+    }
+    const ex = this.room.exit;
+    if (ex && !this.exitReached) for (const h of this.heroes.values()) {
+      if (!h.ghost && Math.hypot(h.x - (ex.x + 0.5), h.y - (ex.y + 0.5)) < 0.8) { this.exitReached = true; ev.push({ k: 'exit', id: h.id }); break; }
     }
     return ev;
   }
@@ -463,7 +469,7 @@ export class World {
         }
       }
       const owner = this.heroes.get(p.owner);
-      const hitWall = moveBody(this.room, p, p.vx * DT, p.vy * DT, 0.08);
+      const hitWall = moveBody(this.room, p, p.vx * DT, p.vy * DT, 0.08, true);
       let hit = hitWall || p.life <= 0;
       if (!hit) for (const m of this.monsters) {
         if (m.hp > 0 && Math.hypot(m.x - p.x, m.y - 0.2 - p.y) < (m.boss ? 0.75 : 0.5)) {
@@ -562,7 +568,7 @@ export class World {
     m.hitT = Math.max(0, m.hitT - DT);
     const R = m.boss ? 0.45 : 0.3;
     if (m.kx || m.ky) {
-      moveBody(this.room, m, m.kx * DT, m.ky * DT, R);
+      moveBody(this.room, m, m.kx * DT, m.ky * DT, R, m.kind === 'bat');
       m.kx *= 0.75; m.ky *= 0.75;
       if (Math.abs(m.kx) + Math.abs(m.ky) < 0.05) m.kx = m.ky = 0;
     }
@@ -579,7 +585,7 @@ export class World {
       let dx = this.r() - 0.5, dy = this.r() - 0.5;
       if (near) { const d = Math.hypot(m.x - near.x, m.y - near.y) || 1; dx = (m.x - near.x) / d + dx * 0.6; dy = (m.y - near.y) / d + dy * 0.6; }
       const l = Math.hypot(dx, dy) || 1;
-      moveBody(this.room, m, dx / l * st.speed * 1.2 * DT, dy / l * st.speed * 1.2 * DT, R);
+      moveBody(this.room, m, dx / l * st.speed * 1.2 * DT, dy / l * st.speed * 1.2 * DT, R, m.kind === 'bat');
       if (Math.abs(dx) > 0.1) m.face = dx < 0 ? -1 : 1;
       if (m.life <= 0) {
         if (m.tiny) { m.hp = 0; ev.push({ k: 'escape', i: m.i }); }      // runaway goblins vanish
@@ -600,7 +606,7 @@ export class World {
         return;
       }
       const sp = st.speed * 0.6 * DT;
-      if (moveBody(this.room, m, (dx / d) * Math.min(sp, d), (dy / d) * Math.min(sp, d), R)) { m.tx = m.x; m.ty = m.y; }
+      if (moveBody(this.room, m, (dx / d) * Math.min(sp, d), (dy / d) * Math.min(sp, d), R, m.kind === 'bat')) { m.tx = m.x; m.ty = m.y; }
       if (Math.abs(dx) > 0.05) m.face = dx < 0 ? -1 : 1;
       return;
     }
@@ -615,9 +621,9 @@ export class World {
       let vx = dx / d, vy = dy / d;
       if (m.kind === 'bat') { vx += Math.sin(this.tick * 0.7 + m.i * 3) * 0.9; vy += Math.cos(this.tick * 0.6 + m.i) * 0.9; }
       const l = Math.hypot(vx, vy) || 1;
-      if (moveBody(this.room, m, vx / l * sp * DT, vy / l * sp * DT, R)) {
+      if (moveBody(this.room, m, vx / l * sp * DT, vy / l * sp * DT, R, m.kind === 'bat')) {
         // Bumped a wall: sidestep.
-        moveBody(this.room, m, -vy / l * sp * DT * (m.i % 2 ? 1 : -1), vx / l * sp * DT * (m.i % 2 ? 1 : -1), R);
+        moveBody(this.room, m, -vy / l * sp * DT * (m.i % 2 ? 1 : -1), vx / l * sp * DT * (m.i % 2 ? 1 : -1), R, m.kind === 'bat');
       }
     } else if (m.state === 'windup') {
       m.t -= DT;
