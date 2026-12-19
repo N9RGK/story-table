@@ -23,7 +23,7 @@ export type PaceName = keyof typeof PACES;         // collision half-size in til
 /** a: press counters per button (a press = the counter going up): 0-3 class buttons, 4-5 gear buttons.
  *  e: [emote, counter]. */
 export const BUTTONS = 6;
-export interface Input { mx: number; my: number; a: number[]; e: [number, number]; }
+export interface Input { mx: number; my: number; a: number[]; e: [number, number]; aim?: [number, number]; }   // aim: where the mouse points (a direction), if it does
 export const NO_INPUT: Input = { mx: 0, my: 0, a: [0, 0, 0, 0, 0, 0], e: [0, 0] };
 
 export const EMOTES = ['wave', 'cheer', 'dance', 'jump'] as const;
@@ -94,6 +94,7 @@ export interface HeroState {
   kind: HeroKind; berserk: number; scrawny: number; vanish: number; steal: boolean;
   dragon: number;                // seconds left as a baby dragon (dragonkin), 0 = normal
   flyT: number;                  // seconds left flying on a broom or carpet
+  stuckT: number;                // seconds spent trying to move without moving (see unstick)
 }
 export interface MonsterState {
   i: number; kind: SimKind; boss: boolean; tiny: boolean; name?: string; x: number; y: number; face: number;
@@ -281,7 +282,7 @@ export class World {
       ghost: false, revive: 0, cd: [0, 0, 0, 0, 0, 0], seen: [-1, -1, -1, -1, -1, -1], seenE: -1, emote: 0, emoteT: 0, dash: null,
       gold, smashes: 0, bonks: 0, stats: { ...NO_STATS }, speedMul: 1, hawk, hawkT: 2, regenT: 0, gearPowers: [],
       frozen: 0, ash: 0, slow: 0, trapT: 0, pushT: 0, lockedT: 0,
-      kind: 'human', berserk: 0, scrawny: 0, vanish: 0, steal: false, dragon: 0, flyT: 0,
+      kind: 'human', berserk: 0, scrawny: 0, vanish: 0, steal: false, dragon: 0, flyT: 0, stuckT: 0,
     });
     const h = this.heroes.get(id)!; h.kind = kind; h.steal = steal;
     this.setStats(id, stats, powers);
@@ -359,7 +360,8 @@ export class World {
         if (best) { ev.push({ k: 'peck', id: h.id, i: best.i }); this.damage(best, 1, h, 0, 0, 0, ev); }
       }
     }
-    if (Math.hypot(inp.mx, inp.my) > 0.3) { const l = Math.hypot(inp.mx, inp.my); h.ax = inp.mx / l; h.ay = inp.my / l; }
+    if (inp.aim && Math.hypot(inp.aim[0], inp.aim[1]) > 0.3) { const l = Math.hypot(inp.aim[0], inp.aim[1]); h.ax = inp.aim[0] / l; h.ay = inp.aim[1] / l; }   // the mouse aims
+    else if (Math.hypot(inp.mx, inp.my) > 0.3) { const l = Math.hypot(inp.mx, inp.my); h.ax = inp.mx / l; h.ay = inp.my / l; }
     h.slow = Math.max(0, h.slow - this.dt); h.lockedT = Math.max(0, h.lockedT - this.dt); h.vanish = Math.max(0, h.vanish - this.dt);
     if (h.berserk > 0) { h.berserk -= this.dt; if (h.berserk <= 0) { h.scrawny = 4; ev.push({ k: 'scrawny', id: h.id }); } }
     else if (h.scrawny > 0) h.scrawny = Math.max(0, h.scrawny - this.dt);
@@ -375,6 +377,12 @@ export class World {
       this.pushBlocks(h, inp, before, ev);
       this.tryGate(h, inp, ev);
     } else h.moving = false;
+    // Trying to walk but going nowhere, somewhere with no way back on foot (landed on a treasure island, boxed in by
+    // pits)? After 3 seconds, a gentle rescue to the nearest spot that's connected to the way in.
+    if (!stuck && !h.dash && h.dragon <= 0 && h.flyT <= 0 && Math.hypot(inp.mx, inp.my) > 0.5 && Math.hypot(h.x - before.x, h.y - before.y) < 0.004) {
+      h.stuckT += this.dt;
+      if (h.stuckT > 3) { h.stuckT = 0; if (this.unstick(h.id, true)) ev.push({ k: 'atk', id: h.id, ab: 'blink', ax: 0, ay: 0 }); }
+    } else h.stuckT = 0;
 
     // Emotes: work any time, even as a ghost.
     if (h.seenE < 0) h.seenE = inp.e[1];
@@ -410,7 +418,22 @@ export class World {
   }
 
   private aimAt(h: HeroState, range: number) {
-    // Kid-friendly auto-aim: the nearest monster in range, otherwise the way you're facing or moving.
+    // Aiming with the mouse: that way, nudged onto a monster close to where you're pointing (a little help).
+    const aim = this.inputs.get(h.id)?.aim;
+    if (aim && Math.hypot(aim[0], aim[1]) > 0.3) {
+      const l = Math.hypot(aim[0], aim[1]), ax = aim[0] / l, ay = aim[1] / l;
+      let best: MonsterState | null = null, bestAng = 0.38;                     // about 22 degrees either side
+      for (const m of this.monsters) {
+        if (m.hp <= 0 || m.kind === 'chicken') continue;
+        const dx = m.x - h.x, dy = m.y - h.y, d = Math.hypot(dx, dy);
+        if (d > range * 1.3 || d < 0.01) continue;
+        const ang = Math.acos(Math.max(-1, Math.min(1, (dx * ax + dy * ay) / d)));
+        if (ang < bestAng) { bestAng = ang; best = m; }
+      }
+      if (best) { const d = Math.hypot(best.x - h.x, best.y - h.y) || 1; return { ax: (best.x - h.x) / d, ay: (best.y - h.y) / d }; }
+      return { ax, ay };
+    }
+    // Kid-friendly auto-aim (touch screens and keyboards): the nearest monster in range, otherwise the way you're facing or moving.
     let best: MonsterState | null = null, bd = range;
     for (const m of this.monsters) {
       if (m.hp <= 0 || m.kind === 'chicken') continue;
@@ -883,6 +906,32 @@ export class World {
       if (t.kind === 'gate' && this.platesOnly(t.id) && wd.byId.get(a)?.kind === 'plate') continue;   // teamwork rule below
       this.effect(t, ev, by);
     }
+  }
+
+  /** Moves a hero to the nearest spot you can walk to from the way in (the GM's Unstick button, and the automatic
+   *  rescue). With onlyIfCutOff, does nothing for a hero who could walk back anyway (just pushing on a wall).
+   *  Returns true if the hero moved. */
+  unstick(id: string, onlyIfCutOff = false): boolean {
+    const h = this.heroes.get(id); if (!h) return false;
+    const room = this.room, { w } = room, N = w * room.h;
+    const open = (i: number) => !solidAt(room, (i % w) + 0.5, ((i / w) | 0) + 0.5);
+    const seen = new Uint8Array(N), q: number[] = [];
+    for (const s of room.spawns) { const i = Math.floor(s.y) * w + Math.floor(s.x); if (i >= 0 && i < N && !seen[i] && open(i)) { seen[i] = 1; q.push(i); } }
+    for (let qi = 0; qi < q.length; qi++) {
+      const i = q[qi], x = i % w, y = (i / w) | 0;
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const nx = x + dx, ny = y + dy, j = ny * w + nx;
+        if (nx < 0 || ny < 0 || nx >= w || ny >= room.h || seen[j] || !open(j)) continue;
+        seen[j] = 1; q.push(j);
+      }
+    }
+    const here = Math.floor(h.y) * w + Math.floor(h.x);
+    if (onlyIfCutOff && seen[here]) return false;
+    let best = -1, bd = Infinity;
+    for (const i of q) { const d = Math.hypot((i % w) + 0.5 - h.x, ((i / w) | 0) + 0.5 - h.y); if (d < bd && !blocked(room, (i % w) + 0.5, ((i / w) | 0) + 0.5, HERO_R)) { bd = d; best = i; } }
+    if (best < 0) return false;
+    h.x = (best % w) + 0.5; h.y = ((best / w) | 0) + 0.5; h.inv = Math.max(h.inv, 1); h.frozen = 0; h.ash = 0;
+    return true;
   }
 
   /** Makes a thing's effect happen (also used by the GM, and by keys on locked gates). */

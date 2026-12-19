@@ -125,6 +125,13 @@ function mapMaker() {
   cleanup.push(() => { mm.dispose(); document.body.classList.remove('map-making'); });
 }
 
+// While playing, a clicked button gives the keyboard back: otherwise Space (attack) would "click" it again
+// (for example, toggling Pause), and the hero seemed stuck.
+document.addEventListener('click', e => {
+  const b = (e.target as HTMLElement)?.closest?.('button');
+  if (b && document.body.classList.contains('playing')) setTimeout(() => b.blur(), 0);
+}, true);
+
 function lobbyScreen() {
   const list = h('div', { class: 'tables' }, h('p', { class: 'muted' }, 'Looking for tables…'));
   const code = h('input', { class: 'code-input', placeholder: 'CODE', maxLength: 6, autocapitalize: 'characters', autocomplete: 'off', spellcheck: false });
@@ -376,6 +383,14 @@ async function kidTable(hero: Hero, target: Target, watch = false) {
       watch ? undefined : { myHero: openHero, ready: on => session.ready(on) });
     document.body.append(trip.el);
     if (test.pilot && !watch) setTimeout(() => session.ready(true), 3000);     // robot heroes don't shop for long
+    if (!watch) {                                                             // gear or reward screens open: the countdown waits
+      let was = false;
+      const poll = setInterval(() => {
+        if (!trip) { clearInterval(poll); if (was) session.busy(false); return; }
+        const now = !!document.querySelector('.modal.hero, .modal.pick, .modal.gift, .modal.loot');
+        if (now !== was) { was = now; session.busy(now); }
+      }, 400);
+    }
   });
   const endTrip = () => { trip?.close(); trip = null; };
   session.on('scene', endTrip); session.on('endscene', endTrip);
@@ -513,6 +528,7 @@ async function gmTable(opts: { table: string; gm: string; max: number; public: b
         h('small', { class: 'gm-only', title: 'Big moments ✨ and setbacks 😕 this session (only you see this)' },
           `✨${session.moments.get(m.id)?.highs || 0} 😕${session.moments.get(m.id)?.lows || 0}`),
         m.prog.pocket.length ? h('small', { title: 'Pocket: ' + m.prog.pocket.map(itemName).join(', ') }, m.prog.pocket.map(itemIcon).join('')) : null,
+        m.online ? h('button', { class: 'tiny', title: `Stuck? Pop ${m.name} back near the way in`, onclick: () => { session.unstick(m.id); toast(`📍 ${m.name} is unstuck`); } }, '📍') : null,
         h('button', { class: 'tiny', title: 'Remove from the table', onclick: () => {
           if (confirm(`Remove ${m.name} from the table?`)) session.remove(m.id);
         } }, '✕'))))

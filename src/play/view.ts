@@ -98,7 +98,7 @@ export class RoomView {
       this.cv.addEventListener('dblclick', () => { this.pan.x = 0; this.pan.y = 0; });
       this.cv.title = 'Drag to look around · double-click to follow the party';
     }
-    this.offTune = onTune(k => { if (k === 'zoom') this.resize(); if (k === 'wallHeight' || k === 'zoom') this.floorCache = undefined; if (k === 'miniSize') this.miniDirty = true; });
+    this.offTune = onTune(k => { if (k === 'zoom' || k === 'sharpness') this.resize(); if (k === 'wallHeight' || k === 'zoom') this.floorCache = undefined; if (k === 'miniSize') this.miniDirty = true; });
     this.noZoom();
     const ro = new ResizeObserver(() => this.resize());
     ro.observe(this.el);
@@ -568,8 +568,26 @@ export class RoomView {
     this.stickEl.append(this.knobEl);
     this.el.append(this.stickEl);
     const R = 48;
+    // Mouse (computers): point to aim, left-click for button 1, right-click for button 2. The joystick is for touch.
+    const mouseAim = (e: PointerEvent) => {
+      if (e.pointerType !== 'mouse' || !this.me) return;
+      const rect = this.cv.getBoundingClientRect(), k = this.cv.width / Math.max(1, rect.width);
+      const px = (e.clientX - rect.left) * k, py = (e.clientY - rect.top) * k;
+      const a = (px - this.ox) * 2 / this.T, b = (py - this.oy) * 4 / this.T;            // screen -> ground (inverse of sx/sy)
+      const wx = (a + b) / 2 + 0.25, wy = (b - a) / 2 + 0.25;                           // + a nudge: people point at the body, not the feet
+      this.mouse = { x: wx, y: wy, at: performance.now() };
+    };
+    this.cv.addEventListener('pointermove', mouseAim);
+    this.cv.addEventListener('pointerleave', () => { this.mouse = null; });
+    this.cv.addEventListener('contextmenu', e => { if (this.opts.myHeroId) e.preventDefault(); });
+    this.cv.addEventListener('pointerdown', e => {
+      if (e.pointerType !== 'mouse' || !this.opts.myHeroId) return;
+      mouseAim(e);
+      if (e.button === 0) this.press(0); else if (e.button === 2) this.press(1);
+      e.preventDefault();
+    });
     const down = (e: PointerEvent) => {
-      if (this.stick || (e.pointerType === 'mouse' && e.button !== 0)) return;
+      if (this.stick || e.pointerType === 'mouse') return;                              // mice aim and click instead
       const rect = this.el.getBoundingClientRect();
       if (e.pointerType !== 'mouse' && e.clientX - rect.left > rect.width * 0.6) return;
       this.stick = { id: e.pointerId, ox: e.clientX, oy: e.clientY, x: 0, y: 0 };
@@ -731,7 +749,13 @@ export class RoomView {
       mx = wx / d * mag; my = wy / d * mag;
     }
     const c = this.counter;
-    return { mx, my, a: [...c.a], e: [c.e[0], c.e[1]] };
+    // Aim where the mouse points (if it moved in the last few seconds); otherwise auto-aim as before.
+    let aim: [number, number] | undefined;
+    if (this.mouse && this.me && performance.now() - this.mouse.at < 4000) {
+      const dx = this.mouse.x - this.me.x, dy = this.mouse.y - this.me.y, l = Math.hypot(dx, dy);
+      if (l > 0.4) aim = [dx / l, dy / l];
+    }
+    return { mx, my, a: [...c.a], e: [c.e[0], c.e[1]], ...(aim ? { aim } : {}) };
   }
 
   // ------------------------------------------------------------ drawing (isometric, full resolution)
@@ -760,7 +784,7 @@ export class RoomView {
   private resize() {
     const r = this.el.getBoundingClientRect();
     if (!r.width || !r.height) return;
-    const dpr = Math.min(devicePixelRatio || 1, Math.sqrt(MAX_PIXELS / (r.width * r.height)));
+    const dpr = Math.min(devicePixelRatio || 1, Math.sqrt(MAX_PIXELS / (r.width * r.height))) * Math.min(tune.sharpness, this.autoScale);
     this.cv.width = Math.round(r.width * dpr); this.cv.height = Math.round(r.height * dpr);
     this.cv.style.width = r.width + 'px'; this.cv.style.height = r.height + 'px';
     const W = this.cv.width, H = this.cv.height, { w, h } = this.room;
@@ -774,10 +798,24 @@ export class RoomView {
   }
 
   private seenRev = 0;
+  private mouse: { x: number; y: number; at: number } | null = null;      // where the mouse points, on the ground
   private dragonWas = false;
   private talks: { text: string; x: number; y: number; until: number }[] = [];   // speech bubbles over signs and people
+  // ---- smooth on slower computers: watch the frame rate, and draw fewer pixels if it can't keep up
+  private autoScale = 1;
+  private ft = 16;                   // average milliseconds per frame
+  private slowFor = 0; private fastFor = 0;
+  private watchSpeed(ms: number) {
+    if (!tune.autoSpeed || ms > 250) return;            // a hidden tab or a hiccup isn't "slow"
+    this.ft += (ms - this.ft) * 0.05;
+    if (this.ft > 24) { this.slowFor += ms; this.fastFor = 0; } else if (this.ft < 14) { this.fastFor += ms; this.slowFor = 0; } else { this.slowFor = 0; this.fastFor = 0; }
+    if (this.slowFor > 1500 && this.autoScale > 0.4) { this.autoScale = Math.max(0.4, this.autoScale * 0.8); this.slowFor = 0; this.resize(); }
+    else if (this.fastFor > 8000 && this.autoScale < 1) { this.autoScale = Math.min(1, this.autoScale / 0.85); this.fastFor = 0; this.resize(); }
+  }
+
   private frame(now: number) {
     this.raf = requestAnimationFrame(t => this.frame(t));
+    if (this.last) this.watchSpeed(now - this.last);
     if ((this.room.rev || 0) !== this.seenRev) {          // a secret wall opened: redraw the floor, walls and mini-map
       this.seenRev = this.room.rev || 0; this.floorCache = undefined; this.wallKind = undefined; this.miniDirty = true;
     }
@@ -1101,6 +1139,19 @@ export class RoomView {
         this.add({ kind: 'text', x: e.x, y: e.y - 1, vy: -0.4, t: 0, life: 1.2, text: 'ACHOO!', color: '#ffb347', size: 1.1 });
         for (let i = 0; i < 8; i++) this.add({ kind: 'spark', x: e.x, y: e.y - 0.6, vx: (Math.random() - 0.5) * 3, vy: -Math.random() * 2, t: 0, life: 0.5, color: '#ffd34d', size: 1, grav: 3 });
         sfx('pop', 0.4, 2); }
+    }
+    // The aim: a little target where the mouse points, and a faint line from my hero to it.
+    if (this.mouse && this.me && this.opts.myHeroId && performance.now() - this.mouse.at < 4000) {
+      const hx = this.sx(this.me.x, this.me.y), hy = this.sy(this.me.x, this.me.y) - this.U * 0.45;
+      const mx = this.sx(this.mouse.x - 0.25, this.mouse.y - 0.25), my = this.sy(this.mouse.x - 0.25, this.mouse.y - 0.25);
+      const r = Math.max(8, this.T * 0.1);
+      ctx.save();
+      ctx.strokeStyle = 'rgba(255,240,180,0.35)'; ctx.lineWidth = Math.max(1.5, this.T * 0.012); ctx.setLineDash([r * 0.6, r * 0.6]);
+      ctx.beginPath(); ctx.moveTo(hx, hy); ctx.lineTo(mx, my); ctx.stroke(); ctx.setLineDash([]);
+      ctx.strokeStyle = 'rgba(255,230,120,0.9)'; ctx.lineWidth = Math.max(2, this.T * 0.018);
+      ctx.beginPath(); ctx.arc(mx, my, r, 0, Math.PI * 2); ctx.stroke();
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { ctx.beginPath(); ctx.moveTo(mx + dx * r * 0.5, my + dy * r * 0.5); ctx.lineTo(mx + dx * r * 1.5, my + dy * r * 1.5); ctx.stroke(); }
+      ctx.restore();
     }
     this.talks = this.talks.filter(t => t.until > now);
     for (const t of this.talks) this.bubble(t.text, this.ex(t.x), this.ey(t.y));

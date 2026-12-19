@@ -80,8 +80,8 @@ export function travelScreen(t0: TravelInfo, party: () => PartyMember[], myId?: 
   const readyRow = h('div', { class: 'tr-ready' });
   const showReady = () => readyRow.replaceChildren(...t.sum.map(s => {
     const m = who(s.id); if (!m) return '';
-    const r = t.ready.includes(s.id);
-    return h('span', { class: 'tr-chip' + (r ? ' ok' : '') }, `${r ? '✅' : '⏳'} ${m.name}`);
+    const r = t.ready.includes(s.id), b = (t.busy || []).includes(s.id);
+    return h('span', { class: 'tr-chip' + (r ? ' ok' : '') }, `${r ? '✅' : b ? '🎒' : '⏳'} ${m.name}`);
   }));
   showReady();
   let iAmReady = false;
@@ -139,6 +139,9 @@ export function travelScreen(t0: TravelInfo, party: () => PartyMember[], myId?: 
   const update = (nt: TravelInfo) => {
     t = nt;
     showReady();
+    if (myId && iAmReady && !t.ready.includes(myId)) { iAmReady = false; if (readyBtn) readyBtn.textContent = '✋ I\'m ready!'; }
+    if ((t.busy || []).length && !t.hold) { bar.classList.add('held'); waiting.textContent = '🎒 Waiting while someone changes gear…'; }
+    else if (!t.hold) { bar.classList.remove('held'); waiting.textContent = ''; }
     if (t.hold) {
       const i = bar.firstElementChild as HTMLElement; i.style.transition = 'none'; i.style.width = '100%';
       bar.classList.add('held');

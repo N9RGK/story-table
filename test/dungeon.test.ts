@@ -172,7 +172,12 @@ ok(pits > 0 && rocks > 0 && bridges > 0 && water > 0, `obstacles appear: ${pits}
   const tickBefore = gm.world!.tick; await new Promise(r => setTimeout(r, 400));
   ok(gm.world!.tick === tickBefore, 'the old room stands still during the breather');
   gm.breatherMinMs = 600;
+  kid.busy(true);                                              // opened My hero to change gear
+  ok(await until(() => !!trip && (trip.busy || []).includes('pip000000001')), 'changing gear during the breather: everyone sees 🎒, and the countdown waits');
   kid.ready(true);
+  await new Promise(r => setTimeout(r, 900));
+  ok(scenes === 1, 'even "ready" doesn\'t go on while someone is still changing gear');
+  kid.busy(false); kid.ready(true);
   ok(await until(() => !!trip && trip.ready.includes('pip000000001')), 'the kid says they\'re ready and everyone sees it');
   ok(await until(() => scenes === 2 && kid.room?.card.title === 'The Mushroom Throne', 5000), 'every hero ready: everyone moves on to the re-spiced chunk');
   ok(!gm.travel, 'the breather is over');

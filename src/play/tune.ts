@@ -8,6 +8,8 @@ export interface TuneDef { label: string; group: string; min: number; max: numbe
 export const TUNE_DEFS = {
   // The map
   zoom:        { group: 'Map', label: 'Zoom', min: 0.5, max: 2.5, step: 0.05, def: 1 },
+  sharpness:   { group: 'Map', label: 'Sharpness (lower = smoother on slow computers)', min: 0.35, max: 1, step: 0.05, def: 1 },
+  autoSpeed:   { group: 'Map', label: 'Lower sharpness by itself when slow (0 off, 1 on)', min: 0, max: 1, step: 1, def: 1 },
   wallHeight:  { group: 'Map', label: 'Wall height', min: 0.3, max: 1.6, step: 0.05, def: 0.95 },
   camera:      { group: 'Map', label: 'Camera follow speed', min: 1, max: 20, step: 0.5, def: 6 },
   shake:       { group: 'Map', label: 'Screen shake', min: 0, max: 3, step: 0.1, def: 1 },

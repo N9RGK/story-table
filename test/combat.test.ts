@@ -209,6 +209,38 @@ for (const cls of ['warrior', 'ranger', 'healer', 'wizard'] as const) {
     '...and when it runs out you land on solid ground, and the button recharges');
 }
 
+// --- aiming with the mouse: the shot goes where you point (not at the nearest monster), with a little help
+{
+  const w = new World(buildRoom(card({ size: [16, 12], creatures: [{ kind: 'kobold', count: 2 }] }), 6), 6, { shared: true });
+  w.addHero('m', 'wizard'); const m = w.heroes.get('m')!; m.x = 8; m.y = 6;
+  const [near, far] = w.monsters;
+  near.x = 9.5; near.y = 6; far.x = 8; far.y = 10.5;           // one close to the right, one further down
+  for (const q of w.monsters) { q.state = 'recover'; q.t = 99; }
+  presses.delete('m'); run(w, 1);
+  press(w, 'm', 0); let ev = run(w, 1);
+  const auto = ev.find(e => e.k === 'atk') as any;
+  ok(auto && auto.ax > 0.9, 'no mouse: auto-aim at the nearest monster');
+  run(w, 12);                                                  // the button comes back
+  const p = presses.get('m')!; p.a = [...p.a]; p.a[0]++; w.inputs.set('m', { ...p, aim: [0.05, 1] });
+  ev = run(w, 1);
+  const aimed = ev.find(e => e.k === 'atk') as any;
+  ok(aimed && aimed.ay > 0.99, 'pointing down at the far one: the missile goes there, not at the closer one');
+}
+
+// --- stranded (landed somewhere with no way back on foot): a rescue after a few seconds of trying
+{
+  const w = new World(buildRoom(card({ size: [16, 12] }), 8), 8, { shared: true });
+  w.addHero('s', 'warrior'); const h = w.heroes.get('s')!;
+  const r = w.room, ix = 12, iy = 6;
+  for (let y = iy - 1; y <= iy + 1; y++) for (let x = ix - 1; x <= ix + 1; x++) if (x !== ix || y !== iy) r.tiles[y * r.w + x] = 4;   // an island in a pit
+  h.x = ix + 0.5; h.y = iy + 0.5;
+  w.inputs.set('s', { mx: 1, my: 0, a: [0, 0, 0, 0, 0, 0], e: [0, 0] });
+  run(w, 40); ok(Math.floor(h.x) === ix, 'not straight away');
+  run(w, 40); ok(Math.floor(h.x) !== ix, 'after 3 seconds of trying, a hero cut off is rescued');
+  h.x = 3.5; h.y = 6.5; w.inputs.set('s', { mx: -1, my: 0, a: [0, 0, 0, 0, 0, 0], e: [0, 0] });
+  run(w, 120); ok(h.x < 2.5, 'but just pushing on a wall (with a way back) does nothing');
+}
+
 console.log(fails ? `${fails} FAILED` : 'all passed');
 
 process.exit(fails ? 1 : 0);

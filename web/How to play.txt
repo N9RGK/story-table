@@ -16,6 +16,8 @@ HEROES
 - Press the table in the list (or type its code), make a hero and pack two things in your pockets.
 - Move: W A S D or the arrow keys (or drag a thumb on a touch screen).
 - Buttons: Space, K, L, I (your hero's powers), U and O (powers from gear). Hold a button to hear what it does.
+- Aim with the mouse: point where you want to throw or cast. Left click = your first power, right click =
+  your second. A little target shows where you're aiming. (Without the mouse it aims at the nearest monster.)
 - Emotes: 1 wave, 2 cheer, 3 dance, 4 jump.
 - Smash barrels and pots for coins. If you're knocked out you're a ghost: stand next to a friend to come back.
 - Press the backpack to look at your hero, wear gear, give presents and eat snacks.
@@ -33,6 +35,12 @@ New in this version:
   pick rewards. Press ✋ I'm ready! The next room starts when everyone is ready (or the GM says go).
 - Change your name any time: 🎒 My hero, then ✏️ next to your name. The GM can rename themselves too.
 - Arrows on the edge of the screen point to friends who are off screen.
+- Stuck somewhere you can't get out of? Keep pushing for a few seconds and you're popped back out.
+  The GM can also press 📍 next to a hero's name.
+- While someone has their backpack or a reward choice open between rooms, the countdown waits for them.
+- Opened chests now look empty, so you can tell which ones you've already looted.
+- If the picture is jerky on a slow computer, the game makes it a little less sharp by itself so it runs
+  smoothly. (Grown-ups: F2 has a Sharpness slider.)
 
 The Map Maker (🗺️ on the first screen):
 - Build a whole dungeon, room by room. Start a room with 🎲 Generate (then change anything) or ⬜ Blank.

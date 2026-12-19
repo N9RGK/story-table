@@ -454,10 +454,12 @@ export function prop(kind: PropKind | 'lever' | 'block', T: number, state: boole
         const w = T * 0.5, h = T * 0.26, y = -h;
         rr(g, -w / 2, y, w, h, T * 0.03); paint(g, '#a86a36', lw, 0.15, -0.25, y, 0);
         for (const x of [-w * 0.3, w * 0.3]) { g.fillStyle = '#d8b04a'; g.fillRect(x - T * 0.015, y, T * 0.03, h); }
-        if (state) {
+        if (state) {                               // opened and looted: lid thrown back, nothing left inside
           rr(g, -w / 2, y - T * 0.2, w, T * 0.14, T * 0.03); paint(g, '#8a5428', lw, 0.1, -0.2, y - T * 0.2, y - T * 0.06);
-          ell(g, 0, y + T * 0.01, w * 0.42, T * 0.05); flat(g, '#f6c94c');
-          for (let i = 0; i < 4; i++) shine(g, -w * 0.25 + i * w * 0.16, y - T * 0.005, T * 0.02, T * 0.012, 0.9);
+          ell(g, 0, y + T * 0.01, w * 0.44, T * 0.055); g.fillStyle = '#2a170b'; g.fill();          // the dark, empty inside
+          ell(g, 0, y + T * 0.025, w * 0.36, T * 0.03); g.fillStyle = 'rgba(0,0,0,0.45)'; g.fill();
+          g.strokeStyle = 'rgba(220,220,230,0.35)'; g.lineWidth = Math.max(1, T / 160);               // a wisp of cobweb
+          g.beginPath(); g.moveTo(-w * 0.38, y - T * 0.005); g.quadraticCurveTo(-w * 0.28, y + T * 0.015, -w * 0.22, y - T * 0.005); g.stroke();
         } else {
           g.beginPath(); g.moveTo(-w / 2, y); g.quadraticCurveTo(0, y - T * 0.16, w / 2, y); g.closePath(); paint(g, '#b8783e', lw, 0.25, -0.1, y - T * 0.12, y);
           rr(g, -T * 0.035, y - T * 0.02, T * 0.07, T * 0.08, T * 0.015); flat(g, '#f6c94c', lw * 0.7);
