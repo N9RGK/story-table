@@ -38,6 +38,7 @@ export interface Room {
   rev?: number;                    // goes up whenever tiles change (a secret wall opens), so drawings refresh
   trapKinds?: TrapKind[];          // per trap: which kind ('random' picks)
   trapShow?: boolean[];            // per trap: drawn plainly (not hidden)
+  quest?: import('./quest').QuestMark[];   // quest goals laid into this room (quest.ts)
 }
 
 export function rng(seed: number) {

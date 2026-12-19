@@ -33,11 +33,12 @@ export interface Challenge {
 }
 
 /** The session's quest (objective): a scroll at the top of every screen, with optional steps. */
-export interface Quest { id: number; title: string; steps: { text: string; done: boolean }[]; done: boolean; }
+import { checkQuests } from './quest';
+import type { Quest } from './quest';
 
 /** The adventure is over: a "The End" screen on every screen, until the GM begins again. */
 export interface Finale { id: number; title: string; }
-export interface TableState { challenge: Challenge | null; roll: Roll | null; quest?: Quest | null; finale?: Finale | null; }
+export interface TableState { challenge: Challenge | null; roll: Roll | null; quests?: Quest[]; finale?: Finale | null; }
 
 export function rollD20(): number {
   const a = new Uint32Array(1);
@@ -73,15 +74,10 @@ export function checkTable(t: any): TableState | null {
     if (id === null || die === null || bonus === null || typeof r.hero !== 'string' || !(r.diff in DIFFS)) return null;
     roll = { id, die, bonus, hero: r.hero.slice(0, 24), diff: r.diff, ok: !!r.ok, what: str(r.what, 120), kind: r.kind === 'try' ? 'try' : 'challenge' };
   }
-  let quest: Quest | null = null;
-  if (t.quest) {
-    const q = t.quest, id = int(q.id, 0, 1e9);
-    if (id === null || !Array.isArray(q.steps) || q.steps.length > 8) return null;
-    quest = { id, title: str(q.title, 80), done: !!q.done, steps: q.steps.map((x: any) => ({ text: str(x?.text, 80), done: !!x?.done })) };
-  }
+  const quests = checkQuests(t.quests);
   let finale: Finale | null = null;
   if (t.finale) { const id = int(t.finale.id, 0, 1e9); if (id !== null) finale = { id, title: str(t.finale.title, 80) }; }
-  return { challenge, roll, quest, finale };
+  return { challenge, roll, quests, finale };
 }
 
 const NUMBER_WORDS = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve',

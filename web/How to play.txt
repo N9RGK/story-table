@@ -16,6 +16,8 @@ HEROES
 - Press the table in the list (or type its code), make a hero and pack two things in your pockets.
 - Move: W A S D or the arrow keys (or drag a thumb on a touch screen).
 - Buttons: Space, K, L, I (your hero's powers), U and O (powers from gear). Hold a button to hear what it does.
+- Hold down your first button (Space, the left mouse button, or the big button) to keep attacking.
+  Swords and axes hop you toward a monster that's just out of reach, and arrows and spells curve toward monsters.
 - Aim with the mouse: point where you want to throw or cast. Left click = your first power, right click =
   your second. A little target shows where you're aiming. (Without the mouse it aims at the nearest monster.)
 - Emotes: 1 wave, 2 cheer, 3 dance, 4 jump.
@@ -41,6 +43,18 @@ New in this version:
 - Opened chests now look empty, so you can tell which ones you've already looted.
 - If the picture is jerky on a slow computer, the game makes it a little less sharp by itself so it runs
   smoothly. (Grown-ups: F2 has a Sharpness slider.)
+
+Quests:
+- The GM makes a main quest and side quests (📜 Quests on the GM screen, or 🎲 Suggest one). Each has up to
+  4 goals: find something, beat someone, get to a place, or rescue someone.
+- The game puts the goals into the dungeon: spread through the rooms still to come, or all in this room.
+  Each goal glows in its room, and a gold arrow at the edge of the screen points the way.
+- Walk onto it (or beat the boss) and it ticks itself off: everyone gets stars and gold, and a big cheer
+  when the whole quest is done. "Other" goals are ones the GM ticks by hand.
+
+Dragonkin:
+- Dragonkin have wings! They fly over pits, rivers and sky all by themselves.
+- 🐉 turns them into a baby dragon: Chomp, a huge fire breath, a spinning tail spin, and ROAR.
 
 For the Game Master:
 - The yellow box at the top of your screen always says what's happening and what to do next:

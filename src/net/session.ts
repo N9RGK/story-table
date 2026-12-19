@@ -9,10 +9,14 @@
 //   table id and the kids find it again in the room list and rejoin automatically.
 // - The GM sends a heartbeat so a quiet story moment never lets the relay close the room as idle.
 
+import { SIM_KINDS } from '../game/sim';
+import type { SimKind } from '../game/sim';
+import { goalSpots, guessIcon, checkMarks, QUEST_PRIZE, MAX_QUESTS, MAX_GOALS, GOAL_KINDS } from '../game/quest';
+import type { Quest, Goal, GoalKind, QuestMark } from '../game/quest';
 import { Meetpoint } from './meetpoint';
 import { Clock } from './clock';
 import { RoomCard, checkRoomCard } from '../game/cards';
-import { Room, buildRoom } from '../game/room';
+import { Room, buildRoom, solidAt } from '../game/room';
 import { DungeonPlan, ChunkKind, respice } from '../game/dungeon';
 import { TableState, Diff, Roll, rollD20, succeeds, MAX_MISSES, checkTable } from '../game/challenge';
 import {
@@ -78,7 +82,7 @@ export class GmSession extends Emitter {
   private relosting = false;
   scene: { card: RoomCard; seed: number } | null = null;
   world: World | null = null;
-  table: TableState = { challenge: null, roll: null, quest: null };
+  table: TableState = { challenge: null, roll: null, quests: [] };
   private nextId = 1;
   private clock = new Clock(TICK_HZ, () => this.tick());
 
@@ -217,7 +221,8 @@ export class GmSession extends Emitter {
     this.world.pace = PACES[this.pace];
     for (const p of this.party.values()) if (p.online) this.world.addHero(p.id, p.cls, p.gold, statsOf(p.prog), p.prog.pet === 'hawk', gearPowers(p.prog), p.kind, this.rules.steal);
     this.roomStart = new Map([...this.world.heroes.values()].map(h => [h.id, h.gold]));
-    this.broadcast(Msg.Scene, { card, seed });
+    this.placeGoals(false);
+    this.broadcast(Msg.Scene, { card, seed, marks: this.world.marks });
     this.emit('scene', card, seed, this.world.room);
     this.sendState();
     this.clock.stop(); this.clock.start();
@@ -428,28 +433,97 @@ export class GmSession extends Emitter {
 
   // ---------------------------------------------------------------- quests
 
+  /** A new quest. Goals go into the rooms still to come (`spread`, in a dungeon), the room playing now
+   *  (`here`), or the next room started (`next`). Goals can also name a room by its title (story chapters).
+   *  A new main quest replaces an unfinished one. */
+  newQuest(o: { title: string; main: boolean; goals: { kind: GoalKind; text: string; icon?: string; at?: string }[]; where?: 'spread' | 'here' | 'next' }) {
+    const quests = (this.table.quests || []).filter(q => !(o.main && q.main && !q.done));
+    while (quests.length >= MAX_QUESTS) { const i = quests.findIndex(q => q.done); quests.splice(i >= 0 ? i : 0, 1); }
+    const d = this.dungeon;
+    const first = d ? d.index + (this.world ? 1 : 0) : 0, last = d ? d.plan.chunks.length - 1 : 0;
+    const where = o.where ?? (d && first <= last ? 'spread' : 'here');
+    let n = 0;
+    const goals: Goal[] = o.goals.filter(g => GOAL_KINDS.includes(g.kind) && cleanText(g.text, 60)).slice(0, MAX_GOALS).map(g => {
+      const text = cleanText(g.text, 60);
+      const goal: Goal = { id: this.nextId++, kind: g.kind, text, icon: g.icon || guessIcon(g.kind, text), done: false };
+      if (g.kind === 'story') return goal;
+      if (g.at) goal.where = { title: cleanText(g.at, 60) };
+      else if (where === 'spread' && d && first <= last) goal.where = { part: Math.min(last, first + n++) };
+      else if (where === 'next' || !this.world) goal.where = { next: true };
+      else goal.where = { now: true };
+      return goal;
+    });
+    if (!goals.length) goals.push({ id: this.nextId++, kind: 'story', text: cleanText(o.title, 60) || 'Do the quest', icon: '📜', done: false });
+    quests.push({ id: this.nextId++, title: cleanText(o.title, 60) || 'A quest', main: !!o.main, goals, done: false });
+    if (o.main) quests.sort((a, b) => Number(b.main) - Number(a.main));
+    this.table = { ...this.table, quests };
+    if (this.world) this.placeGoals(true);
+    this.sendTable();
+  }
+  /** Old style: a title and steps the GM ticks by hand. */
   setQuest(title: string, steps: string[] = []) {
-    this.table.quest = { id: this.nextId++, title: cleanText(title, 80) || 'A quest', done: false,
-      steps: steps.map(t => cleanText(t, 80)).filter(Boolean).slice(0, 8).map(text => ({ text, done: false })) };
-    this.sendTable();
+    this.newQuest({ title, main: true, goals: steps.map(text => ({ kind: 'story' as const, text })) });
   }
-  addQuestStep(text: string) {
-    const q = this.table.quest; if (!q || q.steps.length >= 8 || !cleanText(text, 80)) return;
-    q.steps.push({ text: cleanText(text, 80), done: false }); this.sendTable();
+
+  /** Lays the quest goals that belong in the room playing now into it. `live`: the room is already going,
+   *  so tell everyone about the new marks. */
+  private placeGoals(live: boolean) {
+    const w = this.world, sc = this.scene; if (!w || !sc) return;
+    const d = this.dungeon;
+    const due: Goal[] = [];
+    for (const q of this.table.quests || []) for (const g of q.goals) {
+      const at = g.where; if (g.done || !at) continue;
+      if ('now' in at || 'next' in at || ('part' in at && d && at.part <= d.index) || ('title' in at && at.title.toLowerCase() === sc.card.title.toLowerCase())) due.push(g);
+    }
+    if (!due.length) return;
+    const spots = goalSpots(w.room, due.length, (x, y) => !solidAt(w.room, x, y), w.marks);
+    const roomFoe = (w.room.monsters.find(m => !m.boss)?.kind ?? 'kobold') as SimKind;
+    due.forEach((g, i) => {
+      const at = spots[i] ?? spots[0] ?? w.room.spawns[0];
+      if (!at) return;
+      // A boss is named without "the" ("Slime Queen"), and is the monster its name says if it says one.
+      const named = g.text.replace(/^(the|a|an) /i, '');
+      const foe = (SIM_KINDS as readonly string[]).find(k => k !== 'chicken' && k !== 'mimic' && g.text.toLowerCase().includes(k)) as SimKind | undefined;
+      const label = g.kind === 'beat' ? named.charAt(0).toUpperCase() + named.slice(1) : g.text;
+      w.addMark({ g: g.id, kind: g.kind as QuestMark['kind'], x: at.x, y: at.y, icon: g.icon, label }, foe ?? roomFoe);
+      delete g.where; g.placed = sc.card.title;
+    });
+    if (live) { this.broadcast(Msg.Marks, { marks: w.marks }); this.emit('marks', w.marks); }
   }
-  toggleQuestStep(i: number) {
-    const q = this.table.quest; if (!q || !q.steps[i]) return;
-    q.steps[i].done = !q.steps[i].done;
-    if (q.steps[i].done) this.giveXpAll(15);
-    this.sendTable();
+
+  /** A goal is done (a hero got there, the boss fell, or the GM ticked it): prizes for everyone. */
+  goalDone(goalId: number) {
+    for (const q of this.table.quests || []) {
+      const g = q.goals.find(x => x.id === goalId); if (!g) continue;
+      if (g.done) return;
+      g.done = true; delete g.where;
+      this.world?.marksDone.add(goalId);
+      this.prizeAll(QUEST_PRIZE.goal);
+      if (!q.done && q.goals.every(x => x.done)) { q.done = true; this.prizeAll(q.main ? QUEST_PRIZE.main : QUEST_PRIZE.side); }
+      this.table = { ...this.table, quests: [...(this.table.quests || [])] };
+      this.sendTable();
+      return;
+    }
   }
-  finishQuest() {
-    const q = this.table.quest; if (!q || q.done) return;
-    q.done = true; q.steps.forEach(s => s.done = true);
-    this.giveXpAll(60);
-    this.sendTable();
+  /** The GM ticks (or unticks) a goal by hand. */
+  toggleGoal(goalId: number) {
+    for (const q of this.table.quests || []) {
+      const g = q.goals.find(x => x.id === goalId); if (!g) continue;
+      if (!g.done) return this.goalDone(goalId);
+      g.done = false; q.done = false; this.world?.marksDone.delete(goalId);
+      this.table = { ...this.table, quests: [...(this.table.quests || [])] };
+      this.sendTable();
+      return;
+    }
   }
-  clearQuest() { this.table.quest = null; this.sendTable(); }
+  /** Put a goal that's still waiting for its room into the room playing now instead. */
+  goalHere(goalId: number) {
+    for (const q of this.table.quests || []) { const g = q.goals.find(x => x.id === goalId); if (g && !g.done && g.kind !== 'story' && !g.placed) g.where = { now: true }; }
+    this.placeGoals(true); this.sendTable();
+  }
+  removeQuest(id: number) { this.table = { ...this.table, quests: (this.table.quests || []).filter(q => q.id !== id) }; this.sendTable(); }
+  clearQuest() { this.table = { ...this.table, quests: [] }; this.sendTable(); }
+  get quests(): Quest[] { return this.table.quests || []; }
 
   openGate() { this.world?.openGate(); }
 
@@ -630,6 +704,7 @@ export class GmSession extends Emitter {
       for (const e of events) this.emit('event', e);
       this.rewards(events);
       if (events.some(e => e.k === 'cleared')) this.bank();
+      for (const e of events) if (e.k === 'quest') this.goalDone(e.g);
     }
     this.sendState();
   }
@@ -659,7 +734,7 @@ export class GmSession extends Emitter {
   endAdventure(title = '') {
     if (this.dungeon) this.leaveDungeon();
     if (this.world) this.endScene('finished');
-    const q = this.table.quest;
+    const q = (this.table.quests || []).find(x => x.main);
     this.table = { ...this.table, challenge: null, roll: null, finale: { id: this.nextId++, title: cleanText(title, 80) || (q?.title ?? '') } };
     this.status = 'gathering'; this.mp.setInfo(this.info());
     this.sendTable();
@@ -723,7 +798,7 @@ export class KidSession extends Emitter {
   private stopped = false;
   private rejoining = false;
   room: Room | null = null;
-  story: TableState = { challenge: null, roll: null, quest: null };     // the quest, current challenge and latest roll
+  story: TableState = { challenge: null, roll: null, quests: [] };     // the quest, current challenge and latest roll
   rules: TableRules = checkRules(null);
   private lastInput = '';
   private lastInputAt = 0;
@@ -788,6 +863,7 @@ export class KidSession extends Emitter {
         else if (this.room) { this.room = null; this.emit('endscene'); }
         break;
       case Msg.Scene: this.onScene(m.body); break;
+      case Msg.Marks: if (this.room) { this.room.quest = checkMarks(m.body?.marks, this.room); this.emit('marks', this.room.quest); } break;
       case Msg.Moment: {
         const b = m.body, id = typeof b.id === 'string' ? b.id : '';
         if (b.k === 'levelup' && Number.isInteger(b.level)) this.emit('moment', { k: 'levelup', id, level: b.level });
@@ -827,6 +903,7 @@ export class KidSession extends Emitter {
       const card = checkRoomCard(b.card);
       if (!Number.isInteger(b.seed)) return;
       this.room = buildRoom(card, b.seed);
+      this.room.quest = checkMarks(b.marks, this.room);
       this.emit('scene', card, b.seed, this.room);
     } catch { /* ignore a bad card */ }
   }

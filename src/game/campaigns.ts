@@ -4,6 +4,7 @@
 
 import type { RoomCard, PropKind, Theme } from './cards';
 import type { RoomMap, Thing } from './mapdef';
+import type { GoalKind } from './quest';
 
 export type Step =
   | { kind: 'say'; text: string }                                  // read aloud by the GM; tap to show it on every screen
@@ -13,7 +14,7 @@ export type Step =
   | { kind: 'note'; text: string };                                // GM-only tip, never shown to kids
 
 export interface Chapter { title: string; steps: Step[]; }
-export interface Campaign { id: string; title: string; blurb: string; quest: string; questSteps?: string[]; chapters: Chapter[]; }
+export interface Campaign { id: string; title: string; blurb: string; quest: string; questGoals?: { kind: GoalKind; text: string; at?: string }[]; chapters: Chapter[]; }
 
 const room = (o: Partial<RoomCard> & Pick<RoomCard, 'title'>): RoomCard => ({
   type: 'room', size: [12, 10], theme: 'dungeon', night: false, exits: ['S'], creatures: [], objects: [], clutter: 'some', ...o,
@@ -116,7 +117,13 @@ export const MISSING_PRINCE: Campaign = {
   title: 'The Missing Prince',
   blurb: 'King Bumbleberry\'s son has been carried off by kobolds. Find Prince Pip and bring him home... if he wants to come.',
   quest: 'Find Prince Pip and bring him home',
-  questSteps: ['Follow the kobolds to the Kobold Hills', 'Get into the kobold cave', 'Find Prince Pip', 'Bring Pip home'],
+  // Each goal waits in the room of its chapter (by the room's title), and ticks itself off there.
+  questGoals: [
+    { kind: 'find', text: 'kobold footprints', at: 'The Royal Pantry' },
+    { kind: 'reach', text: 'the kobold cave door', at: 'The Together Gate' },
+    { kind: 'rescue', text: 'Prince Pip', at: 'The Kobold King\'s Cave' },
+    { kind: 'reach', text: 'the King and Queen', at: 'The Royal Feast' },
+  ],
   chapters: [
     { title: '1. The Throne Room', steps: [
       { kind: 'say', text: 'The royal trumpets go PARP. King Bumbleberry is pacing so fast his crown keeps falling off. "Heroes! My son, Prince Pip, has been carried off by KOBOLDS!"' },

@@ -1,5 +1,7 @@
 // Story Table: lobby, hero maker, GM table and kids' table (milestone 0).
 
+import { goalLine, suggestQuest, GOAL_KINDS, MAX_GOALS } from './game/quest';
+import type { Goal, GoalKind } from './game/quest';
 import { GmSession, SavedTable, KidSession, Lobby, TableInfo } from './net/session';
 import { CLASSES, COLORS, KINDS, Hero, HeroClass, HeroColor, HeroKind, PartyMember, cleanName, newId, TableRules, checkRules, DEFAULT_RULES, ADVANCED_CLASSES, ADVANCED_KINDS } from './net/protocol';
 import type { RoomListing } from './net/meetpoint';
@@ -361,6 +363,9 @@ async function kidTable(hero: Hero, target: Target, watch = false) {
   const endView = () => { view?.dispose(); view = null; story.hidden = false; document.body.classList.remove('playing'); };
   const overlay = new StoryOverlay(() => session.party, hero.id);
   session.on('table', (t: TableState, initial: boolean) => overlay.update(t, initial));
+  session.on('scene', (card: RoomCard) => overlay.setRoom(card.title));
+  session.on('endscene', () => overlay.setRoom(null));
+  if (session.room) overlay.setRoom(session.room.card.title);
   cleanup.push(() => { endView(); overlay.dispose(); if (!left) session.leave(); });
   session.on('scene', (_card: RoomCard, _seed: number, room: Room) => {
     endView();
@@ -579,27 +584,61 @@ async function gmTable(opts: { table: string; gm: string; max: number; public: b
   });
   session.on('endscene', () => party.querySelectorAll<HTMLElement>('.member-hearts').forEach(el => { el.textContent = ''; }));
 
-  // The quest: a scroll on every kid's screen, with steps to tick off.
-  const questPanel = h('div', { class: 'dice-panel' });
+  // Quests: a main quest and side quests whose goals are laid into the dungeon (quest.ts).
+  const questPanel = h('div', { class: 'dice-panel quest-panel' });
+  let qDraft: { title: string; main: boolean; goals: { kind: GoalKind; text: string }[]; where: 'spread' | 'here' | 'next' } | null = null;
+  const KIND_LABEL: Record<GoalKind, string> = { find: '🔍 Find', beat: '⚔️ Beat', reach: '🚩 Get to', rescue: '🆘 Rescue', story: '📜 Other (you tick it)' };
   const renderQuest = () => {
-    const q = session.table.quest;
-    questPanel.replaceChildren(h('h2', {}, '📜 Quest'));
-    if (!q) {
-      const title = h('input', { class: 'name-input', placeholder: 'Find the Glimmer Jewel', maxLength: 80 });
-      questPanel.append(h('form', { class: 'say-row', onsubmit: (e: Event) => { e.preventDefault(); if (title.value.trim()) session.setQuest(title.value); } },
-        title, h('button', { class: 'btn' }, 'Set quest')));
+    const qs = session.quests;
+    questPanel.replaceChildren(h('h2', {}, '📜 Quests'));
+    const placeTxt = (g: Goal) => g.done ? 'done' : g.kind === 'story' ? 'you tick it' : g.placed ? `in ${g.placed}` : 'waiting for its room';
+    for (const q of qs) {
+      questPanel.append(h('div', { class: 'gm-quest' + (q.main ? ' main' : '') + (q.done ? ' done' : '') },
+        h('div', { class: 'gm-quest-head' }, h('b', {}, `${q.done ? '✅' : q.main ? '⭐' : '•'} ${q.title}`), h('small', {}, q.main ? 'Main quest' : 'Side quest'),
+          h('button', { class: 'tiny', title: 'Take this quest away', onclick: () => { if (confirm(`Remove the quest "${q.title}"?`)) session.removeQuest(q.id); } }, '✕')),
+        ...q.goals.map(g => h('div', { class: 'gm-goal' },
+          h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: g.done, onchange: () => session.toggleGoal(g.id) }), ` ${g.icon} ${goalLine(g)}`),
+          h('small', { class: 'muted' }, placeTxt(g)),
+          !g.done && g.kind !== 'story' && !g.placed && session.scene ? h('button', { class: 'tiny', title: 'Put it in the room playing now', onclick: () => session.goalHere(g.id) }, '📍 Here now') : null))));
+    }
+    if (!qDraft) {
+      questPanel.append(h('div', { class: 'step-btns' },
+        h('button', { class: 'btn', onclick: () => { qDraft = { title: '', main: !qs.some(q => q.main && !q.done), goals: [{ kind: 'find', text: '' }], where: session.dungeon ? 'spread' : 'here' }; renderQuest(); } }, '➕ New quest'),
+        h('button', { class: 'btn ghost', onclick: () => { const main = !qs.some(q => q.main && !q.done); const idea = suggestQuest(main); qDraft = { ...idea, main, where: session.dungeon ? 'spread' : 'here' }; renderQuest(); } }, '🎲 Suggest one')));
       return;
     }
-    const step = h('input', { class: 'name-input', placeholder: 'Add a step: get the key', maxLength: 80 });
-    questPanel.append(h('b', {}, (q.done ? '✅ ' : '') + q.title),
-      ...q.steps.map((st, i) => h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: st.done, onchange: () => session.toggleQuestStep(i) }), ' ' + st.text)),
-      h('form', { class: 'say-row', onsubmit: (e: Event) => { e.preventDefault(); session.addQuestStep(step.value); } }, step, h('button', { class: 'btn' }, 'Add step')),
+    const dft = qDraft;
+    const title = h('input', { class: 'name-input', placeholder: 'The Stolen Crown', maxLength: 60, value: dft.title, oninput: () => { dft.title = title.value; } }) as HTMLInputElement;
+    const rows = dft.goals.map((g, i) => {
+      const kind = h('select', { class: 'name-input', onchange: () => { g.kind = kind.value as GoalKind; } },
+        ...GOAL_KINDS.map(k => h('option', { value: k, selected: k === g.kind }, KIND_LABEL[k]))) as HTMLSelectElement;
+      const text = h('input', { class: 'name-input', placeholder: g.kind === 'beat' ? 'the Goblin Chief' : g.kind === 'reach' ? 'the old well' : g.kind === 'rescue' ? 'Baker Bun' : 'the golden spoon', maxLength: 60, value: g.text, oninput: () => { g.text = text.value; } }) as HTMLInputElement;
+      return h('div', { class: 'goal-row' }, kind, text, dft.goals.length > 1 ? h('button', { class: 'tiny', onclick: () => { dft.goals.splice(i, 1); renderQuest(); } }, '✕') : null);
+    });
+    const where = h('select', { class: 'name-input', onchange: () => { dft.where = where.value as any; } },
+      h('option', { value: 'spread', selected: dft.where === 'spread', disabled: !session.dungeon }, 'Spread through the rest of the dungeon'),
+      h('option', { value: 'here', selected: dft.where === 'here' }, 'All in the room playing now'),
+      h('option', { value: 'next', selected: dft.where === 'next' }, 'In the next room')) as HTMLSelectElement;
+    questPanel.append(h('div', { class: 'quest-draft' },
+      h('div', { class: 'seg' },
+        h('button', { class: 'tiny' + (dft.main ? ' on' : ''), onclick: () => { dft.main = true; renderQuest(); } }, '⭐ Main quest'),
+        h('button', { class: 'tiny' + (!dft.main ? ' on' : ''), onclick: () => { dft.main = false; renderQuest(); } }, 'Side quest')),
+      title, h('small', { class: 'muted' }, 'Goals (the game puts them in the rooms, with an arrow):'), ...rows,
+      dft.goals.length < MAX_GOALS ? h('button', { class: 'tiny', onclick: () => { dft.goals.push({ kind: 'find', text: '' }); renderQuest(); } }, '+ Another goal') : null,
+      h('small', { class: 'muted' }, 'Where do the goals go?'), where,
       h('div', { class: 'step-btns' },
-        q.done ? null : h('button', { class: 'btn', onclick: () => session.finishQuest() }, '🏆 Quest complete!'),
-        h('button', { class: 'tiny', onclick: () => { if (confirm('Clear the quest?')) session.clearQuest(); } }, 'Clear')));
+        h('button', { class: 'btn', onclick: () => {
+          if (!dft.title.trim()) { title.focus(); toast('Give the quest a name'); return; }
+          if (!dft.goals.some(g => g.text.trim())) { toast('Give it at least one goal'); return; }
+          if (dft.main && qs.some(q => q.main && !q.done) && !confirm('This replaces the main quest you have now. OK?')) return;
+          session.newQuest({ title: dft.title, main: dft.main, goals: dft.goals.filter(g => g.text.trim()), where: dft.where });
+          qDraft = null; renderQuest(); toast(`📜 ${dft.main ? 'Main' : 'Side'} quest on every screen`);
+        } }, '📜 Start the quest'),
+        h('button', { class: 'btn ghost', onclick: () => { qDraft = null; renderQuest(); } }, 'Cancel'))));
   };
   renderQuest();
-  session.on('table', () => renderQuest());
+  session.on('table', () => { if (!qDraft) renderQuest(); });
+  session.on('scene', () => { if (!qDraft) renderQuest(); });
 
   // Rewards: experience, level-ups, gifts from the GM, and a quiet naughtiness marker.
   const rewards = h('div', { class: 'dice-panel' });
@@ -706,6 +745,8 @@ async function gmTable(opts: { table: string; gm: string; max: number; public: b
   };
   renderDice();
   session.on('table', (t: TableState) => { gmOverlay.update(t); renderDice(); });
+  session.on('scene', (card: RoomCard) => gmOverlay.setRoom(card.title));
+  session.on('endscene', () => gmOverlay.setRoom(null));
   session.on('party', () => renderDice());
 
   // The built-in campaign: chapters to read, rooms to play, challenges to run.
@@ -734,8 +775,8 @@ async function gmTable(opts: { table: string; gm: string; max: number; public: b
   const campaign = h('div', { class: 'campaign' }, ...CAMPAIGNS.map(c =>
     h('details', {}, h('summary', {}, h('b', {}, `📖 Campaign: ${c.title}`)),
       h('p', { class: 'muted' }, c.blurb),
-      h('button', { class: 'btn', onclick: () => { session.setQuest(c.quest, c.questSteps); toast('Quest set on every screen'); } }, '📜 Set the quest'),
-      h('button', { class: 'btn', onclick: () => { session.setQuest(c.quest, c.questSteps); setStory({ c: c.id, ch: 0 }); guide.scrollIntoView({ behavior: 'smooth' }); } }, '▶ Play it from the start'),
+      h('button', { class: 'btn', onclick: () => { session.newQuest({ title: c.quest, main: true, goals: c.questGoals || [] }); toast('Quest set on every screen'); } }, '📜 Set the quest'),
+      h('button', { class: 'btn', onclick: () => { session.newQuest({ title: c.quest, main: true, goals: c.questGoals || [] }); setStory({ c: c.id, ch: 0 }); guide.scrollIntoView({ behavior: 'smooth' }); } }, '▶ Play it from the start'),
       ...c.chapters.map((ch, i) => h('details', { class: 'chapter' }, h('summary', {}, ch.title),
         h('button', { class: 'tiny', onclick: () => { setStory({ c: c.id, ch: i }); guide.scrollIntoView({ behavior: 'smooth' }); } }, '📍 We\'re here'),
         ...ch.steps.map(stepEl))))));
@@ -793,7 +834,7 @@ async function gmTable(opts: { table: string; gm: string; max: number; public: b
       if (lastEnd) body.push(h('p', { class: 'muted' }, lastEnd));
       what = chap ? 'Read the story out loud (📢 shows a line on every screen). When there\'s a room, press Play this room.' : 'Pick what to play:';
       body = chap ? [...body, storyBox()] : [...body, h('div', { class: 'guide-picks' },
-        ...CAMPAIGNS.map(c => h('button', { class: 'guide-pick', onclick: () => { session.setQuest(c.quest, c.questSteps); setStory({ c: c.id, ch: 0 }); } },
+        ...CAMPAIGNS.map(c => h('button', { class: 'guide-pick', onclick: () => { session.newQuest({ title: c.quest, main: true, goals: c.questGoals || [] }); setStory({ c: c.id, ch: 0 }); } },
           h('b', {}, `📖 ${c.title}`), h('small', {}, 'A story with chapters. You read it out, they play the rooms.'))),
         h('button', { class: 'guide-pick', onclick: jump(dungeonMaker) }, h('b', {}, '🏰 A dungeon'), h('small', {}, 'Big places one after another. You say what\'s behind each door.')),
         h('button', { class: 'guide-pick', onclick: jump(presets) }, h('b', {}, '⚔️ One quick room'), h('small', {}, 'A single room to smash and fight in. Good for warming up.')),

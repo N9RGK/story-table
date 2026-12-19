@@ -290,6 +290,41 @@ export function mount(kind: 'broom' | 'carpet', S: number, frame: number): Cache
 
 /** A baby dragon (a dragonkin hero in dragon form), about S tall, facing right, anchored at the feet (it hovers:
  *  the view lifts it). frame 0..3 flaps the wings. Scales in the hero's colour, with a cream belly. */
+/** A dragonkin's wings, drawn behind the hero: folded when walking, spread and flapping when flying.
+ *  frame 0..3 is the flap; anchor at the feet like a hero sprite (facing right). */
+export function dragonWings(color: HeroColor, S: number, frame: number, open: boolean): Cached {
+  return cached(`dwings:${color}:${S}:${frame}:${open ? 1 : 0}`, S * 2.6, S * 2.4, S * 1.3, S * 1.9, g => {
+    const lw = Math.max(1.5, S * 0.035);
+    const base = HERO_COLORS[color], dark = 'rgba(40,20,10,0.75)';
+    // up = how high the wing tips are (a flap goes up and down); folded wings sit tucked up behind the shoulders
+    const up = open ? [1, 0.6, 0.15, 0.6][frame] : 0.75;
+    for (const side of [-1, 1] as const) {               // -1: the far wing (smaller, darker), drawn first
+      const k = side < 0 ? 0.85 : 1;
+      const rx = -S * 0.08 + side * S * 0.05, ry = -S * 0.66;           // the shoulders
+      const reach = S * (open ? 0.95 : 0.55) * k;                        // how far back
+      const tipX = rx - reach, tipY = ry - S * (0.25 + up * 0.7) * k;    // the top claw
+      const elbowX = rx - reach * 0.35, elbowY = tipY - S * 0.12 * k;
+      // three finger tips along the bottom edge, scalloped between
+      const f1 = { x: tipX + reach * 0.05, y: ry + S * (open ? 0.05 : -0.05) };
+      const f2 = { x: rx - reach * 0.55, y: ry + S * (open ? 0.12 : 0.02) };
+      const f3 = { x: rx - reach * 0.15, y: ry + S * 0.08 };
+      g.beginPath(); g.moveTo(rx, ry);
+      g.quadraticCurveTo(elbowX, elbowY, tipX, tipY);
+      g.quadraticCurveTo(tipX + reach * 0.12, (tipY + f1.y) / 2, f1.x, f1.y);
+      g.quadraticCurveTo((f1.x + f2.x) / 2, (f1.y + f2.y) / 2 - S * 0.14, f2.x, f2.y);
+      g.quadraticCurveTo((f2.x + f3.x) / 2, (f2.y + f3.y) / 2 - S * 0.12, f3.x, f3.y);
+      g.quadraticCurveTo(rx - S * 0.02, ry + S * 0.02, rx, ry);
+      g.closePath();
+      paint(g, base, lw, side < 0 ? -0.05 : 0.3, side < 0 ? -0.5 : -0.2, tipY, ry + S * 0.15);
+      g.strokeStyle = dark; g.lineWidth = lw * 1.2;
+      g.beginPath(); g.moveTo(rx, ry); g.quadraticCurveTo(elbowX, elbowY, tipX, tipY); g.stroke();       // the arm bone
+      g.lineWidth = lw * 0.75;
+      for (const f of [f1, f2, f3]) { g.beginPath(); g.moveTo(elbowX, elbowY + S * 0.05); g.lineTo(f.x, f.y); g.stroke(); }   // finger bones
+      ell(g, tipX, tipY, S * 0.045, S * 0.045); g.fillStyle = '#f2e6c8'; g.fill(); g.strokeStyle = dark; g.lineWidth = lw * 0.6; g.stroke();
+    }
+  });
+}
+
 export function babyDragon(color: HeroColor, S: number, frame: number): Cached {
   return cached(`bdragon:${color}:${S}:${frame}`, S * 2.0, S * 1.95, S * 1.0, S * 1.7, g => {
     const lw = Math.max(1.5, S * 0.03);

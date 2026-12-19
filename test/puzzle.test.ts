@@ -140,12 +140,12 @@ ok(!gm.party.get(sam.id)!.prog.pocket.some(i => i.includes('key')), 'and the key
 gm.endScene();
 
 gm.setQuest('Find Prince Pip', ['Find the cave', 'Rescue Pip']);
-ok(await until(() => st?.quest?.title === 'Find Prince Pip' && st.quest.steps.length === 2), 'the quest scroll reaches the kids, with its steps');
+ok(await until(() => st?.quests?.[0]?.title === 'Find Prince Pip' && st.quests[0].goals.length === 2), 'a hand-ticked quest reaches the kids, with its goals');
 const xp0 = gm.party.get(sam.id)!.prog.xp;
-gm.toggleQuestStep(0);
-ok(await until(() => st?.quest?.steps[0].done === true) && gm.party.get(sam.id)!.prog.xp > xp0, 'ticking a step off shows on the scroll and gives experience');
-gm.finishQuest();
-ok(await until(() => st?.quest?.done === true), 'quest complete!');
+gm.toggleGoal(gm.quests[0].goals[0].id);
+ok(await until(() => st?.quests?.[0]?.goals[0].done === true) && gm.party.get(sam.id)!.prog.xp > xp0, 'ticking a goal off shows on the scroll and gives experience');
+gm.toggleGoal(gm.quests[0].goals[1].id);
+ok(await until(() => st?.quests?.[0]?.done === true), 'quest complete!');
 
 a.leave(); gm.stop();
 await wait(200);

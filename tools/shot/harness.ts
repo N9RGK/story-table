@@ -47,6 +47,13 @@ if (q.get('spread')) {    // friends far away (for the off-screen arrows): me at
   const floorNear = (tx: number, ty: number) => { let best = sp, bd = 1e9; for (let y = 0; y < room.h; y++) for (let x = 0; x < room.w; x++) if (room.tiles[y * room.w + x] === 0) { const d = Math.hypot(x - tx, y - ty); if (d < bd) { bd = d; best = { x: x + 0.5, y: y + 0.5 }; } } return best; };
   hs.forEach((h: any, k: number) => { const f = h.id === 'b' ? 0 : [0.35, 0.65, 1, 0.5][k % 4]; const p = floorNear(sp.x + (ex.x - sp.x) * f, sp.y + (ex.y - sp.y) * f); h.x = p.x; h.y = p.y; });
 }
+if (q.get('wings')) {    // Ember the dragonkin: one on the floor, one flying over water or a pit
+  const e = (world as any).heroes.get('e'), sp = room.spawns[0];
+  let best: any = null, bd = 1e9;
+  for (let y = 1; y < room.h - 1; y++) for (let x = 1; x < room.w - 1; x++) { const t = room.tiles[y * room.w + x]; if (t === 7 || t === 4) { const d = Math.hypot(x - sp.x, y - sp.y); if (d < bd) { bd = d; best = { x: x + 0.5, y: y + 0.5 }; } } }
+  if (best) { e.x = best.x; e.y = best.y; }
+  (world as any).inputs.set('e', { mx: 0.01, my: 0, a: [0, 0, 0, 0, 0, 0], e: [0, 0] });
+}
 for (let i = 0; i < 4; i++) { world.step(); view.pushState(snapshot(world)); }
 setInterval(() => { world.step(); view.pushState(snapshot(world)); }, 50);
 (window as any).ready = true;

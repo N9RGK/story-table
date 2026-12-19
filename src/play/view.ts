@@ -3,6 +3,8 @@
 // instantly on your screen (predicted with the same movement code) and is nudged to the GM's truth.
 // All the juice lives here: coin fountains, poofs, BONK!s, ghosts, banners and the end-of-room tally.
 
+import type { QuestMark } from '../game/quest';
+import { goalLine } from '../game/quest';
 import type { Room } from '../game/room';
 import { T } from '../game/room';
 import type { Pilot } from './pilot';
@@ -149,10 +151,13 @@ export class RoomView {
   /** Game speed and pause, from the GM's latest update. */
   pace = 1;
   paused = false;
+  private questDone = new Set<number>();
+  private lunges = new Map<string, { at: number; ax: number; ay: number; spin?: boolean }>();
 
   pushState(s: Snapshot) {
     this.snaps.push({ at: performance.now(), s });
     if (s.x && this.room.wired) for (const id of s.x) if (Number.isInteger(id)) applyOn(this.room, id);   // gates and secret walls that opened
+    if (s.qd) for (const g of s.qd) if (!this.questDone.has(g)) { this.questDone.add(g); this.questPop(g); }
     const v = Number(s.v); this.pace = Number.isFinite(v) && v > 0 ? Math.max(0.3, Math.min(1.5, v / 100)) : 1;
     const wasPaused = this.paused; this.paused = s.pz === 1;
     if (wasPaused !== this.paused) this.showPaused();
@@ -218,8 +223,16 @@ export class RoomView {
         const snd = SOUND[e.ab]; if (snd) sfx(snd[0], mine(e.id) ? 1 : 0.6, snd[1]);
         const h = hp(e.id); if (!h) return;
         const ax = Number(e.ax) || 0, ay = Number(e.ay) || 0;
-        if (e.ab === 'sword') this.add({ kind: 'arc', x: h.x, y: h.y - 0.3, ax, ay, t: 0, life: 0.18, r: 1.3, spread: 1.3, color: '#ffffff' });
-        else if (e.ab === 'bonk') this.add({ kind: 'arc', x: h.x, y: h.y - 0.3, ax, ay, t: 0, life: 0.15, r: 1.0, spread: 1.0, color: '#ffd6f0' });
+        const swing = (r: number, spread: number, color: string, life = 0.28) => {
+          this.add({ kind: 'arc', x: h.x, y: h.y - 0.3, ax, ay, t: 0, life, r, spread, color });
+          const d = this.dirE(ax, ay);
+          sparks(h.x + d.x * r * 0.55, h.y - 0.3 + d.y * r * 0.3, 7, [color, '#ffffff'], 3.2, 0, 0.9);
+          if (mine(e.id)) this.shake = Math.max(this.shake, 0.06);
+        };
+        if (['sword', 'bonk', 'smite', 'chop', 'stab', 'chomp'].includes(e.ab)) this.lunges.set(e.id, { at: performance.now(), ax, ay });
+        if (e.ab === 'tailspin') this.lunges.set(e.id, { at: performance.now(), ax, ay, spin: true });
+        if (e.ab === 'sword') swing(1.65, 1.7, '#e8f4ff');
+        else if (e.ab === 'bonk') swing(1.45, 1.4, '#ffb8e6');
         else if (e.ab === 'bash') sparks(h.x, h.y, 8, ['#d8cfbd', '#a99f8e'], 2.5, 2);
         else if (e.ab === 'frost') for (let i = 0; i < 16; i++) {
           const dd = this.dirE(ax, ay), a = Math.atan2(dd.y, dd.x) + (Math.random() - 0.5) * 1.4, s = 3 + Math.random() * 3;
@@ -229,9 +242,9 @@ export class RoomView {
         else if (e.ab === 'bubble') this.add({ kind: 'ring', x: h.x, y: h.y - 0.2, t: 0, life: 0.6, r: 2.6, color: '#9fe7ff' });
         else if (e.ab === 'blink') sparks(h.x, h.y - 0.3, 12, ['#b48cff', '#ffffff'], 2, 0, 1.2);
         else if (e.ab === 'dash') sparks(h.x, h.y, 6, ['#ffffff', '#d8cfbd'], 1.5, 0);
-        else if (e.ab === 'smite') { this.add({ kind: 'arc', x: h.x, y: h.y - 0.3, ax, ay, t: 0, life: 0.22, r: 1.45, spread: 1.4, color: '#fff2b0' }); sparks(h.x + this.dirE(ax, ay).x, h.y - 0.3 + this.dirE(ax, ay).y * 0.5, 6, ['#fff2b0', '#ffffff'], 2); }
-        else if (e.ab === 'chop') this.add({ kind: 'arc', x: h.x, y: h.y - 0.3, ax, ay, t: 0, life: 0.2, r: 1.4, spread: 1.5, color: '#ffd0b0' });
-        else if (e.ab === 'stab') this.add({ kind: 'arc', x: h.x, y: h.y - 0.3, ax, ay, t: 0, life: 0.1, r: 1.0, spread: 0.6, color: '#e2e8f0' });
+        else if (e.ab === 'smite') { swing(1.7, 1.7, '#fff2b0', 0.32); sparks(h.x + this.dirE(ax, ay).x, h.y - 0.3 + this.dirE(ax, ay).y * 0.5, 10, ['#fff2b0', '#ffffff'], 3); }
+        else if (e.ab === 'chop') swing(1.7, 1.9, '#ffb38a', 0.3);
+        else if (e.ab === 'stab') swing(1.3, 0.9, '#dfe8ff', 0.2);
         else if (e.ab === 'rally') { this.add({ kind: 'ring', x: h.x, y: h.y - 0.2, t: 0, life: 0.7, r: 3.5, color: '#fff2b0' }); say(h.x, h.y - 1.3, 'FOR THE KINGDOM!', '#fff2b0', 1.3, 1.2); }
         else if (e.ab === 'dazzle') { this.flash = 0.12; this.add({ kind: 'ring', x: h.x, y: h.y - 0.4, t: 0, life: 0.4, r: 2.8, color: '#ffffff' }); say(h.x, h.y - 1.3, '✨ DAZZLE! ✨', '#ffffff', 1.3, 1); }
         else if (e.ab === 'berserk') { this.shake = 0.35; say(h.x, h.y - 1.8, 'RAAAAAAH!', '#ff6b4a', 2, 1.4); sparks(h.x, h.y - 0.5, 20, ['#ff6b4a', '#ffffff'], 4, 1, 1.5); }
@@ -252,12 +265,34 @@ export class RoomView {
           if (up) say(h.x, h.y - 1.6, 'Whoosh!', '#bfe9ff', 1.3, 1);
           if (mine(e.id)) speak(up ? 'You\'re flying! Over pits, rivers and sky.' : 'Landed!', Pri.Normal);
         }
-        else if (e.ab === 'chomp') this.add({ kind: 'arc', x: h.x, y: h.y - 0.3, ax, ay, t: 0, life: 0.15, r: 1.2, spread: 1.1, color: '#ffe8c8' });
-        else if (e.ab === 'tailspin') { this.add({ kind: 'ring', x: h.x, y: h.y - 0.2, t: 0, life: 0.4, r: 1.9, color: '#9fe7a8' }); sparks(h.x, h.y - 0.2, 14, ['#7fe6a8', '#ffffff'], 3, 1); }
+        else if (e.ab === 'chomp') { swing(1.5, 1.5, '#ffe8c8', 0.24); say(h.x, h.y - 1.3, 'CHOMP!', '#ffe8c8', 1.2, 0.6); }
+        else if (e.ab === 'tailspin') {
+          // A whirlwind: two rings, a ring of green swooshes all the way round, leaves and dust flying out.
+          this.shake = Math.max(this.shake, 0.2);
+          this.add({ kind: 'ring', x: h.x, y: h.y - 0.2, t: 0, life: 0.5, r: 2.4, color: '#7fe6a8' });
+          this.add({ kind: 'ring', x: h.x, y: h.y - 0.2, t: 0, life: 0.65, r: 3.0, color: '#ffffff' });
+          for (let k = 0; k < 4; k++) { const a = k * Math.PI / 2; this.add({ kind: 'arc', x: h.x, y: h.y - 0.3, ax: Math.cos(a), ay: Math.sin(a), t: -k * 0.08, life: 0.35, r: 2.2, spread: 1.8, color: '#9fe7a8' }); }
+          for (let i = 0; i < 26; i++) { const a = Math.random() * Math.PI * 2, sp = 4 + Math.random() * 3; this.add({ kind: 'spark', x: h.x, y: h.y - 0.3, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp * 0.6, t: 0, life: 0.55, color: ['#7fe6a8', '#ffffff', '#c9b48a'][i % 3], size: 1.5, grav: 1 }); }
+          say(h.x, h.y - 1.7, 'SPIN!', '#9fe7a8', 1.6, 0.9);
+        }
         else if (e.ab === 'roar') { this.shake = Math.max(this.shake, 0.35); this.add({ kind: 'ring', x: h.x, y: h.y - 0.5, t: 0, life: 0.6, r: 3.6, color: '#ffb347' }); say(h.x, h.y - 1.7, 'ROOOAR!', '#ff9f43', 1.8, 1.3); }
-        else if (e.ab === 'breath') for (let i = 0; i < 18; i++) {
-          const dd = this.dirE(ax, ay), a = Math.atan2(dd.y, dd.x) + (Math.random() - 0.5) * 1.0, sp = 3 + Math.random() * 3;
-          this.add({ kind: 'spark', x: h.x, y: h.y - 0.4, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, t: 0, life: 0.45, color: ['#ffd34d', '#ff7a2f', '#ff4040'][i % 3], size: 1.6, grav: -1 });
+        else if (e.ab === 'breath') {
+          // Dragon fire: a roaring cone of flame (lots of it, rolling out far), embers, smoke and a glow.
+          const big = !!((this.snaps[this.snaps.length - 1]?.s.h.find(x => x[0] === e.id)?.[4] ?? 0) & HF.dragon);
+          const dd = this.dirE(ax, ay), base = Math.atan2(dd.y, dd.x);
+          const n = big ? 70 : 24, reach = big ? 1.5 : 1;
+          for (let i = 0; i < n; i++) {
+            const a = base + (Math.random() - 0.5) * (big ? 0.85 : 0.9), sp = (4 + Math.random() * 5) * reach;
+            this.add({ kind: 'spark', x: h.x + dd.x * 0.4, y: h.y - 0.45 + dd.y * 0.2, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, t: -Math.random() * 0.25, life: 0.45 + Math.random() * 0.25,
+              color: ['#fff3a0', '#ffd34d', '#ff9a2f', '#ff5a1f', '#e8321a'][i % 5], size: big ? 2.4 + Math.random() * 1.6 : 1.7, grav: -1.5 });
+          }
+          if (big) {
+            for (let i = 0; i < 14; i++) { const a = base + (Math.random() - 0.5) * 0.7, sp = 2 + Math.random() * 2;
+              this.add({ kind: 'spark', x: h.x + dd.x * 2.2, y: h.y - 0.6 + dd.y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp - 1.5, t: -0.2 - Math.random() * 0.2, life: 0.9, color: 'rgba(90,80,80,0.6)', size: 3.2, grav: -2 }); }
+            this.add({ kind: 'arc', x: h.x, y: h.y - 0.4, ax, ay, t: 0, life: 0.35, r: 4, spread: 0.9, color: '#ff9a2f' });
+            this.shake = Math.max(this.shake, 0.25);
+            say(h.x + dd.x * 1.5, h.y - 1.5, 'FWOOOSH!', '#ffb347', 1.7, 0.9);
+          }
         }
         return;
       }
@@ -269,7 +304,8 @@ export class RoomView {
         }
         const m = this.monsterPos(e.i); if (!m) return;
         if (Math.random() < 0.45) say(m.x + (Math.random() - 0.5) * 0.6, m.y - 1, HIT_WORDS[Math.floor(Math.random() * HIT_WORDS.length)], '#ffe066', 1.2, 0.7);
-        sparks(m.x, m.y - 0.4, 6, ['#ffffff', '#ffe066'], 3);
+        sparks(m.x, m.y - 0.4, 12, ['#ffffff', '#ffe066', '#ffb347'], 4);
+        this.add({ kind: 'ring', x: m.x, y: m.y - 0.4, t: 0, life: 0.18, r: 0.9, color: '#ffffff' });
         if (m.boss) this.shake = Math.max(this.shake, 0.15);
         return;
       }
@@ -554,11 +590,15 @@ export class RoomView {
       if (['arrowup', 'arrowdown', 'arrowleft', 'arrowright', 'w', 'a', 's', 'd'].includes(k)) {
         e.preventDefault();
         if (down) this.keys.add(k); else this.keys.delete(k);
-      } else if (down && !e.repeat && k in KEY_ABILITY) { e.preventDefault(); this.press(KEY_ABILITY[k]); }
+      } else if (k in KEY_ABILITY) {
+        e.preventDefault();
+        if (KEY_ABILITY[k] === 0) { if (down) { if (!e.repeat) this.press(0); this.held.add('key'); } else this.held.delete('key'); }
+        else if (down && !e.repeat) this.press(KEY_ABILITY[k]);
+      }
       else if (down && !e.repeat && k in KEY_EMOTE) this.emote(KEY_EMOTE[k]);
     };
     const kd = (e: KeyboardEvent) => onKey(e, true), ku = (e: KeyboardEvent) => onKey(e, false);
-    const blur = () => this.keys.clear();
+    const blur = () => { this.keys.clear(); this.held.clear(); };
     addEventListener('keydown', kd); addEventListener('keyup', ku); addEventListener('blur', blur);
     this.disposers.push(() => { removeEventListener('keydown', kd); removeEventListener('keyup', ku); removeEventListener('blur', blur); });
 
@@ -583,9 +623,12 @@ export class RoomView {
     this.cv.addEventListener('pointerdown', e => {
       if (e.pointerType !== 'mouse' || !this.opts.myHeroId) return;
       mouseAim(e);
-      if (e.button === 0) this.press(0); else if (e.button === 2) this.press(1);
+      if (e.button === 0) { this.press(0); this.held.add('mouse'); } else if (e.button === 2) this.press(1);
       e.preventDefault();
     });
+    const mouseUp = (e: PointerEvent) => { if (e.pointerType === 'mouse' && e.button === 0) this.held.delete('mouse'); };
+    addEventListener('pointerup', mouseUp);
+    this.disposers.push(() => removeEventListener('pointerup', mouseUp));
     const down = (e: PointerEvent) => {
       if (this.stick || e.pointerType === 'mouse') return;                              // mice aim and click instead
       const rect = this.el.getBoundingClientRect();
@@ -673,9 +716,11 @@ export class RoomView {
       let hold: any;
       b.addEventListener('pointerdown', e => {
         e.stopPropagation(); e.preventDefault(); this.press(a.i); b.classList.add('pressed');
-        hold = setTimeout(() => speak(a.name, Pri.Normal), 500);           // hold a button to hear what it is
+        if (a.i === 0) this.held.add('btn');                               // the basic attack keeps going while held
+        else hold = setTimeout(() => speak(a.name, Pri.Normal), 500);      // hold another button to hear what it is
       });
-      const release = () => { b.classList.remove('pressed'); clearTimeout(hold); };
+      const release = () => { b.classList.remove('pressed'); clearTimeout(hold); if (a.i === 0) this.held.delete('btn'); };
+      b.addEventListener('pointercancel', release);
       b.addEventListener('pointerup', release);
       b.addEventListener('pointerleave', release);
       this.pad!.append(b);
@@ -691,7 +736,10 @@ export class RoomView {
     });
   }
 
-  private press(i: number) { this.counter.a[i] = (this.counter.a[i] + 1) % 1e6; }
+  private press(i: number) { this.counter.a[i] = (this.counter.a[i] + 1) % 1e6; if (i === 0) this.heldAt = performance.now(); }
+  /** Held down right now: the basic attack button (by key, mouse or touch). It repeats as fast as it recharges. */
+  private held = new Set<string>();
+  private heldAt = 0;
   private emote(i: number) { this.counter.e = [i, (this.counter.e[1] + 1) % 1e6]; }
 
   private updateHud() {
@@ -734,6 +782,7 @@ export class RoomView {
   }
 
   private readInput(): Input {
+    if (this.held.size && performance.now() - this.heldAt > 110) this.press(0);
     let mx = 0, my = 0;
     const k = this.keys;
     if (k.has('a') || k.has('arrowleft')) mx -= 1;
@@ -1082,7 +1131,8 @@ export class RoomView {
       for (const m of b.monsters) {
         const boss = !!(m.flags & MF.boss), tiny = !!(m.flags & MF.tiny);
         const size = boss ? 1.5 : tiny ? 0.6 : 1;
-        const name = boss ? room.monsters[m.i]?.name : undefined;
+        const qm = room.quest?.find(k => k.kind === 'beat' && k.m === m.i);
+        const name = qm ? `${qm.icon} ${qm.label}` : boss ? room.monsters[m.i]?.name : undefined;
         if (m.flags & MF.disguised) {           // a mimic pretending to be a chest (it breathes, very slightly)
           list.push({ d: m.x + m.y, draw: () => {
             const breathe = Math.sin(now / 700 + m.i) > 0.9 ? 1.04 : 1;
@@ -1153,11 +1203,95 @@ export class RoomView {
       for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { ctx.beginPath(); ctx.moveTo(mx + dx * r * 0.5, my + dy * r * 0.5); ctx.lineTo(mx + dx * r * 1.5, my + dy * r * 1.5); ctx.stroke(); }
       ctx.restore();
     }
+    this.drawMarks(ctx, now, b?.monsters);
     this.talks = this.talks.filter(t => t.until > now);
     for (const t of this.talks) this.bubble(t.text, this.ex(t.x), this.ey(t.y));
     ctx.drawImage(this.vignette(W, H), 0, 0);
     if (b) this.edgeArrows(ctx, b.heroes, W, H);
+    this.questArrows(ctx, W, H, b?.monsters);
     if (this.flash > 0) { this.flash -= dt; ctx.fillStyle = `rgba(255,255,255,${Math.max(0, this.flash * 3)})`; ctx.fillRect(0, 0, W, H); }
+  }
+
+  // ---- quest goals (quest.ts): a column of golden light with the goal's picture bobbing in it
+
+  private markAt(k: QuestMark, mons?: { i: number; x: number; y: number }[]) {
+    if (k.kind === 'beat') { const m = mons?.find(x => x.i === k.m); return m ? { x: m.x, y: m.y } : null; }
+    return { x: k.x, y: k.y };
+  }
+  private drawMarks(ctx: CanvasRenderingContext2D, now: number, mons?: { i: number; x: number; y: number }[]) {
+    const marks = this.room.quest; if (!marks?.length) return;
+    for (const k of marks) {
+      if (this.questDone.has(k.g)) continue;
+      const p = this.markAt(k, mons); if (!p) continue;
+      const x = this.sx(p.x, p.y), y = this.sy(p.x, p.y), T = this.T, U = this.U;
+      const bob = Math.sin(now / 380 + k.g) * U * 0.12, pulse = 1 + Math.sin(now / 300 + k.g) * 0.08;
+      ctx.save();
+      if (k.kind !== 'beat') {
+        // the beam of light and the glowing ring on the floor
+        const g = ctx.createLinearGradient(0, y - U * 2.6, 0, y);
+        g.addColorStop(0, 'rgba(255,225,110,0)'); g.addColorStop(1, 'rgba(255,225,110,0.45)');
+        ctx.fillStyle = g; ctx.fillRect(x - T * 0.16, y - U * 2.6, T * 0.32, U * 2.6);
+        ctx.strokeStyle = `rgba(255,215,90,${0.6 + Math.sin(now / 250) * 0.25})`; ctx.lineWidth = Math.max(2, T * 0.03);
+        ctx.beginPath(); ctx.ellipse(x, y, T * 0.36 * pulse, T * 0.18 * pulse, 0, 0, Math.PI * 2); ctx.stroke();
+        if (k.kind === 'rescue') {            // someone in a little cage, waving
+          const cx = x, cy = y - U * 0.15;
+          ctx.fillStyle = 'rgba(40,30,20,0.25)'; ctx.fillRect(cx - T * 0.22, cy - U * 0.95, T * 0.44, U * 0.95);
+          ctx.font = `${Math.round(U * 0.75)}px system-ui, sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'bottom';
+          ctx.fillText(k.icon, cx, cy + bob * 0.3);
+          ctx.strokeStyle = '#5a4630'; ctx.lineWidth = Math.max(2, T * 0.025);
+          for (let i = 0; i <= 4; i++) { const bx = cx - T * 0.22 + i * T * 0.11; ctx.beginPath(); ctx.moveTo(bx, cy); ctx.lineTo(bx, cy - U * 0.95); ctx.stroke(); }
+          ctx.beginPath(); ctx.moveTo(cx - T * 0.25, cy - U * 0.95); ctx.lineTo(cx + T * 0.25, cy - U * 0.95); ctx.stroke();
+          if (Math.sin(now / 900 + k.g) > 0.6) this.bubble('Help!', x, y - U * 1.4);
+        } else {
+          ctx.font = `${Math.round(U * (k.kind === 'reach' ? 0.8 : 0.7) * pulse)}px system-ui, sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'bottom';
+          ctx.shadowColor = 'rgba(255,220,100,0.9)'; ctx.shadowBlur = T * 0.15;
+          ctx.fillText(k.icon, x, y - U * 0.35 + bob);
+          ctx.shadowBlur = 0;
+        }
+        if (Math.random() < 0.15) this.add({ kind: 'spark', x: p.x - 0.25 + (Math.random() - 0.5) * 0.5, y: p.y - 0.25 + (Math.random() - 0.5) * 0.5, vx: 0, vy: -0.8, t: 0, life: 0.9, color: '#ffe066', size: 0.8 } as any);
+      } else {
+        // a boss to beat: a bouncing golden target above its head
+        ctx.font = `bold ${Math.round(U * 0.55)}px system-ui, sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'bottom';
+        ctx.fillText('🎯', x, y - U * 2.05 + bob);
+      }
+      ctx.restore();
+      if (k.kind !== 'beat') this.label(`${goalLine({ kind: k.kind, text: k.label })}`, x, y - U * (k.kind === 'rescue' ? 1.15 : 1.25) + bob, '#ffe08a', 0.8);
+    }
+  }
+  /** A goal done here: a burst of gold where it was. */
+  private questPop(g: number) {
+    const k = this.room.quest?.find(x => x.g === g); if (!k) return;
+    const e = this.E(k.x - 0.25, k.y - 0.25);
+    for (let i = 0; i < 40; i++) this.add({ kind: 'spark', x: e.x, y: e.y - 0.4, vx: (Math.random() - 0.5) * 6, vy: -Math.random() * 5, t: 0, life: 1.2, color: ['#ffe066', '#ffffff', '#ffb347'][i % 3], size: 1.4, grav: 4 } as any);
+    this.add({ kind: 'text', x: e.x, y: e.y - 1, vy: -0.5, t: 0, life: 1.8, text: k.kind === 'rescue' ? 'Thank you!' : k.kind === 'beat' ? 'Beaten!' : k.kind === 'reach' ? 'Made it!' : 'Got it!', color: '#ffe066', size: 1.6 } as any);
+    sfx('fanfare', 0.5, 1.3);
+  }
+  /** Goals off the screen get a gold star marker on the edge, pointing the way. */
+  private questArrows(ctx: CanvasRenderingContext2D, W: number, H: number, mons?: { i: number; x: number; y: number }[]) {
+    const marks = this.room.quest; if (!marks?.length || this.opts.watcher) return;
+    const s = Math.max(14, this.T * 0.2), dpr = W / Math.max(1, this.cv.clientWidth || W);
+    const L = s * 1.8, R = W - s * 1.8, Tp = Math.max(s * 1.8, 120 * dpr), B = H - Math.max(s * 2.2, 70 * dpr);
+    const cx = (L + R) / 2, cy = (Tp + B) / 2;
+    for (const k of marks) {
+      if (this.questDone.has(k.g)) continue;
+      const p = this.markAt(k, mons); if (!p) continue;
+      const x = this.sx(p.x, p.y), y = this.sy(p.x, p.y) - this.U * 0.5;
+      if (x > 0 && x < W && y > 0 && y < H) continue;
+      const dx = x - cx, dy = y - cy;
+      const t = Math.min((R - cx) / Math.max(1e-6, Math.abs(dx)), (B - cy) / Math.max(1e-6, Math.abs(dy)));
+      const px = cx + dx * t, py = cy + dy * t, ang = Math.atan2(dy, dx);
+      const pulse = 1 + Math.sin(performance.now() / 200) * 0.1;
+      ctx.save(); ctx.translate(px, py);
+      ctx.save(); ctx.rotate(ang); ctx.scale(pulse, pulse);
+      ctx.beginPath(); ctx.moveTo(s * 1.7, 0); ctx.lineTo(s * 0.75, -s * 0.7); ctx.lineTo(s * 0.75, s * 0.7); ctx.closePath();
+      ctx.fillStyle = '#ffd34d'; ctx.strokeStyle = '#5a3a00'; ctx.lineWidth = Math.max(2, s * 0.14); ctx.stroke(); ctx.fill();
+      ctx.restore();
+      ctx.beginPath(); ctx.arc(0, 0, s * 1.05, 0, Math.PI * 2); ctx.fillStyle = '#fff3c4'; ctx.fill();
+      ctx.lineWidth = Math.max(2, s * 0.2); ctx.strokeStyle = '#ffb000'; ctx.stroke();
+      ctx.font = `${Math.round(s * 1.1)}px system-ui, sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText(k.icon, 0, s * 0.08);
+      ctx.restore();
+    }
   }
 
   /** Friends who are off the screen get a marker on the edge, pointing their way, with their name and how far. */
@@ -1351,14 +1485,25 @@ export class RoomView {
     const ctx = this.ctx, U = this.U, Tw = this.T;
     const ghost = !!(h.flags & HF.ghost);
     const moving = mine && this.me ? this.me.moving : !!(h.flags & HF.moving);
-    const fx = this.sx(pos.x, pos.y), fy = this.sy(pos.x, pos.y), E = this.E(pos.x, pos.y);
+    let fx = this.sx(pos.x, pos.y), fy = this.sy(pos.x, pos.y);
+    const E = this.E(pos.x, pos.y);
     const face = this.screenFace(h.id, fx, mine && this.me ? this.me.face : h.face);
+    // An attack: the hero lunges into it (and a tail spin spins the whole dragon round).
+    const lg = this.lunges.get(h.id);
+    let spin = 0;
+    if (lg) {
+      const t = (now - lg.at) / 1000;
+      if (t > 0.6) this.lunges.delete(h.id);
+      else if (lg.spin) spin = Math.min(1, t / 0.55) * Math.PI * 4;
+      else if (t < 0.18) { const k = Math.sin(t / 0.18 * Math.PI) * this.T * 0.16, d = this.dirE(lg.ax, lg.ay); fx += d.x * k; fy += d.y * k * 0.5; }
+    }
     let hop = moving ? Math.abs(Math.sin(now / 90)) * 0.08 : 0, squash = moving ? 1 + Math.sin(now / 45) * 0.03 : 1 + Math.sin(now / 400) * 0.012, tilt = 0;
     const emoting = h.emoteT > 0;
     if (emoting && h.emote === 3) hop = Math.abs(Math.sin(now / 110)) * 0.5;
     if (emoting && h.emote === 2) { tilt = Math.sin(now / 120) * 0.25; hop = Math.abs(Math.sin(now / 120)) * 0.12; }
     if (emoting && h.emote === 1) { hop = 0.2 + Math.sin(now / 60) * 0.04; squash = 1.06; }
     if (ghost) hop = 0.3 + Math.sin(now / 300) * 0.1;
+    if (spin) tilt = spin;
     const fl = this.flourish.get(h.id);
     let size = 1, grow = 1;
     if (member.kind === 'mermaid' && moving) { hop = Math.abs(Math.sin(now / 140)) * 0.3; squash = 1 + Math.sin(now / 70) * 0.12; }
@@ -1375,6 +1520,11 @@ export class RoomView {
     }
     const dragon = !!(h.flags & HF.dragon) && !ghost;
     const riding = !!(h.flags & HF.fly) && !ghost && !dragon;
+    // Dragonkin have wings: over a pit, river or sky they spread them and fly (and they're always ready to).
+    const winged = member.kind === 'dragonkin' && !dragon && !ghost;
+    const tile = this.room.tiles[Math.floor(pos.y) * this.room.w + Math.floor(pos.x)];
+    const overGap = winged && (tile === T.Pit || tile === T.Water);
+    if (overGap && !riding) hop = 0.45 + Math.sin(now / 140 + h.id.charCodeAt(0)) * 0.08;
     if (dragon) hop = 0.35 + Math.sin(now / 160 + h.id.charCodeAt(0)) * 0.08;      // a baby dragon hovers, flapping
     if (riding) hop = 0.42 + Math.sin(now / 260 + h.id.charCodeAt(0)) * 0.06;      // floating on a broom or carpet
     const S = Math.round(U * size * tune.heroSize), lift = hop * U;
@@ -1402,6 +1552,10 @@ export class RoomView {
     const walk = moving && !iced ? Math.floor(now / 130) : 0;
     const mount = member.prog.gear.trinket === 'magic-carpet' ? 'carpet' : 'broom';
     if (riding) this.drawC(hd.mount(mount, S, Math.floor(now / 120) % 4), fx, fy - lift + S * 0.02, { flip: face < 0, alpha });
+    if (winged) {
+      const flying = overGap || riding, flapping = flying || (moving && Math.floor(now / 2000) % 3 === 0);
+      this.drawC(hd.dragonWings(member.color, S, flapping ? Math.floor(now / (flying ? 90 : 140)) % 4 : 0, flapping), fx, fy - lift, { flip: face < 0, alpha, scale: grow });
+    }
     const sprite = dragon ? hd.babyDragon(member.color, S, Math.floor(now / 90) % 4) : hd.hero(look, S, riding ? 0 : walk, cheer ? 'cheer' : '');
     this.drawC(sprite, fx, fy - lift, {
       flip: face < 0, squash: iced ? 1 : squash, tilt: iced ? 0 : tilt, scale: grow, alpha,
@@ -1578,11 +1732,21 @@ export class RoomView {
           break;
         }
         case 'arc': {
+          if (e.t < 0) break;                                    // waiting to start
           const d = this.dirE(e.ax, e.ay), a = Math.atan2(d.y * 2, d.x), k = e.t / e.life;
-          ctx.globalAlpha = Math.max(0, 1 - k);
-          ctx.strokeStyle = e.color; ctx.lineWidth = Math.max(3, Tw * 0.05); ctx.lineCap = 'round';
+          const sweep = Math.min(1, k / 0.45), fade = k < 0.45 ? 1 : 1 - (k - 0.45) / 0.55;
+          const r = e.r * Tw * 0.5 * (0.85 + k * 0.2);
+          const a0 = a - e.spread / 2, a1 = a0 + e.spread * sweep;
           ctx.save(); ctx.translate(this.ex(e.x), this.ey(e.y)); ctx.scale(1, 0.5);
-          ctx.beginPath(); ctx.arc(0, 0, e.r * Tw * 0.5 * (0.7 + k * 0.3), a - e.spread / 2 + k * 0.4, a + e.spread / 2 * (k * 1.2 - 0.2)); ctx.stroke();
+          ctx.lineCap = 'round';
+          ctx.globalCompositeOperation = 'lighter';
+          ctx.globalAlpha = 0.45 * fade; ctx.strokeStyle = e.color; ctx.lineWidth = Math.max(8, Tw * 0.2);
+          ctx.beginPath(); ctx.arc(0, 0, r, a0, a1); ctx.stroke();
+          ctx.globalCompositeOperation = 'source-over';
+          ctx.globalAlpha = 0.95 * fade; ctx.lineWidth = Math.max(5, Tw * 0.1);
+          ctx.beginPath(); ctx.arc(0, 0, r, a0, a1); ctx.stroke();
+          ctx.strokeStyle = '#ffffff'; ctx.lineWidth = Math.max(2, Tw * 0.04);
+          ctx.beginPath(); ctx.arc(0, 0, r, a0 + e.spread * sweep * 0.35, a1); ctx.stroke();
           ctx.restore();
           ctx.globalAlpha = 1;
           break;

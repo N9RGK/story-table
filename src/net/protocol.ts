@@ -4,7 +4,7 @@
 export const APP = 'story-table';
 /** Relay protocol version. 'dev' keeps test rooms away from real players; bump on any message change. */
 export const PROTO_VER: string = (globalThis as any).__STORY_TABLE_VER__ ?? 'dev';
-export const HELLO_V = 11;
+export const HELLO_V = 12;
 /** How many people can watch a table without playing (they don't count as heroes). */
 export const MAX_WATCHERS = 6;
 
@@ -31,6 +31,7 @@ export const enum Msg {
                   // GM -> all    { gm }      the Game Master changed their name
   Pause = 20,     // kid -> GM    { on }      ask to pause / keep playing
                   // GM -> all    { on, by }  the game paused (or started again), and who did it
+  Marks = 23,     // GM -> all    { marks }  quest goals laid into the room playing now (all of them)
   Travel = 22,    // GM -> all    { route, from, to, ms, sum, hold, ready }  a breather between dungeon rooms: what everyone did, the map, gear time
                   // kid -> GM    { ready }   I'm done changing gear
 }

@@ -217,7 +217,7 @@ ok(pits > 0 && rocks > 0 && bridges > 0 && water > 0, `obstacles appear: ${pits}
   const gm2 = new GmSession({ ...saved.opts, url: URL });
   gm2.resume(saved);
   await gm2.start();                                           // ...and comes back with the saved table
-  ok(gm2.tid === gm1.tid && gm2.dungeon?.index === 1 && gm2.table.quest?.title === 'Find the sock', 'the table comes back with its id, dungeon place and quest');
+  ok(gm2.tid === gm1.tid && gm2.dungeon?.index === 1 && gm2.table.quests?.[0]?.title === 'Find the sock', 'the table comes back with its id, dungeon place and quest');
   ok(await until(() => rejoined === 1 && gm2.party.get('reload000001')?.online === true, 20000), 'the kid finds the table again by itself');
   ok((gm2.party.get('reload000001')?.prog.xp || 0) >= 70, 'the hero keeps its XP');
   ok(await until(() => scenes >= 1 && kid.room?.card.title === gm2.scene?.card.title && JSON.stringify(kid.room!.tiles) === JSON.stringify(gm2.world!.room.tiles)), 'and is back in the same dungeon part');

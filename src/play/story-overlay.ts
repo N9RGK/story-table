@@ -8,15 +8,19 @@ import { say, Pri, sfx } from '../audio/audio';
 import { levelForXp, itemIcon } from '../game/progress';
 import { drawCast, moodFor, CASTS, W as CAST_W, H as CAST_H } from '../gfx/cast';
 import type { Cast, Mood } from '../gfx/cast';
+import { goalLine, QUEST_PRIZE } from '../game/quest';
+import type { Quest } from '../game/quest';
 
 export class StoryOverlay {
   readonly el = document.createElement('div');
   private card = document.createElement('div');
   private scroll = document.createElement('button');
-  private questId = -1;
-  private questKey = '';
+  private seen = new Map<number, string>();   // quest id -> what it looked like (to spot new quests and goals done)
+  private seenInit = false;
   private remindTimer: any;
-  private quest: TableState['quest'] = null;
+  private quests: Quest[] = [];
+  private roomTitle: string | null = null;
+  private open = true;
   private dice = document.createElement('div');
   private lastRoll = -1;
   private lastTurn = '';
@@ -34,45 +38,88 @@ export class StoryOverlay {
     this.card.className = 'challenge-card'; this.card.hidden = true;
     this.dice.className = 'dice-stage'; this.dice.hidden = true;
     this.scroll.className = 'quest-scroll'; this.scroll.hidden = true;
-    this.scroll.addEventListener('click', () => this.readQuest());
+    this.scroll.addEventListener('click', () => { this.open = !this.open; this.drawQuests(); if (this.open) this.readQuest(); });
     this.el.append(this.scroll, this.card, this.dice);
     document.body.append(this.el);
     // A gentle reminder of the quest every few minutes (kids only).
     if (myId) this.remindTimer = setInterval(() => {
-      const q = this.quest;
-      if (q && !q.done && !document.querySelector('.modal')) { sfx('pop', 0.4, 1.6); say(`Psst... remember your quest: ${q.title}!`, Pri.Chatter); this.scroll.classList.add('nudge'); setTimeout(() => this.scroll.classList.remove('nudge'), 2000); }
+      const q = this.quests.find(x => !x.done);
+      if (q && !document.querySelector('.modal')) { sfx('pop', 0.4, 1.6); say(`Psst... remember your quest: ${q.title}!`, Pri.Chatter); this.scroll.classList.add('nudge'); setTimeout(() => this.scroll.classList.remove('nudge'), 2000); }
     }, 5 * 60_000);
   }
+  /** The room playing now (its title), so goals waiting in it get a "here!" badge. */
+  setRoom(title: string | null) { this.roomTitle = title; this.drawQuests(); }
   dispose() { clearTimeout(this.diceTimer); clearInterval(this.remindTimer); this.el.remove(); }
 
   private readQuest() {
-    const q = this.quest; if (!q) return;
-    const left = q.steps.filter(s => !s.done).map(s => s.text);
-    say(`Your quest: ${q.title}. ${q.done ? 'You did it!' : left.length ? 'Still to do: ' + left.join(', then ') + '.' : ''}`, Pri.Important);
+    const qs = this.quests.filter(q => !q.done); if (!qs.length) return;
+    say(qs.map(q => `${q.main ? 'Your quest' : 'Side quest'}: ${q.title}. ${q.goals.filter(g => !g.done).map(g => goalLine(g)).join(', then ')}.`).join(' '), Pri.Important);
   }
 
-  private showQuest(q: TableState['quest'], initial: boolean) {
-    this.quest = q;
-    if (!q) { this.scroll.hidden = true; this.questId = -1; return; }
-    this.scroll.hidden = false;
+  private drawQuests() {
+    const qs = this.quests;
+    this.scroll.hidden = !qs.length;
+    this.scroll.classList.toggle('closed', !this.open);
     this.scroll.replaceChildren();
-    const t = document.createElement('b'); t.textContent = `📜 ${q.title}${q.done ? ' ✅' : ''}`;
-    this.scroll.append(t);
-    for (const st of q.steps) { const li = document.createElement('span'); li.className = 'qstep' + (st.done ? ' done' : ''); li.textContent = (st.done ? '✓ ' : '○ ') + st.text; this.scroll.append(li); }
-    const key = JSON.stringify(q);
-    if (!initial && q.id !== this.questId) { sfx('fanfare', 0.5, 1.2); say(`A new quest! ${q.title}!`, Pri.Important); }
-    else if (!initial && key !== this.questKey) {
-      if (q.done) { sfx('fanfare'); say(`Quest complete! ${q.title}! Hooray!`, Pri.Important); this.scroll.classList.add('nudge'); }
-      else { sfx('revive'); say('Quest step done!', Pri.Normal); }
+    for (const q of qs) {
+      const box = document.createElement('div'); box.className = 'qbox' + (q.main ? ' main' : '') + (q.done ? ' done' : '');
+      const t = document.createElement('b'); t.textContent = `${q.done ? '✅' : q.main ? '📜' : '📃'} ${q.title}`;
+      box.append(t);
+      if (this.open && !q.done) for (const g of q.goals) {
+        const li = document.createElement('span');
+        const here = !g.done && !!this.roomTitle && g.placed === this.roomTitle;
+        li.className = 'qstep' + (g.done ? ' done' : '') + (here ? ' here' : '');
+        li.textContent = `${g.done ? '✓' : g.icon} ${goalLine(g)}${here ? '  📍 in this room!' : ''}`;
+        box.append(li);
+      }
+      this.scroll.append(box);
     }
-    this.questId = q.id; this.questKey = key;
+  }
+
+  private showQuests(qs: Quest[], initial: boolean) {
+    this.quests = qs;
+    this.drawQuests();
+    if (initial || !this.seenInit) { this.seenInit = true; this.seen = new Map(qs.map(q => [q.id, JSON.stringify(q)])); return; }
+    for (const q of qs) {
+      const before = this.seen.get(q.id);
+      if (before === undefined) {
+        this.banner(q.main ? '📜 A new quest!' : '📃 A side quest!', q.title, q.goals.map(g => `${g.icon} ${goalLine(g)}`));
+        sfx('fanfare', 0.5, 1.2);
+        say(`${q.main ? 'A new quest!' : 'A side quest!'} ${q.title}! ${q.goals.map(g => goalLine(g)).join(', then ')}.`, Pri.Important);
+        this.open = true; this.drawQuests();
+        continue;
+      }
+      if (before === JSON.stringify(q)) continue;
+      const was: Quest = JSON.parse(before);
+      if (q.done && !was.done) { this.celebrate('won', `Quest complete: ${q.title}`, q.main ? QUEST_PRIZE.main : QUEST_PRIZE.side, '🏆 QUEST COMPLETE! 🏆'); continue; }
+      for (const g of q.goals) if (g.done && !was.goals.find(x => x.id === g.id)?.done) {
+        this.banner('✨ Goal done!', `${g.icon} ${goalLine(g)}`, [`Everyone gets +${QUEST_PRIZE.goal.xp} ⭐ +${QUEST_PRIZE.goal.gold} 🪙`]);
+        sfx('cheer', 0.6); say(`Goal done! ${goalLine(g)}! ${q.goals.filter(x => !x.done).length ? 'Next: ' + goalLine(q.goals.find(x => !x.done)!) + '.' : ''}`, Pri.Important);
+      }
+    }
+    this.seen = new Map(qs.map(q => [q.id, JSON.stringify(q)]));
+    this.scroll.classList.add('nudge'); setTimeout(() => this.scroll.classList.remove('nudge'), 1800);
+  }
+
+  /** A big banner across the middle for a few seconds (new quest, goal done). */
+  private banner(title: string, sub: string, lines: string[]) {
+    document.querySelector('.quest-banner')?.remove();
+    const el = document.createElement('div'); el.className = 'quest-banner';
+    const b = document.createElement('b'); b.textContent = title;
+    const s2 = document.createElement('div'); s2.className = 'qb-sub'; s2.textContent = sub;
+    el.append(b, s2);
+    for (const l of lines) { const d = document.createElement('div'); d.className = 'qb-line'; d.textContent = l; el.append(d); }
+    el.addEventListener('click', () => el.remove());
+    document.body.append(el);
+    setTimeout(() => el.classList.add('going'), 3800);
+    setTimeout(() => el.remove(), 4500);
   }
 
   private name(id: string | null) { return this.party().find(p => p.id === id)?.name || 'Someone'; }
 
   /** initial: state that came with joining (don't replay old rolls or re-announce). */
   update(t: TableState, initial = false) {
-    this.showQuest(t.quest ?? null, initial);
+    this.showQuests(t.quests ?? [], initial);
     this.showFinale(t.finale ?? null, initial);
     const c = t.challenge;
     if (!c) { this.card.hidden = true; this.lastChallenge = -1; this.lastTurn = ''; this.lastDone = ''; }
@@ -177,13 +224,13 @@ export class StoryOverlay {
 
   /** The end of a challenge, on every screen: a big burst of colour, what everyone won, and every hero
    *  cheering (a softer version if it went wrong, with a little prize for trying). */
-  private celebrate(how: 'won' | 'lost', title: string, prize?: { xp: number; gold: number }) {
+  private celebrate(how: 'won' | 'lost', title: string, prize?: { xp: number; gold: number }, headline?: string) {
     document.querySelector('.ch-celebrate')?.remove();
     const won = how === 'won';
     const el = document.createElement('div'); el.className = 'ch-celebrate ' + how;
     const rays = document.createElement('div'); rays.className = 'cel-rays'; el.append(rays);
     const box = document.createElement('div'); box.className = 'cel-box';
-    const big = document.createElement('div'); big.className = 'cel-big'; big.textContent = won ? '🎉 YOU DID IT! 🎉' : '😅 Oh well!';
+    const big = document.createElement('div'); big.className = 'cel-big'; big.textContent = headline || (won ? '🎉 YOU DID IT! 🎉' : '😅 Oh well!');
     const sub = document.createElement('div'); sub.className = 'cel-sub'; sub.textContent = won ? title : `${title}: not this time... but good trying!`;
     box.append(big, sub);
     if (prize && (prize.xp || prize.gold)) {

@@ -381,14 +381,28 @@
   .die.crit { background: linear-gradient(135deg, #ffe066, #ff8fd8, #7fe6ff); }
   @keyframes land { from { transform: scale(1.6); } }
   .dice-result { font-size: 20px; font-weight: 800; }
-  .quest-scroll { position: absolute; left: 8px; bottom: 8px; pointer-events: auto; max-width: min(60vw, 340px); text-align: left;
+  .quest-scroll { position: absolute; left: 8px; bottom: 8px; pointer-events: auto; max-width: min(64vw, 360px); text-align: left;
     background: #f3e2b8; color: #4a3010; border: 3px solid #b98a3c; border-radius: 10px 10px 14px 4px; padding: 6px 10px;
-    display: flex; flex-direction: column; gap: 2px; font: inherit; font-size: 14px; cursor: pointer; box-shadow: 0 4px 0 rgba(0,0,0,.3); }
-  .quest-scroll b { font-size: 15px; }
+    display: flex; flex-direction: column; gap: 6px; font: inherit; font-size: 14px; cursor: pointer; box-shadow: 0 4px 0 rgba(0,0,0,.3); }
+  .quest-scroll .qbox { display: flex; flex-direction: column; gap: 2px; }
+  .quest-scroll .qbox + .qbox { border-top: 2px dashed #c9a35c; padding-top: 5px; }
+  .quest-scroll .qbox b { font-size: 15px; }
+  .quest-scroll .qbox.main b { font-size: 16px; color: #6a3a00; }
+  .quest-scroll .qbox.done { opacity: .55; }
+  .quest-scroll .qstep { font-weight: 600; }
   .quest-scroll .qstep.done { text-decoration: line-through; opacity: .6; }
+  .quest-scroll .qstep.here { color: #a1360a; font-weight: 800; animation: herepulse 1.2s ease-in-out infinite; }
+  @keyframes herepulse { 50% { color: #e0601c; } }
   .quest-scroll.nudge { animation: boing2 .3s 6 alternate; }
-  body.playing .quest-scroll { bottom: auto; top: 86px; left: 8px; opacity: .9; font-size: 12px; padding: 4px 8px; }
-  body.playing .quest-scroll .qstep { display: none; }      /* in a room, just the title: tap it to hear the rest */
+  body.playing .quest-scroll { bottom: auto; top: 86px; left: 8px; opacity: .95; font-size: 13px; padding: 5px 9px; }
+  .quest-banner { position: fixed; left: 50%; top: 22%; transform: translateX(-50%); z-index: 150; text-align: center; pointer-events: auto;
+    background: linear-gradient(#f8ebc6, #ecd39a); color: #4a3010; border: 4px solid #b98a3c; border-radius: 18px; padding: 14px 26px;
+    box-shadow: 0 8px 0 rgba(0,0,0,.35), 0 0 40px rgba(246,201,76,.6); animation: qbin .6s cubic-bezier(.2,1.6,.4,1); max-width: 90vw; }
+  .quest-banner b { display: block; font-size: clamp(24px, 5vw, 40px); font-weight: 900; color: #8a4a00; }
+  .quest-banner .qb-sub { font-size: clamp(18px, 3.4vw, 26px); font-weight: 800; margin: 4px 0; }
+  .quest-banner .qb-line { font-size: clamp(14px, 2.6vw, 19px); font-weight: 700; }
+  .quest-banner.going { transition: opacity .7s, transform .7s; opacity: 0; transform: translateX(-50%) translateY(-30px); }
+  @keyframes qbin { from { transform: translateX(-50%) scale(.3); opacity: 0; } to { transform: translateX(-50%) scale(1); opacity: 1; } }
   .dice-panel { background: var(--bg2); border-radius: var(--r); padding: 4px 12px 12px; display: flex; flex-direction: column; gap: 8px; }
   .dice-panel h2 { margin-top: 8px; }
   .chip { min-height: 44px; padding: 6px 14px; border-radius: 999px; border: 2px solid var(--card); background: var(--card); cursor: pointer; }

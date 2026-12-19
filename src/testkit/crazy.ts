@@ -23,11 +23,14 @@ export const RUN: Record<ActionId, (c: Ctx) => void> = {
     setTimeout(() => { c.gm.roll(h.id, pick(c, Object.keys(DIFFS)) as Diff, Math.floor(c.rng() * 6) - 2, 'jump'); setTimeout(() => c.gm.endChallenge(), 4000); }, 1500);
   },
   quest: c => {
-    const q = c.gm.table.quest, r = c.rng();
-    if (!q || r < 0.3) c.gm.setQuest('Find the ' + pick(c, ['orb', 'sock', 'prince', 'cake']), ['Look around', 'Ask a rat', 'Win']);
-    else if (r < 0.55) c.gm.addQuestStep('Do a dance');
-    else if (r < 0.9) c.gm.toggleQuestStep(Math.floor(c.rng() * q.steps.length));
-    else c.gm.finishQuest();
+    const qs = c.gm.quests, r = c.rng();
+    const g = qs.flatMap(q => q.goals)[Math.floor(c.rng() * 8)];
+    if (!qs.length || r < 0.3) c.gm.newQuest({ title: 'Find the ' + pick(c, ['orb', 'sock', 'prince', 'cake']), main: c.rng() < 0.5,
+      goals: [{ kind: pick(c, ['find', 'beat', 'reach', 'rescue', 'story']) as any, text: 'the thing' }, { kind: 'find', text: 'a sock' }], where: pick(c, ['spread', 'here', 'next']) as any });
+    else if (r < 0.6 && g) c.gm.toggleGoal(g.id);
+    else if (r < 0.8 && g) c.gm.goalHere(g.id);
+    else if (r < 0.9) c.gm.removeQuest(qs[0].id);
+    else c.gm.clearQuest();
   },
   loot: c => { const h = anyHero(c); if (h) c.gm.grant(h.id, pick(c, ITEMS).id); },
   xp: c => { if (c.rng() < 0.7) c.gm.giveXpAll(40 + Math.floor(c.rng() * 100)); else { const h = anyHero(c); if (h) c.gm.levelUp(h.id); } },
