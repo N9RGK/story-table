@@ -374,7 +374,30 @@ async function kidTable(hero: Hero, target: Target, watch = false) {
   });
   session.on('state', (s: Snapshot) => view?.pushState(s));
   session.on('event', (e: SimEvent) => view?.event(e));
-  session.on('endscene', endView);
+  // The room ends: not a sudden blank. The picture fades out under a card saying what happened, then a
+  // "hang on" screen stays up until the Game Master starts the next thing.
+  const waitCard = h('div', { class: 'wait-card' });
+  waitCard.hidden = true;
+  story.prepend(waitCard);
+  let endTimer: any = null;
+  const WHY: Record<string, [string, string, string]> = {
+    done:     ['🎉', 'Room done!', 'Great job, heroes! The Game Master is choosing what happens next. Hang on…'],
+    finished: ['🏁', 'The end of the dungeon!', 'What an adventure! The Game Master is choosing what happens next. Hang on…'],
+    stopped:  ['⏸️', 'The Game Master stopped the room', 'Don\'t worry, you keep all your gold and gear. The Game Master is choosing what happens next. Hang on…'],
+  };
+  session.on('endscene', (why: string = 'stopped') => {
+    const [icon, title, text] = WHY[why] || WHY.stopped;
+    waitCard.replaceChildren(h('div', { class: 'wait-icon' }, icon), h('h2', {}, title), h('p', {}, text), h('div', { class: 'wait-dots' }, h('span'), h('span'), h('span')));
+    waitCard.hidden = false;
+    speak(`${title}. ${text.replace('…', '.')}`, Pri.Important);
+    if (why !== 'stopped') sfx('fanfare', 0.5);
+    if (!view) return;
+    const shade = h('div', { class: 'end-shade' }, h('div', { class: 'end-card' }, h('div', { class: 'wait-icon' }, icon), h('b', {}, title)));
+    stage.append(shade);
+    clearTimeout(endTimer);
+    endTimer = setTimeout(() => { shade.remove(); endView(); }, 2600);
+  });
+  session.on('scene', () => { clearTimeout(endTimer); stage.querySelector('.end-shade')?.remove(); waitCard.hidden = true; });
   // Between dungeon rooms: the breather (what everyone did, then the map), until the next room arrives.
   let trip: TravelScreen | null = null;
   session.on('travel', (t: any) => {
@@ -515,7 +538,17 @@ async function gmTable(opts: { table: string; gm: string; max: number; public: b
   const party = h('div', { class: 'gm-party' });
   const say = h('input', { class: 'say-input', placeholder: 'Say something to the table…', maxLength: 280 });
   const open = h('input', { type: 'checkbox', checked: true, onchange: () => session.setOpen(open.checked) });
-  const begin = h('button', { class: 'btn', onclick: () => { session.beginAdventure(); begin.disabled = true; begin.textContent = 'Adventure under way!'; } }, 'Begin the adventure');
+  const begin = h('button', { class: 'btn', onclick: () => session.beginAdventure() }, 'Begin the adventure');
+  const showBegun = () => { begin.disabled = true; begin.textContent = 'Adventure under way!'; endAdv.hidden = false; };
+  const wrapUp = () => {
+    if (!confirm('End the adventure for today?\n\nWhatever is playing stops, and every screen shows "The End" with each hero\'s level and gold. Heroes keep everything for next time.')) return;
+    session.endAdventure(); setStory(null);
+  };
+  const endAdv = h('button', { class: 'btn ghost', title: 'Wrap things up: "The End" on every screen', onclick: wrapUp }, '🏁 End the adventure');
+  endAdv.hidden = true;
+  session.on('ended', () => { begin.disabled = false; begin.textContent = 'Begin a new adventure'; endAdv.hidden = true; renderGuide(); });
+  session.on('begun', showBegun);
+  if (session.status === 'playing') showBegun();
   let stopped = false;
   const close = () => { stopped = true; forgetTable(); session.stop(); lobbyScreen(); };
 
@@ -604,9 +637,10 @@ async function gmTable(opts: { table: string; gm: string; max: number; public: b
   const startRoom = (card: unknown) => {
     try { session.startScene(card); } catch (e: any) { toast(e.message || 'That card has a problem.'); }
   };
+  let presets!: HTMLElement;
   const rooms = h('div', { class: 'rooms' },
-    h('h2', {}, 'Build a room'),
-    h('div', { class: 'preset-row' }, ...PRESET_ROOMS.map(c =>
+    h('h2', {}, '⚔️ One quick room'),
+    presets = h('div', { class: 'preset-row' }, ...PRESET_ROOMS.map(c =>
       h('button', { class: 'preset', onclick: () => startRoom(c) }, h('b', {}, c.title),
         h('small', {}, `${c.theme}${c.night ? ', night' : ''} · ${c.creatures.map(m => (m.boss ? (m.name || 'boss') : `${m.count} ${m.kind}s`)).join(', ')}`)))),
     h('details', {}, h('summary', {}, 'Write your own room card'),
@@ -686,7 +720,7 @@ async function gmTable(opts: { table: string; gm: string; max: number; public: b
         h('b', {}, `🎯 Challenge: ${st.title}`), h('p', {}, `${st.goal}. ${st.need} successes before 3 misses. Each kid says what their hero does; you pick easy, tricky or wild, and the dice rolls on every screen.`),
         h('p', { class: 'muted' }, 'Ideas: ' + st.ideas.join(' · ')),
         h('div', { class: 'step-btns' },
-          h('button', { class: 'btn', onclick: () => { session.startChallenge({ title: st.title, goal: st.goal, need: st.need, win: st.win, lose: st.lose }); dicePanel.scrollIntoView({ behavior: 'smooth' }); } }, '🎯 Start this challenge'),
+          h('button', { class: 'btn', onclick: () => { session.startChallenge({ title: st.title, goal: st.goal, need: st.need, win: st.win, lose: st.lose, cast: st.cast }); dicePanel.scrollIntoView({ behavior: 'smooth' }); } }, '🎯 Start this challenge'),
           h('button', { class: 'tiny', title: 'Show the happy ending on every screen', onclick: () => sayIt(st.win) }, '🎉'),
           h('button', { class: 'tiny', title: 'Show the silly ending on every screen', onclick: () => sayIt(st.lose) }, '💦')));
       case 'choice': return h('div', { class: 'step choice' }, h('b', {}, '🤔 ' + st.prompt),
@@ -694,12 +728,81 @@ async function gmTable(opts: { table: string; gm: string; max: number; public: b
           h('button', { class: 'tiny', title: 'Show on every screen', onclick: () => sayIt(o.then) }, '📢'))));
     }
   };
+  // Where we are in the story (so the guide can say "next chapter"), kept on this device.
+  let story = store.get<{ c: string; ch: number } | null>('gmStory', null);
+  const setStory = (v: { c: string; ch: number } | null) => { story = v; store.set('gmStory', v); renderGuide(); };
   const campaign = h('div', { class: 'campaign' }, ...CAMPAIGNS.map(c =>
     h('details', {}, h('summary', {}, h('b', {}, `📖 Campaign: ${c.title}`)),
       h('p', { class: 'muted' }, c.blurb),
       h('button', { class: 'btn', onclick: () => { session.setQuest(c.quest, c.questSteps); toast('Quest set on every screen'); } }, '📜 Set the quest'),
-      ...c.chapters.map(ch => h('details', { class: 'chapter' }, h('summary', {}, ch.title), ...ch.steps.map(stepEl))))));
+      h('button', { class: 'btn', onclick: () => { session.setQuest(c.quest, c.questSteps); setStory({ c: c.id, ch: 0 }); guide.scrollIntoView({ behavior: 'smooth' }); } }, '▶ Play it from the start'),
+      ...c.chapters.map((ch, i) => h('details', { class: 'chapter' }, h('summary', {}, ch.title),
+        h('button', { class: 'tiny', onclick: () => { setStory({ c: c.id, ch: i }); guide.scrollIntoView({ behavior: 'smooth' }); } }, '📍 We\'re here'),
+        ...ch.steps.map(stepEl))))));
   rooms.prepend(campaign);
+
+  // ---- The guide: one box at the top that always says what's happening and what to do next.
+  const guide = h('div', { class: 'gm-guide' });
+  let atBreakNow = () => false;
+  let lastEnd = '';
+  session.on('endscene', (why: string) => { lastEnd = why === 'finished' ? '🏁 That\'s the end of the dungeon. The heroes see "the end" and are waiting for you.' : why === 'done' ? '✅ Room done. The heroes are waiting for you to pick what\'s next.' : '⏹ Stopped. The heroes see a "hang on, the Game Master is choosing" screen.'; });
+  session.on('scene', () => { lastEnd = ''; });
+  let cleared = false;
+  const jump = (el: HTMLElement) => () => { rooms.hidden = false; el.scrollIntoView({ behavior: 'smooth', block: 'start' }); el.classList.add('flash'); setTimeout(() => el.classList.remove('flash'), 1500); };
+  const gbtn = (label: string, on: () => void, cls = 'btn big') => h('button', { class: cls, onclick: on }, label);
+  const renderGuide = () => {
+    const online = [...session.party.values()].filter(p => p.online).length;
+    const d = session.dungeon, t = session.travel, sc = session.scene;
+    const camp = story ? CAMPAIGNS.find(c => c.id === story!.c) : undefined;
+    const chap = camp?.chapters[story!.ch];
+    const storyBox = () => chap ? h('div', { class: 'guide-story' },
+      h('b', {}, `📖 ${camp!.title}: ${chap.title}`),
+      ...chap.steps.map(stepEl),
+      h('div', { class: 'step-btns' },
+        story!.ch + 1 < camp!.chapters.length
+          ? gbtn(`Next chapter ▶ ${camp!.chapters[story!.ch + 1].title}`, () => setStory({ c: camp!.id, ch: story!.ch + 1 }), 'btn')
+          : gbtn('🏁 The end! Finish the story', () => setStory(null), 'btn'),
+        gbtn('Stop the story', () => setStory(null), 'tiny'))) : null;
+    let step = '', what: string, body: (HTMLElement | null)[] = [];
+    if (session.table.finale) {
+      step = ''; what = '🏁 The adventure is over: every screen shows "The End". Close the table when everyone has seen it, or begin a new adventure.';
+      body = [h('div', { class: 'step-btns' }, gbtn('▶ Begin a new adventure', () => session.beginAdventure(), 'btn'),
+        gbtn('Close the table', () => { if (confirm('Close the table for everyone?')) close(); }, 'btn ghost'))];
+    } else if (!online && session.status !== 'playing') {
+      step = '1'; what = `Get the heroes in. Read out the code ${session.code || '…'}: they open games.julicher.net, press Join, and tap this table (or type the code).`;
+    } else if (session.status !== 'playing' && !sc) {
+      step = '2'; what = `${online} hero${online === 1 ? ' is' : 'es are'} here. Wait for everyone, then begin.`;
+      body = [gbtn('▶ Begin the adventure', () => session.beginAdventure())];
+    } else if (t) {
+      what = '☕ Breather between rooms. The heroes are looking at what they did and changing gear. The next room starts when everyone presses Ready (or you say go).';
+      body = [h('div', { class: 'step-btns' }, gbtn('▶ Go in now', () => session.goNow(), 'btn'), gbtn('✋ Wait', () => session.holdTravel(), 'btn ghost'))];
+    } else if (d && sc) {
+      const next = d.plan.chunks[d.index + 1];
+      what = next
+        ? (atBreakNow() ? `🚪 They're at the way on! Say what's next (you can change it just below), then press ▶ Send them through.`
+                        : `🏰 ${d.plan.title}, part ${d.index + 1} of ${d.plan.chunks.length}: ${sc.card.title}. Tell the story while they explore. When someone reaches the door or stairs, you choose what's next.`)
+        : `🏁 Last part of ${d.plan.title}. When they've beaten it, press Finish the dungeon.`;
+      body = [storyBox()];
+    } else if (sc) {
+      what = cleared
+        ? `🎉 ${sc.card.title} is done! Hand out rewards if you like (on the right), then end the room and pick what's next.`
+        : `⚔️ They're playing ${sc.card.title}. Tell the story with "Say something". When the monsters are beaten you'll see 🎉 here.`;
+      body = [storyBox(), gbtn(cleared ? '✅ End the room' : 'End the room now', () => session.endScene(cleared ? 'done' : 'stopped'), cleared ? 'btn big' : 'btn ghost')];
+    } else {
+      step = session.status === 'playing' && lastEnd ? '' : '3';
+      if (lastEnd) body.push(h('p', { class: 'muted' }, lastEnd));
+      what = chap ? 'Read the story out loud (📢 shows a line on every screen). When there\'s a room, press Play this room.' : 'Pick what to play:';
+      body = chap ? [...body, storyBox()] : [...body, h('div', { class: 'guide-picks' },
+        ...CAMPAIGNS.map(c => h('button', { class: 'guide-pick', onclick: () => { session.setQuest(c.quest, c.questSteps); setStory({ c: c.id, ch: 0 }); } },
+          h('b', {}, `📖 ${c.title}`), h('small', {}, 'A story with chapters. You read it out, they play the rooms.'))),
+        h('button', { class: 'guide-pick', onclick: jump(dungeonMaker) }, h('b', {}, '🏰 A dungeon'), h('small', {}, 'Big places one after another. You say what\'s behind each door.')),
+        h('button', { class: 'guide-pick', onclick: jump(presets) }, h('b', {}, '⚔️ One quick room'), h('small', {}, 'A single room to smash and fight in. Good for warming up.')),
+        ...(session.status === 'playing' ? [h('button', { class: 'guide-pick', onclick: wrapUp }, h('b', {}, '🏁 End the adventure'), h('small', {}, 'All done for today? "The End" on every screen, with what everyone got.'))] : []))];
+    }
+    guide.replaceChildren(h('div', { class: 'guide-head' }, step ? h('span', { class: 'guide-step' }, step) : null, h('b', {}, what)), ...body.filter(Boolean) as HTMLElement[]);
+  };
+  for (const ev of ['party', 'scene', 'endscene', 'dungeon', 'travel', 'begun', 'hosted']) session.on(ev, () => { if (ev === 'scene') cleared = false; setTimeout(renderGuide, 0); });
+  session.on('event', (e: SimEvent) => { if (e.k === 'cleared' && !cleared) { cleared = true; renderGuide(); } if (e.k === 'exit') setTimeout(renderGuide, 0); });
 
   // Dungeons: a run of big generated chunks. At each break you can keep what's next or change it.
   let dTheme: Theme = 'dungeon', dLen: 'short' | 'medium' | 'long' = 'medium', dPlan: DungeonPlan | null = null;
@@ -739,12 +842,14 @@ async function gmTable(opts: { table: string; gm: string; max: number; public: b
   const dungeonBar = h('div', { class: 'dungeon-bar' });
   dungeonBar.hidden = true;
   let atBreak = false;
+  atBreakNow = () => atBreak;
+  const words = h('input', { class: 'name-input', placeholder: 'Or say what it is: "the throne room!"', maxLength: 40 }) as HTMLInputElement;
   const renderDungeonBar = () => {
     const d = session.dungeon;
     dungeonBar.hidden = !d || !view;
     if (!d) return;
     const cur = d.plan.chunks[d.index], next = d.plan.chunks[d.index + 1];
-    const words = h('input', { class: 'name-input', placeholder: 'Or say what it is: "the throne room!"', maxLength: 40 });
+    words.value = words.value;               // kept between redraws, so typing isn't lost
     dungeonBar.classList.toggle('ready', atBreak);
     dungeonBar.replaceChildren(
       h('div', { class: 'dungeon-steps' }, ...d.plan.chunks.map((c, i) =>
@@ -759,14 +864,16 @@ async function gmTable(opts: { table: string; gm: string; max: number; public: b
           const k = kindFromWords(t) || next.kind;
           const title = t.replace(/^(it'?s|this is|you find|you see)\s+/i, '').replace(/[!.]+$/, '');
           session.respiceNext(k, title.charAt(0).toUpperCase() + title.slice(1, 40));
+          words.value = '';
           toast(`Next up: ${CHUNK_INFO[k].icon} ${title}`);
         } }, words, h('button', { class: 'btn' }, 'Change it')),
         h('button', { class: 'btn big', onclick: () => { atBreak = false; session.nextChunk(); } }, d.plan.chunks[d.index + 1] ? `▶ Send them through to ${next.title}` : ''))
       : h('div', { class: 'dungeon-next' }, h('b', {}, `🏁 ${cur.title} is the last part of ${d.plan.title}.`),
-        h('button', { class: 'btn', onclick: () => { session.leaveDungeon(); session.endScene(); } }, 'Finish the dungeon')),
+        h('button', { class: 'btn', onclick: () => { session.leaveDungeon(); session.endScene('finished'); } }, 'Finish the dungeon')),
     );
   };
-  session.on('dungeon', () => { atBreak = false; renderDungeonBar(); });
+  session.on('dungeon', () => { renderDungeonBar(); });
+  session.on('scene', () => { atBreak = false; renderDungeonBar(); });
   session.on('event', (e: SimEvent) => { if (e.k === 'exit') { atBreak = true; renderDungeonBar(); const who = session.party.get(e.id)?.name || 'Someone'; toast(`🚪 ${who} reached the way on. Say what's next, then send them through.`); } });
 
   const sceneBar = h('div', { class: 'scene-bar' });
@@ -808,7 +915,13 @@ async function gmTable(opts: { table: string; gm: string; max: number; public: b
         room.gate ? h('button', { class: 'btn', title: 'If they\'re stuck, open the puzzle gate', onclick: () => session.openGate() }, '🔓 Open the gate') : '',
         gmPauseBtn, paceSelect(),
         h('button', { class: 'btn ghostly', onclick: () => session.reviveAll() }, '💖 Revive everyone'),
-        h('button', { class: 'btn', onclick: () => session.endScene() }, 'End scene')));
+        h('button', { class: 'btn', onclick: () => {
+          if (session.dungeon) {
+            if (!confirm(`Stop the dungeon "${session.dungeon.plan.title}" for everyone?\n\nThe heroes keep their gold and gear, and see a "hang on" screen while you pick what's next.`)) return;
+            session.leaveDungeon();
+          }
+          session.endScene(cleared ? 'done' : 'stopped');
+        } }, session.dungeon ? '⏹ Stop the dungeon' : 'End the room')));
     view = new RoomView(room, { party: () => [...session.party.values()] });
     stage.append(view.el);
     renderDungeonBar();
@@ -828,6 +941,7 @@ async function gmTable(opts: { table: string; gm: string; max: number; public: b
     h('h1', {}, opts.table),
     h('div', { class: 'gm-layout' },
       h('div', { class: 'gm-main' },
+        guide,
         stage,
         sceneBar,
         dungeonBar,
@@ -840,7 +954,7 @@ async function gmTable(opts: { table: string; gm: string; max: number; public: b
         codeBox,
         gmNameBtn,
         party,
-        h('div', { class: 'gm-controls' }, begin, h('label', { class: 'check' }, open, ' Let new heroes join')),
+        h('div', { class: 'gm-controls' }, begin, endAdv, h('label', { class: 'check' }, open, ' Let new heroes join')),
         questPanel,
         dicePanel,
         rewards)),
@@ -849,6 +963,7 @@ async function gmTable(opts: { table: string; gm: string; max: number; public: b
   cleanup.push(() => { endView(); endTrip(); gmOverlay.dispose(); removeEventListener('keydown', gmKey); if (!stopped) session.stop(); });
   setGmMode(true);
 
+  renderGuide();
   session.on('hosted', (code: string) => { codeBox.textContent = code; status.textContent = 'Table open'; status.className = 'status'; });
   session.on('party', renderParty);
   const watching = h('p', { class: 'muted center' });

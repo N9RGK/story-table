@@ -42,6 +42,18 @@ New in this version:
 - If the picture is jerky on a slow computer, the game makes it a little less sharp by itself so it runs
   smoothly. (Grown-ups: F2 has a Sharpness slider.)
 
+For the Game Master:
+- The yellow box at the top of your screen always says what's happening and what to do next:
+  get heroes in, Begin, pick a story / dungeon / quick room, end the room, and so on.
+- The Missing Prince story: every chapter now has a place to be (the Throne Room, the Wobbly Bridge, the
+  Troll's Bridge, the Royal Feast). Press "Next chapter" in the yellow box as you go.
+- Story challenges with a picture: in "Make the Troll Laugh" a grumpy troll stands in front of everyone,
+  and starts to crack a smile as you get laughs.
+- At the end of a challenge EVERYONE gets the prize (+20 ⭐ and 5 coins, or +5 ⭐ for trying), with a big
+  celebration on every screen.
+- When a room ends, the heroes see what happened and a "hang on" screen while you choose what's next.
+- 🏁 End the adventure: wrap things up for the day. Every screen shows "The End" with each hero.
+
 The Map Maker (🗺️ on the first screen):
 - Build a whole dungeon, room by room. Start a room with 🎲 Generate (then change anything) or ⬜ Blank.
 - Paint floor, walls, pits, rocks and bridges. Place the ⭐ start, the exit (stairs or door), stuff, monsters,

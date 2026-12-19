@@ -60,6 +60,11 @@ export interface SavedTable {
   pace?: PaceName;
 }
 
+/** What everyone gets at the end of a story challenge (a little something for trying, too). */
+export const END_WHYS = ['stopped', 'done', 'finished'] as const;
+export type EndWhy = typeof END_WHYS[number];
+export const CHALLENGE_PRIZE = { won: { xp: 20, gold: 5 }, lost: { xp: 5, gold: 0 } };
+
 export class GmSession extends Emitter {
   mp: Meetpoint;
   tid = newId();
@@ -204,6 +209,7 @@ export class GmSession extends Emitter {
   /** Starts a room for everyone. Throws if the card is bad. */
   startScene(cardIn: unknown, seedIn?: number) {
     const card = checkRoomCard(cardIn);
+    this.beginAdventure();
     if (this.world) this.bank();                 // moving straight on from another room: keep the gold
     const seed = Number.isInteger(seedIn) ? seedIn! : Math.floor(Math.random() * 2 ** 31);
     this.scene = { card, seed };
@@ -362,11 +368,11 @@ export class GmSession extends Emitter {
   private sendTable() { this.broadcast(Msg.Table, this.table); this.emit('table', this.table); }
   private onlineHeroes() { return [...this.party.values()].filter(p => p.online); }
 
-  startChallenge(o: { title: string; goal: string; need: number; win?: string; lose?: string }) {
+  startChallenge(o: { title: string; goal: string; need: number; win?: string; lose?: string; cast?: string }) {
     const first = this.onlineHeroes()[0]?.id ?? null;
     this.table = { challenge: { id: this.nextId++, title: cleanText(o.title, 60) || 'A challenge', goal: cleanText(o.goal, 120),
       need: Math.max(1, Math.min(9, Math.round(o.need) || 3)), wins: 0, misses: 0, turn: first, done: '',
-      win: cleanText(o.win || '', 400), lose: cleanText(o.lose || '', 400) }, roll: null };
+      win: cleanText(o.win || '', 400), lose: cleanText(o.lose || '', 400), ...(o.cast && /^[a-z]{1,16}$/.test(o.cast) ? { cast: o.cast } : {}) }, roll: null };
     this.sendTable();
   }
 
@@ -395,8 +401,8 @@ export class GmSession extends Emitter {
     const c = this.table.challenge;
     if (kind === 'challenge' && c && !c.done) {
       if (ok) c.wins++; else c.misses++;
-      if (c.wins >= c.need) { c.done = 'won'; for (const h of this.onlineHeroes()) this.addXp(h.id, 15, false); }
-      else if (c.misses >= MAX_MISSES) c.done = 'lost';
+      if (c.wins >= c.need) { c.done = 'won'; c.prize = CHALLENGE_PRIZE.won; this.prizeAll(c.prize); }
+      else if (c.misses >= MAX_MISSES) { c.done = 'lost'; c.prize = CHALLENGE_PRIZE.lost; this.prizeAll(c.prize); }
       else {                                   // pass the spotlight to the next hero
         const hs = this.onlineHeroes();
         const i = hs.findIndex(h => h.id === heroId);
@@ -406,6 +412,16 @@ export class GmSession extends Emitter {
     this.sendTable();
     this.changed();
     return roll;
+  }
+
+  /** The end of a challenge: EVERY hero at the table gets the prize (also anyone who's dropped out for a
+   *  moment, so nobody misses it), and the gold goes straight into the room too. */
+  private prizeAll(p: { xp: number; gold: number }) {
+    for (const m of this.party.values()) {
+      this.addXp(m.id, p.xp, false);
+      if (p.gold) { m.gold += p.gold; const h = this.world?.heroes.get(m.id); if (h) h.gold += p.gold; }
+    }
+    this.changed();
   }
 
   endChallenge() { this.table = { ...this.table, challenge: null, roll: null }; this.sendTable(); }
@@ -468,6 +484,7 @@ export class GmSession extends Emitter {
   dungeon: { plan: DungeonPlan; index: number } | null = null;
   /** Starts a dungeon plan at its first chunk. */
   startDungeon(plan: DungeonPlan) {
+    this.beginAdventure();                              // playing something = the adventure has begun
     this.dungeon = { plan, index: 0 };
     this.startScene(plan.chunks[0].card);
     this.emit('dungeon', this.dungeon);
@@ -476,6 +493,11 @@ export class GmSession extends Emitter {
   respiceNext(kind: ChunkKind, title?: string) {
     const d = this.dungeon; if (!d || d.index + 1 >= d.plan.chunks.length) return;
     d.plan = respice(d.plan, d.index + 1, kind, title);
+    if (this.travel) {                                   // changed during the breather: the map shows the new place too
+      this.travel = { ...this.travel, route: d.plan.chunks.map(c => ({ kind: c.kind, title: c.card.title })) };
+      this.broadcast(Msg.Travel, this.travel);
+      this.emit('travel', this.travel);
+    }
     this.emit('dungeon', d);
   }
   /** How long the breather between dungeon rooms lasts (a summary, then the walk on the map). 0 = straight in. */
@@ -567,12 +589,14 @@ export class GmSession extends Emitter {
     this.dungeon = null; this.emit('dungeon', null);
   }
 
-  endScene() {
+  /** Ends the room for everyone. `why` tells the heroes what's going on: the room is won, the dungeon or
+   *  story is finished, or the GM stopped it (they see a gentle "hang on" screen, not just a blank). */
+  endScene(why: EndWhy = 'stopped') {
     this.bank();
     this.clock.stop();
     this.scene = null; this.world = null;
-    this.broadcast(Msg.EndScene);
-    this.emit('endscene');
+    this.broadcast(Msg.EndScene, { why });
+    this.emit('endscene', why);
   }
 
   private holdTicks = 0;
@@ -630,7 +654,21 @@ export class GmSession extends Emitter {
 
   setOpen(open: boolean) { this.open = open; this.mp.lock(!open); }
 
-  beginAdventure() { this.status = 'playing'; this.mp.setInfo(this.info()); }
+  /** Wraps the whole adventure up: ends whatever is playing, and shows "The End" on every screen, with
+   *  what each hero got. Begin the adventure again to carry on another time (heroes keep everything). */
+  endAdventure(title = '') {
+    if (this.dungeon) this.leaveDungeon();
+    if (this.world) this.endScene('finished');
+    const q = this.table.quest;
+    this.table = { ...this.table, challenge: null, roll: null, finale: { id: this.nextId++, title: cleanText(title, 80) || (q?.title ?? '') } };
+    this.status = 'gathering'; this.mp.setInfo(this.info());
+    this.sendTable();
+    this.changed();
+    this.emit('ended');
+  }
+  beginAdventure() {
+    if (this.table.finale) { this.table = { ...this.table, finale: null }; this.sendTable(); }
+    if (this.status === 'playing') return; this.status = 'playing'; this.mp.setInfo(this.info()); this.emit('begun'); }
 
   remove(heroId: string) {
     const p = this.party.get(heroId);
@@ -759,7 +797,7 @@ export class KidSession extends Emitter {
         break;
       }
       case Msg.Table: { const t = checkTable(m.body); if (t) { this.story = t; this.emit('table', t, false); } break; }
-      case Msg.EndScene: if (this.room) { this.room = null; this.emit('endscene'); } break;
+      case Msg.EndScene: if (this.room) { this.room = null; this.emit('endscene', END_WHYS.includes(m.body?.why) ? m.body.why : 'stopped'); } break;
       case Msg.State: {
         const snap = this.room && checkSnapshot(m.body, this.room);
         if (snap) this.emit('state', snap);

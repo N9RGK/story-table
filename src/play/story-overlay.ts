@@ -5,6 +5,9 @@ import { DIFFS, numberWord } from '../game/challenge';
 import type { PartyMember } from '../net/protocol';
 import { heroPortrait } from '../gfx/sprites';
 import { say, Pri, sfx } from '../audio/audio';
+import { levelForXp, itemIcon } from '../game/progress';
+import { drawCast, moodFor, CASTS, W as CAST_W, H as CAST_H } from '../gfx/cast';
+import type { Cast, Mood } from '../gfx/cast';
 
 export class StoryOverlay {
   readonly el = document.createElement('div');
@@ -20,6 +23,11 @@ export class StoryOverlay {
   private lastDone = '';
   private lastChallenge = -1;
   private diceTimer: any;
+  private castKey = '';
+  private finaleId = -1;
+  private finaleEl: HTMLElement | null = null;
+  private castEl: HTMLElement | null = null;
+  private partyCanvases = new Map<string, HTMLCanvasElement>();
 
   constructor(private party: () => PartyMember[], private myId?: string, private showCard = true) {
     this.el.className = 'story-overlay';
@@ -65,6 +73,7 @@ export class StoryOverlay {
   /** initial: state that came with joining (don't replay old rolls or re-announce). */
   update(t: TableState, initial = false) {
     this.showQuest(t.quest ?? null, initial);
+    this.showFinale(t.finale ?? null, initial);
     const c = t.challenge;
     if (!c) { this.card.hidden = true; this.lastChallenge = -1; this.lastTurn = ''; this.lastDone = ''; }
     else {
@@ -80,10 +89,39 @@ export class StoryOverlay {
       pips.append(h('span', 'pip-gap', ''));
       for (let i = 0; i < 3; i++) pips.append(h('span', 'pip miss' + (i < c.misses ? ' on' : ''), '💦'));
       this.card.append(pips);
+      if (c.cast && (CASTS as readonly string[]).includes(c.cast)) {
+        // The scene: who they're facing (its face changes as it goes), with everyone lined up in front.
+        const mood = moodFor(c.wins, c.need, c.done);
+        const heroes = this.party();
+        const key = `${c.cast}|${mood}|${c.turn}|${heroes.map(p => p.id + p.cls + p.color).join(',')}`;
+        if (key !== this.castKey || !this.castEl) {
+          const prevMood = this.castKey.split('|')[1] as Mood | undefined;
+          this.castKey = key;
+          const box = document.createElement('div'); box.className = 'cast-scene';
+          box.style.aspectRatio = `${CAST_W} / ${CAST_H}`;
+          box.append(drawCast(c.cast as Cast, mood));
+          const row = document.createElement('div'); row.className = 'cast-heroes';
+          heroes.slice(0, 8).forEach((p, i) => {
+            let cv = this.partyCanvases.get(p.id + p.cls + p.color);
+            if (!cv) { cv = heroPortrait(p.cls, p.color, 4, i, p.prog?.gear, p.kind); this.partyCanvases.set(p.id + p.cls + p.color, cv); }
+            const spot = document.createElement('div');
+            spot.className = 'cast-hero' + (p.id === c.turn && !c.done ? ' up' : '') + (c.done === 'won' ? ' cheer' : '');
+            spot.style.animationDelay = `${i * 0.12}s`;
+            const nm = document.createElement('small'); nm.textContent = p.name;
+            spot.append(cv, nm); row.append(spot);
+          });
+          box.append(row);
+          if (prevMood && prevMood !== mood && mood === 'smirk') box.classList.add('wobble');
+          this.castEl = box;
+        }
+        this.card.append(this.castEl);
+        this.card.classList.add('has-cast');
+      } else { this.castKey = ''; this.castEl = null; this.card.classList.remove('has-cast'); }
       if (c.done) {
         this.card.append(h('div', 'ch-done ' + c.done, c.done === 'won' ? '🎉 You did it!' : '😅 Oh no!'));
         if (c.done !== this.lastDone && !initial) {
           setTimeout(() => {
+            this.celebrate(c.done as 'won' | 'lost', c.title, c.prize);
             sfx(c.done === 'won' ? 'fanfare' : 'ko');
             say((c.done === 'won' ? 'You did it! ' : 'Oh no! ') + (c.done === 'won' ? c.win : c.lose), Pri.Important);
           }, 2200);   // after the dice lands
@@ -107,6 +145,75 @@ export class StoryOverlay {
       this.lastRoll = t.roll.id;
       if (!initial) this.showRoll(t.roll);
     }
+  }
+
+  /** The adventure is over: "The End", and a card for every hero (level, gold, what they're wearing). */
+  private showFinale(f: TableState['finale'], initial: boolean) {
+    if (!f) { this.finaleEl?.remove(); this.finaleEl = null; this.finaleId = -1; return; }
+    if (f.id === this.finaleId) return;
+    this.finaleId = f.id;
+    this.finaleEl?.remove();
+    const mk = (tag: string, cls: string, text = '') => { const e = document.createElement(tag); e.className = cls; e.textContent = text; return e; };
+    const el = mk('div', 'finale');
+    el.append(mk('div', 'cel-rays'));
+    const box = mk('div', 'finale-box');
+    box.append(mk('div', 'finale-title', '✨ The End ✨'));
+    if (f.title) box.append(mk('div', 'finale-sub', f.title));
+    const cards = mk('div', 'finale-cards');
+    this.party().forEach((p, i) => {
+      const c = mk('div', 'finale-card'); c.style.animationDelay = `${0.3 + i * 0.15}s`;
+      c.append(heroPortrait(p.cls, p.color, 6, i, p.prog?.gear, p.kind), mk('b', '', p.name),
+        mk('small', '', `★ Level ${levelForXp(p.prog?.xp || 0)} · 🪙 ${p.gold}`),
+        mk('small', 'finale-gear', Object.values(p.prog?.gear || {}).filter(Boolean).map(x => itemIcon(x as any)).join(' ')));
+      if (p.id === this.myId) c.classList.add('mine');
+      cards.append(c);
+    });
+    box.append(cards, mk('p', 'finale-note', 'Thank you for playing, heroes! Your hero keeps everything for next time.'));
+    el.append(box);
+    document.body.append(el);
+    this.finaleEl = el;
+    if (!initial) { sfx('fanfare'); setTimeout(() => sfx('cheer', 0.6), 700); say(`The end! ${f.title ? f.title + '. ' : ''}Thank you for playing, heroes. Your hero keeps everything for next time.`, Pri.Important); }
+  }
+
+  /** The end of a challenge, on every screen: a big burst of colour, what everyone won, and every hero
+   *  cheering (a softer version if it went wrong, with a little prize for trying). */
+  private celebrate(how: 'won' | 'lost', title: string, prize?: { xp: number; gold: number }) {
+    document.querySelector('.ch-celebrate')?.remove();
+    const won = how === 'won';
+    const el = document.createElement('div'); el.className = 'ch-celebrate ' + how;
+    const rays = document.createElement('div'); rays.className = 'cel-rays'; el.append(rays);
+    const box = document.createElement('div'); box.className = 'cel-box';
+    const big = document.createElement('div'); big.className = 'cel-big'; big.textContent = won ? '🎉 YOU DID IT! 🎉' : '😅 Oh well!';
+    const sub = document.createElement('div'); sub.className = 'cel-sub'; sub.textContent = won ? title : `${title}: not this time... but good trying!`;
+    box.append(big, sub);
+    if (prize && (prize.xp || prize.gold)) {
+      const pr = document.createElement('div'); pr.className = 'cel-prize';
+      pr.textContent = `Everyone gets ${prize.xp ? `+${prize.xp} ⭐` : ''}${prize.xp && prize.gold ? '  ' : ''}${prize.gold ? `+${prize.gold} 🪙` : ''}`;
+      box.append(pr);
+    }
+    const row = document.createElement('div'); row.className = 'cel-heroes';
+    this.party().slice(0, 8).forEach((p, i) => {
+      const s = document.createElement('div'); s.className = 'cel-hero'; s.style.animationDelay = `${i * 0.1}s`;
+      const nm = document.createElement('small'); nm.textContent = p.name;
+      s.append(heroPortrait(p.cls, p.color, 5, i, p.prog?.gear, p.kind), nm); row.append(s);
+    });
+    box.append(row);
+    el.append(box);
+    if (won) {                                         // confetti
+      const colours = ['#f6c94c', '#ff6b8a', '#6be3ff', '#8dff7a', '#c48bff', '#ffffff'];
+      for (let i = 0; i < 90; i++) {
+        const b = document.createElement('i'); b.className = 'confetti';
+        b.style.left = `${Math.random() * 100}%`; b.style.background = colours[i % colours.length];
+        b.style.animationDelay = `${Math.random() * 0.9}s`; b.style.animationDuration = `${2.2 + Math.random() * 1.8}s`;
+        b.style.setProperty('--spin', `${(Math.random() * 2 - 1) * 720}deg`); b.style.setProperty('--drift', `${(Math.random() * 2 - 1) * 120}px`);
+        el.append(b);
+      }
+      [0, 500, 1000].forEach(t => setTimeout(() => sfx('cheer', 0.6, 1 + t / 2000), t));
+    }
+    el.addEventListener('click', () => el.remove());
+    document.body.append(el);
+    setTimeout(() => el.classList.add('going'), won ? 6000 : 4500);
+    setTimeout(() => el.remove(), won ? 6800 : 5300);
   }
 
   private showRoll(r: Roll) {

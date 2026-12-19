@@ -1,5 +1,5 @@
 // Story challenges and dice, over the network against a local relay.
-import { GmSession, KidSession } from '../src/net/session';
+import { GmSession, KidSession, CHALLENGE_PRIZE } from '../src/net/session';
 import { Hero } from '../src/net/protocol';
 import { succeeds, checkTable, TableState } from '../src/game/challenge';
 
@@ -28,6 +28,7 @@ ok(aT!.challenge!.turn === evelyn.id, 'the first hero gets the spotlight');
 gm.spotlight(sam.id);
 ok(await until(() => aT?.challenge?.turn === sam.id), 'the GM moves the spotlight to Sam');
 
+const xpBefore = [...gm.party.values()].map(p => p.prog.xp), goldBefore = [...gm.party.values()].map(p => p.gold);
 let rolls = 0;
 while (!gm.table.challenge!.done && rolls < 10) {
   const who = gm.table.challenge!.turn!;
@@ -39,6 +40,13 @@ while (!gm.table.challenge!.done && rolls < 10) {
 const c = gm.table.challenge!;
 ok((c.done === 'won' && c.wins === 2) || (c.done === 'lost' && c.misses === 3), `the challenge ends properly (${c.done}: ${c.wins} wins, ${c.misses} misses)`);
 ok(await until(() => aT?.challenge?.done === c.done && aT.roll?.id === gm.table.roll!.id), 'kids see the final roll and the ending');
+{
+  const prize = c.done === 'won' ? CHALLENGE_PRIZE.won : CHALLENGE_PRIZE.lost;
+  const ps = [...gm.party.values()];
+  // (rolls themselves give a little XP too, so: at least the prize)
+  ok(ps.every((p, i) => p.prog.xp >= xpBefore[i] + prize.xp && p.gold === goldBefore[i] + prize.gold), `EVERY hero gets the prize (${c.done}: +${prize.xp} XP, +${prize.gold} gold)`);
+  ok(aT?.challenge?.prize?.xp === prize.xp, 'and the kids are told what it was (for the celebration)');
+}
 
 // A rejoining kid gets the challenge as it stands.
 let bT: TableState | null = null; b.on('table', (t: TableState) => bT = t);
@@ -48,6 +56,14 @@ ok(await until(() => bT?.challenge?.id === c.id, 15000), 'a kid who rejoins sees
 gm.endChallenge();
 const r = gm.roll(evelyn.id, 'wild', 2, 'lasso the Goblin King with a belt', 'try')!;
 ok(await until(() => aT?.roll?.id === r.id && aT.roll.kind === 'try' && aT.roll.what.includes('lasso') && !aT.challenge), 'a "try anything" roll reaches everyone');
+
+// The GM wraps the adventure up: "The End" on every screen, then a new adventure clears it.
+gm.beginAdventure();
+gm.endAdventure();
+ok(await until(() => !!aT?.finale && aT.finale.title === ''), 'End the adventure: every screen gets "The End"');
+ok(gm.status === 'gathering', '...and the table is no longer "playing"');
+gm.beginAdventure();
+ok(await until(() => !aT?.finale), 'beginning a new adventure takes "The End" away');
 
 a.leave(); b.leave(); gm.stop();
 await wait(200);

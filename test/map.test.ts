@@ -4,6 +4,7 @@ import { checkRoomCard } from '../src/game/cards';
 import { World, SimEvent, Input, snapshot } from '../src/game/sim';
 import { checkMap, blankMap, roomToMap, applyOn, RoomMap } from '../src/game/mapdef';
 import { makeChunk } from '../src/game/dungeon';
+import { CAMPAIGNS } from '../src/game/campaigns';
 
 let fails = 0;
 const ok = (c: any, m: string) => { console.log((c ? 'ok   ' : 'FAIL ') + m); if (!c) fails++; };
@@ -168,5 +169,26 @@ const room = (m: RoomMap) => buildRoom(checkRoomCard({ title: 'Test map', theme:
   ok(suggest(blankMap(10, 8), 'puzzle', 'dungeon', 1).ok === false, 'suggestions explain when there\'s no room for an idea');
 }
 
+
+// --- every chapter of the story has somewhere to be, and its hand-drawn rooms are sound
+for (const c of CAMPAIGNS) for (const ch of c.chapters) {
+  const rooms = ch.steps.filter(st => st.kind === 'room') as any[];
+  ok(rooms.length > 0 || ch.steps.some(st => st.kind === 'note' && /stay in/i.test(st.text)), `${c.title} / ${ch.title}: has a room to play (or stays in the last one)`);
+  for (const st of rooms) {
+    const card = checkRoomCard(JSON.parse(JSON.stringify(st.card)));
+    const room = buildRoom(card, 1);
+    if (!st.card.map) continue;
+    const m = st.card.map as RoomMap;
+    const said = m.things.filter(t => t.kind === 'npc' || t.kind === 'sign' || t.kind === 'story');
+    ok(said.length && said.every(t => (t.text || '').length > 5 && (t.text || '').length <= 200), `  ${card.title}: everyone has something to say (and it fits)`);
+    // can you walk from the start to everyone you can talk to, and to the way on?
+    const seen = new Set<number>(), q = [m.start.y * m.w + m.start.x]; seen.add(q[0]);
+    while (q.length) { const i = q.pop()!, x = i % m.w, y = (i / m.w) | 0;
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const j = (y + dy) * m.w + x + dx; if (!seen.has(j) && !solidAt(room, x + dx + 0.5, y + dy + 0.5)) { seen.add(j); q.push(j); } } }
+    const near = (x: number, y: number) => [[1, 0], [-1, 0], [0, 1], [0, -1], [0, 0]].some(([dx, dy]) => seen.has((y + dy) * m.w + x + dx));
+    for (const t of said) if (!near(t.x, t.y)) console.log('     cut off:', t.kind, t.x, t.y);
+    ok(said.every(t => near(t.x, t.y)) && (!m.exit || near(m.exit.x, m.exit.y)), `  ${card.title}: you can walk to everyone and to the way on`);
+  }
+}
 console.log(fails ? `${fails} FAILED` : 'all passed');
 process.exit(fails ? 1 : 0);
