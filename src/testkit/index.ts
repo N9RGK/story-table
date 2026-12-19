@@ -35,7 +35,7 @@ export function isRobotPage() { return ENABLED && cfg.bot !== null; }
 export function boot(a: TestApp): boolean {
   app = a;
   if (!ENABLED || !cfg.bot) return false;
-  if (cfg.bot === 'gm') startRobotGm(cfg); else startRobotKid(a, cfg);
+  if (cfg.bot === 'gm') startRobotGm(cfg); else { robotBanner(true); startRobotKid(a, cfg); }
   return true;
 }
 
@@ -50,6 +50,7 @@ export function startRobotGm(c: TestConfig) {
 export function startRobotKid2(target: Target) {
   if (!ENABLED || !app) return;
   cfg = { ...cfg, bot: 'kid', stats: true };
+  robotBanner(true);
   startTelemetry(true);
   startRobotKid(app, cfg, target);
 }
@@ -101,9 +102,35 @@ export function attachKid(session: KidSession, watch: boolean): { pilot?: Pilot;
   return cfg.bot === 'kid' && !watch ? { pilot: new Autopilot(), autoPick: true } : { autoPick: false };
 }
 
-/** A robot hero whose table closed goes looking for another one. */
-export function kidLeftTable() {
-  if (ENABLED && cfg.bot === 'kid' && app) setTimeout(() => startRobotKid(app!, cfg), 3000);
+/** A robot hero whose table closed goes looking for another one. But if a person pressed Leave, the page
+ *  stops being a robot for good: it's theirs again (it used to rejoin by itself, which looked like a bug). */
+export function kidLeftTable(userLeft = false) {
+  if (!ENABLED || cfg.bot !== 'kid' || !app) return;
+  if (userLeft) { stopRobot(); return; }
+  robotTimer = setTimeout(() => { if (cfg.bot === 'kid') startRobotKid(app!, cfg); }, 3000);
+}
+let robotTimer: ReturnType<typeof setTimeout> | undefined;
+
+/** This page stops being a robot hero (the Stop button, or Leave). */
+export function stopRobot() {
+  if (robotTimer) clearTimeout(robotTimer);
+  cfg = { ...cfg, bot: null };
+  try { sessionStorage.removeItem('st.robotHero'); } catch { /* fine */ }
+  if (location.search.includes('bot=')) history.replaceState(null, '', location.pathname);   // a reload won't start it again
+  robotBanner(false);
+}
+
+/** While a page is a robot hero, say so plainly, with a way out. */
+function robotBanner(on: boolean) {
+  document.getElementById('robot-banner')?.remove();
+  if (!on) return;
+  const bar = document.createElement('div');
+  bar.id = 'robot-banner';
+  bar.textContent = '🤖 This page is a robot hero, playing by itself. ';
+  const stop = document.createElement('button'); stop.className = 'tiny'; stop.textContent = 'Stop the robot';
+  stop.onclick = () => { stopRobot(); app?.lobbyScreen(); };
+  bar.append(stop);
+  document.body.append(bar);
 }
 
 /** The 🤖 button next to a table in the lobby (none when the testkit is left out). */
@@ -114,7 +141,10 @@ export function robotButton(target: () => Promise<Target | null> | Target, look:
   b.title = 'Turn this page into a robot hero that plays by itself (for testing)';
   if (look === 'side') { b.className = 'table-side'; b.append('🤖'); const s = document.createElement('small'); s.textContent = 'Robot'; b.append(s); }
   else { b.className = 'btn ghost'; b.textContent = '🤖 Robot'; }
-  b.onclick = async () => { const t = await target(); if (t) startRobotKid2(t); };
+  b.onclick = async () => {
+    if (!confirm('Turn THIS page into a robot hero that plays by itself? (For testing. Press Leave or "Stop the robot" to get your page back.)')) return;
+    const t = await target(); if (t) startRobotKid2(t);
+  };
   return [b];
 }
 

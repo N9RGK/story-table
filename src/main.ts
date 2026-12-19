@@ -311,13 +311,14 @@ function partyRow(party: PartyMember[]) {
 
 async function kidTable(hero: Hero, target: Target, watch = false) {
   const status = h('div', { class: 'status' }, watch ? 'Finding the table…' : 'Walking to the table…');
-  const toLobby = () => { lobbyScreen(); TK.kidLeftTable(); };
+  // userLeft: the person pressed Leave (or backed out): that always ends robot mode on this page.
+  const toLobby = (userLeft = false) => { TK.kidLeftTable(userLeft); lobbyScreen(); };
   const caption = h('div', { class: 'caption' });
   const party = h('div', {});
   const session = new KidSession(hero, undefined, watch);
   const test = TK.attachKid(session, watch);
   let left = false;
-  const leave = () => { left = true; session.leave(); toLobby(); };
+  const leave = () => { left = true; session.leave(); toLobby(true); };
 
   const meNow = () => session.party.find(p => p.id === hero.id);
   const openPick = () => {

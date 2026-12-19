@@ -185,6 +185,8 @@
   html.no-zoom, html.no-zoom body { touch-action: none; overscroll-behavior: none; }
   html.no-zoom button, html.no-zoom .modal, html.no-zoom .travel { touch-action: manipulation; }
   html.no-zoom .modal-box, html.no-zoom .tr-track { touch-action: pan-x pan-y; }
+  #robot-banner { position: fixed; left: 50%; bottom: 10px; transform: translateX(-50%); z-index: 40; background: #3a2f18; color: #ffe8a8;
+    border: 2px solid var(--gold); border-radius: 999px; padding: 6px 8px 6px 16px; font-size: 15px; display: flex; gap: 8px; align-items: center; }
   .paused-sign { position: absolute; inset: 0; z-index: 6; display: grid; place-content: center; text-align: center; gap: 6px;
     background: rgba(15,10,25,.45); pointer-events: none; }
   .paused-sign b { font-size: calc(64px * var(--ui-scale, 1)); color: #fff; text-shadow: 0 4px 0 rgba(0,0,0,.4); }

@@ -6,7 +6,7 @@ export const ENABLED = false;
 export function boot(_a: unknown) { return false; }
 export function attachGm(_s: GmSession): HTMLElement[] { return []; }
 export function attachKid(_s: KidSession, _watch: boolean): { pilot?: Pilot; autoPick: boolean } { return { autoPick: false }; }
-export function kidLeftTable() {}
+export function kidLeftTable(_userLeft = false) {}
 export function robotButton(_t: unknown, _look: 'side' | 'ghost'): HTMLElement[] { return []; }
 export function advancedPanel(): HTMLElement[] { return []; }
 export function isRobotPage() { return false; }
