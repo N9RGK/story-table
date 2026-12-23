@@ -96,6 +96,10 @@ Story Table follows the relay's rules in `julicher-games/docs/network-games.md` 
   is a secret only the GM has, saved with the table on the GM's device. Hosting again answers `game-live`, so
   the GM joins its old room and sends `Claim {key}`; the kid keeping it checks the key against the hash the GM
   gave out in `Welcome.tag` and hands the room back with `give`. Same code, nothing for anyone to type.
+- **The GM goes quiet** (a frozen or sleeping tab): the GM hosts with `quiet: 10000` and says "still here"
+  every 2 seconds from a worker clock, so a tab that's merely in the background keeps the room. If it truly
+  freezes, the relay moves the room to a kid (`owner`, `why:"quiet"`), kids see "waiting for the Game Master",
+  and when the GM wakes it sends `Claim` to the kid and gets the room back.
 - **Everyone drops at once:** the room closes, the ledger keeps its code for 3 minutes, the GM hosts again
   and gets the old code back; kids keep trying that code (`away` until then).
 - **The GM closes the table:** it sends `Closing` first, since the room no longer closes when its host leaves.

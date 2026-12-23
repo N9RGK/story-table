@@ -46,7 +46,11 @@ class Emitter {
 
 export interface TableInfo { tid: string; gm: string; heroes: number; status: 'gathering' | 'playing'; rules?: TableRules; closed?: boolean; }
 
-const HEARTBEAT_MS = 60_000;
+// The GM says "still here" every 2 seconds, from a worker clock (background tabs don't slow it down), and
+// asks the relay to move the room to a kid if the GM goes quiet for QUIET_MS (a frozen or sleeping tab):
+// the kids then see "waiting for the Game Master" instead of a stuck game, and the GM takes the room back
+// as soon as it wakes up.
+const HEARTBEAT_HZ = 0.5, QUIET_MS = 10_000;
 const sleep = (ms: number) => new Promise(r => setTimeout(r, ms));
 
 export function makeMeetpoint(url?: string) { return new Meetpoint({ app: APP, ver: PROTO_VER, url }); }
@@ -87,7 +91,7 @@ export class GmSession extends Emitter {
   caption = '';
   open = true;
   status: TableInfo['status'] = 'gathering';
-  private beat: any;
+  private beat?: Clock;
   private stopped = false;
   private relosting = false;
   scene: { card: RoomCard; seed: number } | null = null;
@@ -108,12 +112,13 @@ export class GmSession extends Emitter {
     this.wire(this.mp);
     await this.mp.connect();
     await this.hostRoom();
-    this.beat = setInterval(() => this.broadcast(Msg.Heartbeat), HEARTBEAT_MS);
+    this.beat = new Clock(HEARTBEAT_HZ, () => this.broadcast(Msg.Heartbeat));
+    this.beat.start();
   }
 
   /** Opens the table's room, or takes back the one the kids kept while we were gone. */
   private async hostRoom() {
-    const o = { name: this.opts.table, max: this.opts.max + 1 + MAX_WATCHERS, public: this.opts.public, info: this.info() };
+    const o = { name: this.opts.table, max: this.opts.max + 1 + MAX_WATCHERS, public: this.opts.public, info: this.info(), quiet: QUIET_MS };
     let code: string;
     try {
       code = (await this.mp.hostRoom({ ...o, game: { id: this.tid, key: this.key } })).code;
@@ -140,11 +145,27 @@ export class GmSession extends Emitter {
     try { if (!this.mp.isHost) await mine; } finally { clearInterval(again); }
     return w.code || join;
   }
+  /** Still in our room but not its host any more: show our key to whoever has it until it's ours again. */
+  private taking = false;
+  private async takeBack() {
+    if (this.taking) return;
+    this.taking = true;
+    this.emit('reconnecting');
+    try {
+      for (let i = 0; i < 40 && !this.stopped && this.mp.you >= 0 && !this.mp.isHost; i++) {
+        this.mp.send(this.mp.host, encode(Msg.Claim, { key: this.key }));
+        await sleep(1500);
+      }
+    } finally { this.taking = false; }
+    if (this.mp.isHost) { this.mp.setInfo(this.info()); this.emit('hosted', this.code); }
+  }
 
   private wire(mp: Meetpoint) {
     const cur = () => mp === this.mp;      // ignore late events from a connection we've replaced
     mp.on('data', (from: number, bytes: Uint8Array) => cur() && this.onData(from, bytes));
     mp.on('leave', (m: any) => cur() && this.onLeave(m.id));
+    // We went quiet (a sleeping tab) and the relay moved the room to a kid: we're still in it, so ask for it back.
+    mp.on('owner', (m: any) => { if (cur() && m.id !== mp.you && !this.stopped) this.takeBack(); });
     mp.on('closed', () => cur() && this.lost());
     mp.on('disconnected', () => cur() && this.lost());
     mp.report = () => ({ ...readStats(), build: PROTO_VER, rc: this.reconnects });
@@ -819,7 +840,7 @@ export class GmSession extends Emitter {
   stop() {
     this.stopped = true;
     this.broadcast(Msg.Closing);                 // otherwise the relay would hand the room to a kid to keep for us
-    clearInterval(this.beat);
+    this.beat?.stop();
     if (this.travelTimer) clearTimeout(this.travelTimer);
     this.clock.stop();
     this.mp.leave();
@@ -881,7 +902,7 @@ export class KidSession extends Emitter {
   private gmTag = '';
   private waitingForGm = false;
   private onOwner(m: { id: number; why: string }) {
-    if (m.why === 'left' && !this.waitingForGm) { this.waitingForGm = true; this.emit('reconnecting'); }
+    if ((m.why === 'left' || m.why === 'quiet') && !this.waitingForGm) { this.waitingForGm = true; this.emit('reconnecting'); }
     // A new host: say hello to it. If it's the GM, it welcomes us back with the whole table; if it's a
     // kid keeping the room, it ignores us.
     if (!this.mp.isHost) setTimeout(() => this.hello(), 100 + Math.random() * 400);

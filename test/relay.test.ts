@@ -48,6 +48,21 @@ await until(() => !gm.mp.isHost); await wait(300);
 ok(await until(() => gm.mp.isHost && gm.code === code, 20000), 'everyone dropped: the GM hosts again and gets the same code back');
 ok(await until(() => [...gm.party.values()].filter(p => p.online).length === 2, 20000), 'the kids find it with the code they had');
 
+// --- The GM goes quiet (a sleeping tab) while kids are playing: the relay moves the room to a kid, the kids
+//     wait, and the GM takes it back when it wakes.
+{
+  let quietSeen = 0; a.mp.on('owner', (m: any) => { if (m.why === 'quiet') quietSeen++; });
+  const kidInput = setInterval(() => { a.sendInput({ mx: Math.random() * 0.1, my: 0, a: [0, 0, 0, 0, 0, 0], e: [0, 0] } as any); b.sendInput({ mx: 0, my: Math.random() * 0.1, a: [0, 0, 0, 0, 0, 0], e: [0, 0] } as any); }, 300);
+  (gm as any).beat.stop(); (gm as any).clock.stop();             // the GM's tab falls asleep (frozen: nothing at all is sent)
+  clearInterval((gm.mp as any).pinger); clearInterval((gm.mp as any).reporter);
+  ok(await until(() => quietSeen > 0, 20000), 'the GM went quiet: the relay hands the room to a kid');
+  (gm as any).beat.start(); (gm as any).clock.start();           // ...and wakes up
+  ok(await until(() => gm.mp.isHost && gm.code === code, 15000), 'the GM wakes up and takes the room back, same code');
+  await wait(1500);
+  ok(gm.mp.isHost && [...gm.party.values()].filter(p => p.online).length === 2, 'and stays its host, with both kids seated');
+  clearInterval(kidInput);
+}
+
 // --- "Let new heroes join" off: new heroes are turned away, heroes already here can always come back.
 gm.setOpen(false);
 const c = kidOf('new000000003', 'Newt');

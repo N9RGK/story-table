@@ -104,8 +104,8 @@ export class Meetpoint {
   list(): Promise<RoomListing[]> { return this.request({ t: 'list' }, ['rooms']).then(m => m.rooms || []); }
   /** Opens a room. `game` names it in the relay's ledger, so after everyone drops it gets its old code back
    *  (error game-live, with `room` and `join`, if it still has a live room: join that instead). */
-  hostRoom(o: { name: string; max?: number; public?: boolean; info?: any; game?: { id: string; key: string } }) {
-    return this.request({ t: 'host', name: o.name, max: o.max ?? 8, public: o.public ?? true, info: o.info ?? {}, ...(o.game ? { game: o.game } : {}) }, ['hosted']);
+  hostRoom(o: { name: string; max?: number; public?: boolean; info?: any; game?: { id: string; key: string }; quiet?: number }) {
+    return this.request({ t: 'host', name: o.name, max: o.max ?? 8, public: o.public ?? true, info: o.info ?? {}, ...(o.game ? { game: o.game } : {}), ...(o.quiet ? { quiet: o.quiet } : {}) }, ['hosted']);
   }
   get isHost() { return this.you >= 0 && this.you === this.host; }
   join(o: { room?: string; code?: string; name: string }) { return this.request({ t: 'join', ...o }, ['welcome']); }
