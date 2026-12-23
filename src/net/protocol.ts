@@ -4,7 +4,7 @@
 export const APP = 'story-table';
 /** Relay protocol version. 'dev' keeps test rooms away from real players; bump on any message change. */
 export const PROTO_VER: string = (globalThis as any).__STORY_TABLE_VER__ ?? 'dev';
-export const HELLO_V = 12;
+export const HELLO_V = 13;
 /** How many people can watch a table without playing (they don't count as heroes). */
 export const MAX_WATCHERS = 6;
 
@@ -27,6 +27,8 @@ export const enum Msg {
   Gift = 16,      // kid -> GM    { bag? | slot?, to }  give an item to a friend
   Moment = 17,    // GM -> all    { k: 'levelup' | 'loot' | 'gift' | 'use', ... }  big moments to celebrate on every screen
   Use = 18,       // kid -> GM    { pocket }  eat or hold up a pocket item
+  Claim = 24,     // GM -> host   { key }     the GM is back: the player keeping the room hands it over (give)
+  Closing = 25,   // GM -> all    {}          the GM closed the table (the room no longer closes when its host leaves)
   Rename = 19,    // kid -> GM    { name }    change my hero's (or my watcher) name
                   // GM -> all    { gm }      the Game Master changed their name
   Pause = 20,     // kid -> GM    { on }      ask to pause / keep playing
@@ -120,4 +122,15 @@ export function newId(): string {
   const a = new Uint8Array(9);
   crypto.getRandomValues(a);
   return Array.from(a, b => (b % 36).toString(36)).join('');
+}
+
+/** A secret for the relay's ledger (letters, digits, - and _). */
+export function newKey(): string {
+  const b = new Uint8Array(18); crypto.getRandomValues(b);
+  return btoa(String.fromCharCode(...b)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+/** The GM's key, hashed: kids hold this to check a GM coming back, without knowing the key. */
+export async function keyTag(key: string): Promise<string> {
+  const d = await crypto.subtle.digest('SHA-256', new TextEncoder().encode('story-table:' + key));
+  return [...new Uint8Array(d)].map(x => x.toString(16).padStart(2, '0')).join('').slice(0, 32);
 }

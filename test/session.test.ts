@@ -43,12 +43,13 @@ ok(await until(() => rejoined && gm.party.get(evelyn.id)?.online === true), 'Eve
 ok(gm.party.size === 2, 'still 2 heroes, no duplicate');
 ok(a.caption.includes('wobbly'), 'rejoining kid got the current caption');
 
-// The GM's connection drops: the GM re-hosts and the kids find the table again by its table id.
+// The GM's connection drops: a kid keeps the room, the GM comes back into it (same code).
 const oldCode = gm.code;
 let aBack = false, bBack = false; a.on('rejoined', () => aBack = true); b.on('rejoined', () => bBack = true);
 (gm.mp as any).ws.close();
-ok(await until(() => gm.code !== oldCode, 10000), `GM reopened the table (new code ${gm.code})`);
-ok(await until(() => aBack && bBack, 20000), 'both kids found the reopened table and rejoined');
+await until(() => !gm.mp.isHost, 3000);
+ok(await until(() => gm.mp.isHost && gm.code === oldCode, 15000), `GM is back at the table, same code (${gm.code})`);
+ok(await until(() => aBack && bBack, 20000), 'both kids are welcomed back');
 ok(await until(() => [...gm.party.values()].every(p => p.online) && a.party.length === 2), 'party whole again');
 gm.say('The bridge holds. Mostly.');
 ok(await until(() => b.caption.includes('Mostly')), 'captions flow after the GM reconnect');

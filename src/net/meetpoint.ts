@@ -1,5 +1,7 @@
 // Meetpoint relay client (games.julicher.net). See julicher-games/docs/network-games.md.
 // Typed port of examples/meetpoint-demo/meetpoint.js, with timeouts on requests.
+// The room's host can change (the relay hands it on when the host leaves, or the host gives it away), so
+// `host` follows it: send what's meant for the host to `host`, never to 0.
 
 export interface RoomListing {
   room: string; code?: string; name: string; players: number; max: number; info: any; age: number;
@@ -11,8 +13,14 @@ export class Meetpoint {
   private ws?: WebSocket;
   private handlers: Record<string, Handler[]> = {};
   private waiting: { types: string[]; resolve: (m: any) => void; reject: (e: any) => void; timer: any }[] = [];
-  you = -1;                                   // our peer id in a room (0 = host), -1 = none
+  you = -1;                                   // our peer id in a room, -1 = none
+  host = -1;                                  // the room's host (owner) right now
   peers = new Map<number, string>();
+  rtt = 0;                                    // round trip to the relay, ms (from timed pings)
+  /** Extra telemetry for each report (set by the game): see telemetry.ts and the docs. */
+  report?: () => Record<string, unknown>;
+  private pinger: any;
+  private reporter: any;
 
   constructor(opts: { app: string; ver: string; url?: string }) {
     let url = opts.url;
@@ -34,10 +42,17 @@ export class Meetpoint {
       const ws = this.ws = new WebSocket(this.url);
       ws.binaryType = 'arraybuffer';
       const t = setTimeout(() => { reject(new Error('could not reach the relay')); try { ws.close(); } catch {} }, timeoutMs);
-      ws.onopen = () => { clearTimeout(t); resolve(this); };
+      ws.onopen = () => {
+        clearTimeout(t);
+        // Timed pings (the relay echoes ts) for the round trip; telemetry every 10 s while in a room.
+        this.pinger = setInterval(() => this.ctl({ t: 'ping', ts: performance.now() }), 5000);
+        this.reporter = setInterval(() => this.telemetry(), 10_000);
+        resolve(this);
+      };
       ws.onerror = () => { clearTimeout(t); reject(new Error('could not reach the relay')); };
       ws.onclose = () => {
-        this.you = -1; this.peers.clear();
+        clearInterval(this.pinger); clearInterval(this.reporter);
+        this.you = -1; this.host = -1; this.peers.clear();
         for (const w of this.waiting.splice(0)) { clearTimeout(w.timer); w.reject(new Error('disconnected')); }
         this.emit('disconnected');
       };
@@ -51,16 +66,18 @@ export class Meetpoint {
   }
 
   private control(m: any) {
-    if (m.t === 'hosted') { this.you = 0; this.peers = new Map([[0, '(you)']]); }
-    if (m.t === 'welcome') { this.you = m.you; this.peers = new Map((m.peers || []).map((p: any) => [p.id, p.name])); }
+    if (m.t === 'pong') { if (typeof m.ts === 'number') { const r = Math.max(0.1, performance.now() - m.ts); this.rtt = this.rtt ? this.rtt * 0.7 + r * 0.3 : r; } return; }
+    if (m.t === 'hosted') { this.you = m.you ?? 0; this.host = this.you; this.peers = new Map([[this.you, '(you)']]); }
+    if (m.t === 'welcome') { this.you = m.you; this.host = Number.isInteger(m.host) ? m.host : 0; this.peers = new Map((m.peers || []).map((p: any) => [p.id, p.name])); }
     if (m.t === 'join') this.peers.set(m.id, m.name);
     if (m.t === 'leave') this.peers.delete(m.id);
-    if (m.t === 'closed') { this.you = -1; this.peers.clear(); }
+    if (m.t === 'owner' && Number.isInteger(m.id)) this.host = m.id;
+    if (m.t === 'closed') { this.you = -1; this.host = -1; this.peers.clear(); }
     const i = this.waiting.findIndex(x => x.types.includes(m.t));
     if (i >= 0) {
       const w = this.waiting.splice(i, 1)[0];
       clearTimeout(w.timer);
-      if (m.t === 'error') w.reject(Object.assign(new Error(m.code), { code: m.code })); else w.resolve(m);
+      if (m.t === 'error') w.reject(Object.assign(new Error(m.code), m)); else w.resolve(m);
       return;
     }
     this.emit(m.t, m);
@@ -85,15 +102,26 @@ export class Meetpoint {
   }
 
   list(): Promise<RoomListing[]> { return this.request({ t: 'list' }, ['rooms']).then(m => m.rooms || []); }
-  host(o: { name: string; max?: number; public?: boolean; info?: any }) {
-    return this.request({ t: 'host', name: o.name, max: o.max ?? 8, public: o.public ?? true, info: o.info ?? {} }, ['hosted']);
+  /** Opens a room. `game` names it in the relay's ledger, so after everyone drops it gets its old code back
+   *  (error game-live, with `room` and `join`, if it still has a live room: join that instead). */
+  hostRoom(o: { name: string; max?: number; public?: boolean; info?: any; game?: { id: string; key: string } }) {
+    return this.request({ t: 'host', name: o.name, max: o.max ?? 8, public: o.public ?? true, info: o.info ?? {}, ...(o.game ? { game: o.game } : {}) }, ['hosted']);
   }
+  get isHost() { return this.you >= 0 && this.you === this.host; }
   join(o: { room?: string; code?: string; name: string }) { return this.request({ t: 'join', ...o }, ['welcome']); }
   private ctl(m: any) { if (this.connected) this.ws!.send(JSON.stringify(m)); }
   leave() { this.ctl({ t: 'leave' }); this.you = -1; this.peers.clear(); }
   setInfo(info: any) { this.ctl({ t: 'info', info }); }
   lock(locked = true) { this.ctl({ t: 'lock', locked }); }
   kick(id: number) { this.ctl({ t: 'kick', id }); }
+  /** Hands the room to another player (host only). */
+  give(id: number) { this.ctl({ t: 'give', id }); }
+  private telemetry() {
+    if (this.you < 0) return;
+    const extra = this.report?.() || {};
+    const nav = (globalThis as any).navigator;
+    this.ctl({ t: 'tm', rtt: Math.round(this.rtt), q: this.ws?.bufferedAmount ?? 0, host: this.isHost, plat: String(nav?.platform || nav?.userAgentData?.platform || '').slice(0, 32), ...extra });
+  }
 
   /** to: peer id, or 255 for everyone else in the room. */
   send(to: number, body: Uint8Array) {

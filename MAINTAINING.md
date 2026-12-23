@@ -70,7 +70,7 @@ through a relay, on each push and pull request.
 
 ## The relay protocol version (important)
 
-(Now at 11: dragon form, flying and sky islands; 10 rivers, desert and mountain; 9 hand-made maps.)
+(Now at 13: the relay's host handover and ledger; 12 quests in the dungeon; 11 dragon form, flying and sky islands; 10 rivers, desert and mountain; 9 hand-made maps.)
 
 
 Kids and the GM only meet in the relay if they use the same `ver`. Bump `storyTable.protocol` (1 → 2) when an
@@ -84,6 +84,28 @@ old kid build and a new GM build could disagree, which in practice means any cha
 
 Art, sound, menus and GM-only screens don't need a bump. When in doubt, bump: the only cost is that
 everyone needs to reload the page. Add each new number to `network.versions` (the release script does).
+
+## Staying together on the relay
+
+Story Table follows the relay's rules in `julicher-games/docs/network-games.md` (section 3):
+
+- **The host can change.** Nothing assumes the GM is peer 0: `Meetpoint.host` follows the room's owner
+  (`hosted`, `welcome.host`, `owner`), and kids send what's for the GM to it.
+- **The GM drops or reloads:** the relay hands the room to a kid, who just keeps it (kids see "waiting for the
+  Game Master"). The GM's session names the table in the relay's ledger (`game: {id: table id, key}`); the key
+  is a secret only the GM has, saved with the table on the GM's device. Hosting again answers `game-live`, so
+  the GM joins its old room and sends `Claim {key}`; the kid keeping it checks the key against the hash the GM
+  gave out in `Welcome.tag` and hands the room back with `give`. Same code, nothing for anyone to type.
+- **Everyone drops at once:** the room closes, the ledger keeps its code for 3 minutes, the GM hosts again
+  and gets the old code back; kids keep trying that code (`away` until then).
+- **The GM closes the table:** it sends `Closing` first, since the room no longer closes when its host leaves.
+- **"Let new heroes join" off** is kept by the GM (it answers new heroes with `Reject closed`), not with the
+  relay's `lock`, which would also stop a dropped kid (or the GM) getting back in.
+- **Telemetry:** every 10 seconds each page sends `tm` with its round trip (timed `ping`s), bytes waiting,
+  game step and drawing times (p50/p95), frames a second, reconnects, whether it hosts, and the build. The relay
+  also sends the host `perf` scores; Story Table ignores them, since the GM has to host.
+
+`test/relay.test.ts` checks all of this against a local relay.
 
 ## Map uploads (the Map Maker's ⬆ Upload button)
 
@@ -117,6 +139,7 @@ if the list becomes public beyond family, add a way to hide entries.
 
 - One table holds the GM plus up to 8 heroes (the relay allows 32; the GM screen offers 2 to 8).
 - The relay closes a room 10 minutes after its last message; the GM sends a heartbeat every minute.
+- If every player drops at once, the relay keeps the table's code for 3 minutes (the ledger).
 - If the GM's page reloads, the table closes and the GM must re-open it; kids rejoin with their heroes
   (heroes, levels, gear and gold live on each kid's own computer). Dungeon progress is not saved yet.
 - Voice is the browser's built-in speech. It needs a click on the page first (browsers require it).

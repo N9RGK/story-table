@@ -157,7 +157,7 @@ function lobbyScreen() {
       h('button', { class: 'table-row', onclick: () => heroPicker(target) },
         h('span', { class: 'table-name' }, r.name),
         h('span', { class: 'table-meta' },
-          `GM ${info.gm || '?'} · ${heroes} hero${heroes === 1 ? '' : 'es'} · ${info.status === 'playing' ? 'adventuring' : 'gathering'}`)),
+          `GM ${info.gm || '?'} · ${heroes} hero${heroes === 1 ? '' : 'es'} · ${info.status === 'playing' ? 'adventuring' : 'gathering'}${info.closed ? ' · 🔒 no new heroes' : ''}`)),
       h('button', { class: 'table-side', title: 'Watch without playing', onclick: () => watchTable(target) }, '👀', h('small', {}, 'Watch')),
       ...TK.robotButton(() => target, 'side'));
   };
@@ -478,7 +478,7 @@ async function kidTable(hero: Hero, target: Target, watch = false) {
     }
   });
   session.on('caption', (t: string) => { showCaption(t); if (t) { sfx('pop', 0.5); speak(t, Pri.Important); } });
-  session.on('reconnecting', () => { status.textContent = 'Lost the table, finding it again…'; status.className = 'status warn'; });
+  session.on('reconnecting', () => { status.textContent = 'Lost the Game Master for a moment… waiting for them to come back'; status.className = 'status warn'; });
   session.on('rejoined', () => { status.textContent = `${watch ? '👀 Watching' : 'At'} ${session.table} with GM ${session.gm}`; status.className = 'status'; });
   session.on('gm', (g: string) => { status.textContent = `${watch ? '👀 Watching' : 'At'} ${session.table} with GM ${g}`; toast(`🏷️ Your Game Master is now ${g}`); });
   session.on('gone', () => { toast('The table has closed.'); toLobby(); });

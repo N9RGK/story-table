@@ -1,12 +1,18 @@
-// The table's network sessions. The GM is the room's host (peer 0) and the source of truth;
+// The table's network sessions. The GM is the room's host and the source of truth;
 // kids send a Hello with their hero and show what the GM sends back.
 //
-// Stability measures (the relay has no reconnects and drops rooms when the host goes):
+// Staying together (julicher-games/docs/network-games.md, section 3):
 // - Heroes are keyed by a hero id, not by peer id, so a kid who drops and rejoins gets their seat back.
 // - The GM accepts a Hello from any peer, so it doesn't matter whether the relay's "join" or the
 //   kid's Hello arrives first.
-// - The room's info carries a table id. If the GM's connection drops, the GM re-hosts with the same
-//   table id and the kids find it again in the room list and rejoin automatically.
+// - The room's host can change, so everyone sends what's for the GM to the room's current host.
+// - The GM names the table in the relay's ledger (game id = table id, key = a secret only the GM has).
+//   If the GM drops, the relay hands the room to a kid, who keeps it: the GM comes back by joining it
+//   and sending its key (Claim); the kid checks it against the hash the GM gave out and hands the room
+//   back (give). If everyone drops at once, the GM hosts again and the ledger gives it its old join code,
+//   so the kids' rejoin by code just works. Nobody ever has to type a new code.
+// - "Let new heroes join" is kept by the GM (it turns new heroes away), not with the relay's lock, which
+//   would also stop a dropped kid, or the GM, getting back in.
 // - The GM sends a heartbeat so a quiet story moment never lets the relay close the room as idle.
 
 import { SIM_KINDS } from '../game/sim';
@@ -14,6 +20,7 @@ import type { SimKind } from '../game/sim';
 import { goalSpots, guessIcon, checkMarks, QUEST_PRIZE, MAX_QUESTS, MAX_GOALS, GOAL_KINDS } from '../game/quest';
 import type { Quest, Goal, GoalKind, QuestMark } from '../game/quest';
 import { Meetpoint } from './meetpoint';
+import { readStats, simTime } from './telemetry';
 import { Clock } from './clock';
 import { RoomCard, checkRoomCard } from '../game/cards';
 import { Room, buildRoom, solidAt } from '../game/room';
@@ -26,7 +33,7 @@ import {
 import { KIND_PERKS } from '../game/sim';
 import { World, PACES, PaceName, TICK_HZ, SimEvent, snapshot, checkSnapshot, checkEvent, Input, EMOTES } from '../game/sim';
 import {
-  APP, PROTO_VER, HELLO_V, MAX_WATCHERS, Msg, Hero, PartyMember, encode, decode, checkHero, checkParty, cleanText, cleanName, newId, TableRules, checkRules,
+  APP, PROTO_VER, HELLO_V, MAX_WATCHERS, Msg, Hero, PartyMember, encode, decode, checkHero, checkParty, cleanText, cleanName, newId, newKey, keyTag, TableRules, checkRules,
 } from './protocol';
 
 type Fn = (...a: any[]) => void;
@@ -37,7 +44,7 @@ class Emitter {
   protected emit(t: string, ...a: any[]) { for (const f of this.h[t] || []) f(...a); }
 }
 
-export interface TableInfo { tid: string; gm: string; heroes: number; status: 'gathering' | 'playing'; rules?: TableRules; }
+export interface TableInfo { tid: string; gm: string; heroes: number; status: 'gathering' | 'playing'; rules?: TableRules; closed?: boolean; }
 
 const HEARTBEAT_MS = 60_000;
 const sleep = (ms: number) => new Promise(r => setTimeout(r, ms));
@@ -57,7 +64,7 @@ export interface TravelInfo {
 }
 
 export interface SavedTable {
-  v: 1; at: number; tid: string;
+  v: 1; at: number; tid: string; key?: string;
   opts: { table: string; gm: string; max: number; public: boolean; shared?: boolean; rules?: TableRules };
   party: PartyMember[]; rules: TableRules; open: boolean; status: TableInfo['status']; caption: string; table: TableState;
   scene: { card: RoomCard; seed: number } | null; dungeon: { plan: DungeonPlan; index: number } | null;
@@ -72,6 +79,9 @@ export const CHALLENGE_PRIZE = { won: { xp: 20, gold: 5 }, lost: { xp: 5, gold: 
 export class GmSession extends Emitter {
   mp: Meetpoint;
   tid = newId();
+  /** The table's secret for the relay's ledger; kids only get its hash (tag). */
+  key = newKey();
+  private tag = '';
   code = '';
   party = new Map<string, PartyMember>();     // hero id -> member
   caption = '';
@@ -94,17 +104,41 @@ export class GmSession extends Emitter {
   }
 
   async start() {
+    this.tag = await keyTag(this.key);
     this.wire(this.mp);
     await this.mp.connect();
     await this.hostRoom();
     this.beat = setInterval(() => this.broadcast(Msg.Heartbeat), HEARTBEAT_MS);
   }
 
+  /** Opens the table's room, or takes back the one the kids kept while we were gone. */
   private async hostRoom() {
-    const h = await this.mp.host({ name: this.opts.table, max: this.opts.max + 1 + MAX_WATCHERS, public: this.opts.public, info: this.info() });
-    this.code = h.code;
-    if (!this.open) this.mp.lock(true);
+    const o = { name: this.opts.table, max: this.opts.max + 1 + MAX_WATCHERS, public: this.opts.public, info: this.info() };
+    let code: string;
+    try {
+      code = (await this.mp.hostRoom({ ...o, game: { id: this.tid, key: this.key } })).code;
+    } catch (e: any) {
+      if (e?.code === 'game-live' && typeof e.room === 'string') code = await this.reclaim(e.room, e.join);
+      else if (e?.code === 'taken') code = (await this.mp.hostRoom(o)).code;    // (only if the ledger mixed us up)
+      else throw e;
+    }
+    this.code = code;
+    this.mp.setInfo(this.info());
     this.emit('hosted', this.code);
+  }
+  /** Our room is still open (a kid is keeping it): join it, show our key, and wait to be given it. */
+  private async reclaim(room: string, join: string): Promise<string> {
+    const w = await this.mp.join({ room, name: this.opts.gm.slice(0, 16) || 'GM' });
+    const mine = new Promise<void>((resolve, reject) => {
+      const t = setTimeout(() => { this.mp.off('owner', on); reject(new Error('not given the room')); }, 8000);
+      const on = (m: any) => { if (m.id === this.mp.you) { clearTimeout(t); this.mp.off('owner', on); resolve(); } };
+      this.mp.on('owner', on);
+    });
+    const ask = () => this.mp.send(this.mp.host, encode(Msg.Claim, { key: this.key }));
+    ask();
+    const again = setInterval(ask, 1500);                                   // the keeper may change as kids come and go
+    try { if (!this.mp.isHost) await mine; } finally { clearInterval(again); }
+    return w.code || join;
   }
 
   private wire(mp: Meetpoint) {
@@ -113,19 +147,21 @@ export class GmSession extends Emitter {
     mp.on('leave', (m: any) => cur() && this.onLeave(m.id));
     mp.on('closed', () => cur() && this.lost());
     mp.on('disconnected', () => cur() && this.lost());
+    mp.report = () => ({ ...readStats(), build: PROTO_VER, rc: this.reconnects });
   }
+  private reconnects = 0;
 
   private info(): TableInfo {
-    return { tid: this.tid, gm: this.opts.gm.slice(0, 16), heroes: [...this.party.values()].filter(m => m.online).length, status: this.status, rules: this.rules };
+    return { tid: this.tid, gm: this.opts.gm.slice(0, 16), heroes: [...this.party.values()].filter(m => m.online).length, status: this.status, rules: this.rules, ...(this.open ? {} : { closed: true }) };
   }
 
   private onData(from: number, bytes: Uint8Array) {
     const m = decode(bytes);
-    if (!m || from === 0) return;
+    if (!m || from === this.mp.you) return;
     if (m.type === Msg.Hello) {
       if (m.body.v !== HELLO_V) return this.mp.send(from, encode(Msg.Reject, { why: 'version' }));
       const welcome = () => this.mp.send(from, encode(Msg.Welcome, { v: HELLO_V, table: this.opts.table, gm: this.opts.gm,
-        scene: { caption: this.caption, room: this.scene, table: this.table }, rules: this.rules }));
+        scene: { caption: this.caption, room: this.scene, table: this.table }, rules: this.rules, tag: this.tag }));
       if (m.body.watch !== undefined) {                     // someone watching: sees everything, plays nothing
         if (!this.watchers.has(from) && this.watchers.size >= MAX_WATCHERS) return this.mp.send(from, encode(Msg.Reject, { why: 'full' }));
         this.watchers.set(from, cleanText(m.body.watch, 16) || 'Someone');
@@ -140,6 +176,7 @@ export class GmSession extends Emitter {
       if (!this.rules.classes.includes(hero.cls) || !this.rules.kinds.includes(hero.kind || 'human'))
         return this.mp.send(from, encode(Msg.Reject, { why: 'not-allowed', rules: this.rules }));
       const old = this.party.get(hero.id);
+      if (!old && !this.open) return this.mp.send(from, encode(Msg.Reject, { why: 'closed' }));     // heroes already here can always come back
       if (!old && [...this.party.values()].filter(p => p.online).length >= this.opts.max) return this.mp.send(from, encode(Msg.Reject, { why: 'full' }));
       if (old && old.online && old.peer !== from) this.mp.kick(old.peer);     // same hero on a new connection
       // Drop any other hero this peer had claimed.
@@ -534,7 +571,7 @@ export class GmSession extends Emitter {
   saveState(): SavedTable {
     if (this.world) for (const h of this.world.heroes.values()) { const p = this.party.get(h.id); if (p) p.gold = h.gold; }
     return {
-      v: 1, at: Date.now(), opts: { table: this.opts.table, gm: this.opts.gm, max: this.opts.max, public: this.opts.public, shared: this.opts.shared, rules: this.rules }, tid: this.tid,
+      v: 1, at: Date.now(), opts: { table: this.opts.table, gm: this.opts.gm, max: this.opts.max, public: this.opts.public, shared: this.opts.shared, rules: this.rules }, tid: this.tid, key: this.key,
       party: [...this.party.values()].map(p => ({ ...p, online: false, peer: -1 })),
       rules: this.rules, open: this.open, status: this.status, caption: this.caption, table: this.table,
       scene: this.scene, dungeon: this.dungeon, pace: this.pace,
@@ -544,6 +581,7 @@ export class GmSession extends Emitter {
    *  progress, same quest, same dungeon. Call before start(); the room restarts fresh once hosted. */
   resume(s: SavedTable) {
     this.tid = s.tid;
+    if (typeof s.key === 'string' && /^[A-Za-z0-9_-]{8,64}$/.test(s.key)) this.key = s.key;
     if (s.pace && s.pace in PACES) this.pace = s.pace;
     for (const p of s.party) { const c = checkParty({ heroes: [{ ...p, peer: 0 }] })?.[0]; if (c) this.party.set(c.id, { ...c, online: false, peer: -1 }); }
     this.rules = checkRules(s.rules); this.open = s.open !== false; this.status = s.status === 'playing' ? 'playing' : 'gathering';
@@ -698,7 +736,9 @@ export class GmSession extends Emitter {
     if (!this.world) return;
     // Paused, or the breather between rooms: the room holds still, but everyone still hears from us now and then.
     if (this.paused || this.travel) { if (++this.holdTicks % 4 === 0) this.sendState(); return; }
+    const t0 = performance.now();
     const events = this.world.step();
+    simTime(performance.now() - t0);
     if (events.length) {
       this.broadcast(Msg.Event, { e: events });                  // one message per tick, however busy
       for (const e of events) this.emit('event', e);
@@ -727,7 +767,7 @@ export class GmSession extends Emitter {
     this.broadcast(Msg.Rename, { gm: n });
   }
 
-  setOpen(open: boolean) { this.open = open; this.mp.lock(!open); }
+  setOpen(open: boolean) { this.open = open; this.mp.setInfo(this.info()); }
 
   /** Wraps the whole adventure up: ends whatever is playing, and shows "The End" on every screen, with
    *  what each hero got. Begin the adventure again to carry on another time (heroes keep everything). */
@@ -754,7 +794,7 @@ export class GmSession extends Emitter {
     this.changed();
   }
 
-  /** Connection or room lost: keep the party, open a new room with the same table id. */
+  /** Connection or room lost: keep the party, and get the room back (the same code: see the top of this file). */
   private async lost() {
     if (this.stopped || this.relosting) return;
     this.relosting = true;
@@ -768,6 +808,7 @@ export class GmSession extends Emitter {
         this.wire(this.mp);
         await this.mp.connect();
         await this.hostRoom();
+        this.reconnects++;
         this.relosting = false;
         this.changed();
         return;   // kids get the scene again in their Welcome
@@ -777,6 +818,7 @@ export class GmSession extends Emitter {
 
   stop() {
     this.stopped = true;
+    this.broadcast(Msg.Closing);                 // otherwise the relay would hand the room to a kid to keep for us
     clearInterval(this.beat);
     if (this.travelTimer) clearTimeout(this.travelTimer);
     this.clock.stop();
@@ -817,12 +859,37 @@ export class KidSession extends Emitter {
 
   private wire(mp: Meetpoint) {
     const cur = () => mp === this.mp;      // ignore late events from a connection we've replaced
-    mp.on('data', (from: number, bytes: Uint8Array) => { if (cur() && from === 0) this.onData(bytes); });
+    mp.on('data', (from: number, bytes: Uint8Array) => {
+      if (!cur()) return;
+      if (from === mp.host) this.onData(bytes);
+      else if (mp.isHost) this.keeping(from, bytes);                   // we're keeping the room for the GM
+    });
+    mp.on('owner', (m: any) => cur() && this.onOwner(m));
     mp.on('closed', (m: any) => {
       if (!cur()) return;
       if (m.why === 'kicked') { this.stopped = true; this.emit('kicked'); } else this.lost();
     });
     mp.on('disconnected', () => cur() && this.lost());
+    mp.report = () => ({ ...readStats(), build: PROTO_VER, rc: this.reconnects });
+  }
+  private reconnects = 0;
+  /** What's meant for the GM goes to whoever hosts the room now. */
+  private toGm(body: Uint8Array) { if (this.mp.host >= 0) this.mp.send(this.mp.host, body); }
+
+  // ---- The GM dropped: the relay gave the room to one of us, who keeps it until the GM is back.
+  private gmTag = '';
+  private waitingForGm = false;
+  private onOwner(m: { id: number; why: string }) {
+    if (m.why === 'left' && !this.waitingForGm) { this.waitingForGm = true; this.emit('reconnecting'); }
+    // A new host: say hello to it. If it's the GM, it welcomes us back with the whole table; if it's a
+    // kid keeping the room, it ignores us.
+    if (!this.mp.isHost) setTimeout(() => this.hello(), 100 + Math.random() * 400);
+  }
+  /** Keeping the room: the GM is back if it shows the key whose hash it gave us. */
+  private async keeping(from: number, bytes: Uint8Array) {
+    const m = decode(bytes);
+    if (!m || m.type !== Msg.Claim || typeof m.body?.key !== 'string' || !this.gmTag) return;
+    if (await keyTag(m.body.key) === this.gmTag && this.mp.isHost) this.mp.give(from);
   }
 
   private async enter(target: { room?: string; code?: string; tid?: string }) {
@@ -834,7 +901,8 @@ export class KidSession extends Emitter {
       const ok = () => { off(); resolve(); };
       const bad = (why: string) => { off(); reject(Object.assign(new Error(why === 'version'
         ? 'This table is using a different version of the game. Reload the page.'
-        : why === 'not-allowed' ? 'That kind of hero isn\'t at this table today. Pick or make another hero!' : 'The Game Master could not seat your hero.'), { code: why })); };
+        : why === 'not-allowed' ? 'That kind of hero isn\'t at this table today. Pick or make another hero!'
+        : why === 'closed' ? 'This table isn\'t taking new heroes right now. Ask the Game Master!' : 'The Game Master could not seat your hero.'), { code: why })); };
       const off = () => { clearTimeout(t); this.offWelcome = this.offReject = undefined; };
       this.offWelcome = ok; this.offReject = bad;
     });
@@ -846,7 +914,7 @@ export class KidSession extends Emitter {
   private offWelcome?: () => void;
   private offReject?: (why: string) => void;
 
-  private hello() { this.mp.send(0, encode(Msg.Hello, this.watch ? { v: HELLO_V, watch: this.hero.name } : { v: HELLO_V, hero: this.hero })); }
+  private hello() { this.toGm(encode(Msg.Hello, this.watch ? { v: HELLO_V, watch: this.hero.name } : { v: HELLO_V, hero: this.hero })); }
 
   private onData(bytes: Uint8Array) {
     const m = decode(bytes);
@@ -854,6 +922,8 @@ export class KidSession extends Emitter {
     switch (m.type) {
       case Msg.Welcome:
         this.table = cleanText(m.body.table, 32); this.gm = cleanText(m.body.gm, 16);
+        if (typeof m.body.tag === 'string' && /^[0-9a-f]{32}$/.test(m.body.tag)) this.gmTag = m.body.tag;
+        if (this.waitingForGm) { this.waitingForGm = false; this.emit('rejoined'); }
         this.rules = checkRules(m.body.rules);
         this.caption = cleanText(m.body.scene?.caption);
         this.offWelcome?.();
@@ -891,6 +961,7 @@ export class KidSession extends Emitter {
         if (p) { this.party = p; this.emit('party', p); }
         break;
       }
+      case Msg.Closing: this.stopped = true; this.mp.leave(); this.mp.close(); this.emit('gone'); break;
       case Msg.Caption: this.caption = cleanText(m.body.text); this.emit('caption', this.caption); break;
       case Msg.Travel: { const t = checkTravel(m.body); if (t) { this.travel = t; this.emit('travel', t); } break; }
       case Msg.Pause: { this.paused = !!m.body.on; this.emit('pause', this.paused, cleanName(m.body.by) || 'Someone'); break; }
@@ -908,25 +979,25 @@ export class KidSession extends Emitter {
     } catch { /* ignore a bad card */ }
   }
 
-  pick(choice: string) { this.mp.send(0, encode(Msg.Pick, { choice })); }
+  pick(choice: string) { this.toGm(encode(Msg.Pick, { choice })); }
   travel: TravelInfo | null = null;
   /** During the breather: done with gear, ready for the next room. */
-  ready(on = true) { this.mp.send(0, encode(Msg.Travel, { ready: on })); }
+  ready(on = true) { this.toGm(encode(Msg.Travel, { ready: on })); }
   /** During the breather: looking at gear or picking a reward (the GM's countdown waits). */
-  busy(on: boolean) { this.mp.send(0, encode(Msg.Travel, { busy: on })); }
+  busy(on: boolean) { this.toGm(encode(Msg.Travel, { busy: on })); }
   /** Ask to pause the game (or keep playing). */
-  pause(on: boolean) { this.mp.send(0, encode(Msg.Pause, { on: !!on })); }
+  pause(on: boolean) { this.toGm(encode(Msg.Pause, { on: !!on })); }
   paused = false;
   /** Change my name at this table (my hero's name, or my name as a watcher). The GM tells everyone. */
   rename(name: string) {
     const n = cleanName(name); if (!n) return false;
     this.hero = { ...this.hero, name: n };
-    this.mp.send(0, encode(Msg.Rename, { name: n }));
+    this.toGm(encode(Msg.Rename, { name: n }));
     return true;
   }
-  wearItem(bag: number) { this.mp.send(0, encode(Msg.Wear, { bag })); }
-  gift(from: { bag?: number; slot?: string; pocket?: number }, to: string) { this.mp.send(0, encode(Msg.Gift, { ...from, to })); }
-  usePocket(pocket: number) { this.mp.send(0, encode(Msg.Use, { pocket })); }
+  wearItem(bag: number) { this.toGm(encode(Msg.Wear, { bag })); }
+  gift(from: { bag?: number; slot?: string; pocket?: number }, to: string) { this.toGm(encode(Msg.Gift, { ...from, to })); }
+  usePocket(pocket: number) { this.toGm(encode(Msg.Use, { pocket })); }
 
   /** Sends our controls to the GM: on change (at most 20 a second), and every 250 ms as a keep-alive. */
   sendInput(inp: Input) {
@@ -937,7 +1008,7 @@ export class KidSession extends Emitter {
     const since = now - this.lastInputAt;
     if (key === this.lastInput ? since < 250 : since < 50) return;     // at most 20 a second
     this.lastInput = key; this.lastInputAt = now;
-    this.mp.send(0, encode(Msg.Input, { mx: r(inp.mx), my: r(inp.my), a: inp.a, e: inp.e, ...(aim ? { aim } : {}) }));
+    this.toGm(encode(Msg.Input, { mx: r(inp.mx), my: r(inp.my), a: inp.a, e: inp.e, ...(aim ? { aim } : {}) }));
   }
 
   /** Lost the room or the connection: find the table again (same code, or same table id in the list). */
@@ -955,14 +1026,21 @@ export class KidSession extends Emitter {
           this.wire(this.mp);
           await this.mp.connect();
         }
-        let target: { room?: string; code?: string; tid?: string } | null = null;
-        if (this.tid) {
+        // The code stays the table's (the relay's ledger keeps it while everyone is gone: it answers "away"
+        // until the GM is back). An older table might have a new code, so look for its table id too.
+        let target: { room?: string; code?: string; tid?: string } | null = this.code ? { code: this.code } : null;
+        if (!target && this.tid) {
           const r = (await this.mp.list()).find(r => r.info?.tid === this.tid);
           if (r) target = { room: r.room, tid: this.tid };
         }
-        if (!target && this.code) target = { code: this.code };
         if (!target) continue;
-        await this.enter(target);
+        try { await this.enter(target); }
+        catch (e) {
+          // In the room, but no GM to welcome us: it's being kept for the GM. Stay, and wait for them.
+          if (this.mp.you >= 0 && this.gmTag) { this.waitingForGm = true; this.rejoining = false; return; }
+          throw e;
+        }
+        this.reconnects++;
         this.rejoining = false;
         this.emit('rejoined');
         return;
@@ -974,7 +1052,7 @@ export class KidSession extends Emitter {
 
   leave() {
     this.stopped = true;
-    this.mp.send(0, encode(Msg.Bye));
+    this.toGm(encode(Msg.Bye));
     this.mp.leave();
     this.mp.close();
   }

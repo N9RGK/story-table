@@ -212,7 +212,7 @@ ok(pits > 0 && rocks > 0 && bridges > 0 && water > 0, `obstacles appear: ${pits}
   await until(() => !!kid.room);
   const saved = JSON.parse(JSON.stringify(gm1.saveState()));
   let rejoined = 0, scenes = 0; kid.on('rejoined', () => rejoined++); kid.on('scene', () => scenes++);
-  gm1.stop();                                                  // the GM's page goes away
+  (gm1 as any).stopped = true; clearInterval((gm1 as any).beat); (gm1 as any).clock.stop(); gm1.mp.close();   // the GM's page goes away (no goodbye)
   await new Promise(r => setTimeout(r, 1500));
   const gm2 = new GmSession({ ...saved.opts, url: URL });
   gm2.resume(saved);

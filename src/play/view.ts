@@ -3,6 +3,7 @@
 // instantly on your screen (predicted with the same movement code) and is nudged to the GM's truth.
 // All the juice lives here: coin fountains, poofs, BONK!s, ghosts, banners and the end-of-room tally.
 
+import { drawTime } from '../net/telemetry';
 import type { QuestMark } from '../game/quest';
 import { goalLine } from '../game/quest';
 import type { Room } from '../game/room';
@@ -882,7 +883,9 @@ export class RoomView {
         this.me.speedMul = sm;
       } else if (this.me) this.me.moving = false;
     }
+    const d0 = performance.now();
     this.draw(now, dt);
+    drawTime(performance.now() - d0);
   }
 
   private bodies(now: number) {
