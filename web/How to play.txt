@@ -44,6 +44,17 @@ New in this version:
 - If the picture is jerky on a slow computer, the game makes it a little less sharp by itself so it runs
   smoothly. (Grown-ups: F2 has a Sharpness slider.)
 
+Monsters:
+- Deeper into a dungeon, tougher monsters turn up, and you can see which: a ★ one (steel blue, with a helmet:
+  Armored Skeleton, Giant Rat...) has more health; a ★★ champion (pink-purple, glowing horns: Bone Knight,
+  Plague Rat...) has lots more and hits twice as hard. The first room is always plain monsters.
+- Some monsters shoot! Skeleton archers, goblins with slings, kobolds with spears, slimes that spit goo.
+  They flash a 🎯 before they fire, and their shots fly straight: step out of the way.
+- Bosses have moves: a red ring on the ground means a SLAM is coming (get out of the ring!), "!!" means a
+  CHARGE, and a boss that can't reach you throws a ring of magic. At half health they get ANGRY (faster), and
+  at two-thirds and one-third they call for help. Bosses don't get stuck any more: they find their way round
+  walls, pits and water.
+
 Quests:
 - The GM makes a main quest and side quests (📜 Quests on the GM screen, or 🎲 Suggest one). Each has up to
   4 goals: find something, beat someone, get to a place, or rescue someone.

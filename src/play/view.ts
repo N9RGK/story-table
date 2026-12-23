@@ -3,6 +3,7 @@
 // instantly on your screen (predicted with the same movement code) and is nudged to the GM's truth.
 // All the juice lives here: coin fountains, poofs, BONK!s, ghosts, banners and the end-of-room tally.
 
+import { RANK, RANK_NAMES } from '../game/sim';
 import { drawTime } from '../net/telemetry';
 import type { QuestMark } from '../game/quest';
 import { goalLine } from '../game/quest';
@@ -412,6 +413,32 @@ export class RoomView {
         const m = this.monsterPos(e.i); sfx('babble', 1, 0.6); this.shake = 0.2;
         if (m) say(m.x, m.y - 1.2, 'SURPRISE! A MIMIC!', '#ff8a8a', 1.5, 1.6);
         speak('Surprise! That chest is a mimic!', Pri.Important);
+        return;
+      }
+      // ---- monsters that shoot, and bosses' moves
+      case 'shoot': { const m = this.monsterPos(e.i); if (m) sfx(e.p === 'orb' ? 'zap' : e.p === 'goo' ? 'burp' : e.p === 'rock' ? 'whoosh' : 'twang', 0.55, e.p === 'orb' ? 0.7 : 1.2); return; }
+      case 'slam': {
+        const x = Number(e.x) || 0, y = Number(e.y) || 0, r = Number(e.r) || 2;
+        sfx('boom', 0.9, 0.6); this.shake = Math.max(this.shake, 0.35);
+        this.add({ kind: 'ring', x: x - 0.25, y: y - 0.25, t: 0, life: 0.45, r: r * 1.4, color: '#ff7a5a' });
+        for (let k = 0; k < 30; k++) { const a = Math.random() * Math.PI * 2, sp = 3 + Math.random() * 4; this.add({ kind: 'spark', x: x - 0.25, y: y - 0.25, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp * 0.5, t: 0, life: 0.5, color: ['#c9b48a', '#8a7a60', '#ffffff'][k % 3], size: 1.8, grav: 2 }); }
+        const m = this.monsterPos(e.i); if (m) say(m.x, m.y - 1.6, 'SLAM!', '#ff8a6a', 1.7, 0.8);
+        return;
+      }
+      case 'charge': { const m = this.monsterPos(e.i); sfx('roar', 0.7, 1.1); if (m) say(m.x, m.y - 1.7, 'CHAAARGE!', '#ff6b6b', 1.4, 1); return; }
+      case 'volley': { const m = this.monsterPos(e.i); sfx('dazzle', 0.6, 0.6); if (m) say(m.x, m.y - 1.7, 'Watch out!', '#ff8ad0', 1.2, 0.9); return; }
+      case 'angry': {
+        const m = this.monsterPos(e.i); sfx('roar', 1, 0.7); this.shake = Math.max(this.shake, 0.3);
+        if (m) { say(m.x, m.y - 1.8, 'GRRR! NOW I\'M ANGRY!', '#ff5050', 1.6, 1.8); sparks(m.x, m.y - 0.6, 24, ['#ff5050', '#ffb347', '#ffffff'], 4, 1); }
+        speak('Uh oh, the boss is angry! It\'s faster now!', Pri.Important);
+        return;
+      }
+      case 'summon': { const m = this.monsterPos(e.i); sfx('horn', 0.8, 0.7); if (m) say(m.x, m.y - 1.8, 'Minions! Help me!', '#ffd34d', 1.4, 1.4); speak('The boss called for help!', Pri.Normal); return; }
+      case 'blink': {
+        const a = this.E(Number(e.x) || 0, Number(e.y) || 0), b = this.E(Number(e.x2) || 0, Number(e.y2) || 0);
+        sfx('poof', 0.8);
+        for (const p of [a, b]) for (let k = 0; k < 16; k++) { const ang = Math.random() * Math.PI * 2; this.add({ kind: 'spark', x: p.x, y: p.y - 0.5, vx: Math.cos(ang) * 2.5, vy: Math.sin(ang) * 1.5, t: 0, life: 0.6, color: 'rgba(200,200,220,0.8)', size: 2.2, grav: -0.5 }); }
+        say(b.x, b.y - 1.6, '*POOF*', '#e0e0ff', 1.2, 0.8);
         return;
       }
       case 'lever': { const l0 = this.room.levers[e.l]; sfx('click', 1, 0.5); const l = l0 && this.E(l0.x + 0.5, l0.y + 0.5); if (l) say(l.x, l.y - 0.8, 'CLUNK!', '#ffffff', 1.2, 0.9); return; }
@@ -1133,7 +1160,8 @@ export class RoomView {
     if (b) {
       for (const m of b.monsters) {
         const boss = !!(m.flags & MF.boss), tiny = !!(m.flags & MF.tiny);
-        const size = boss ? 1.5 : tiny ? 0.6 : 1;
+        const rank = m.flags & MF.rank2 ? 2 : m.flags & MF.rank1 ? 1 : 0;
+        const size = (boss ? 1.5 : tiny ? 0.6 : 1) * RANK[rank].size;
         const qm = room.quest?.find(k => k.kind === 'beat' && k.m === m.i);
         const name = qm ? `${qm.icon} ${qm.label}` : boss ? room.monsters[m.i]?.name : undefined;
         if (m.flags & MF.disguised) {           // a mimic pretending to be a chest (it breathes, very slightly)
@@ -1151,13 +1179,36 @@ export class RoomView {
           const windup = !!(m.flags & MF.windup);
           const lean = windup ? Math.sin(now / 40) * U * 0.04 : 0;
           this.shadow(fx, fy, Tw * 0.2 * size * tune.monsterSize, fly ? tune.shadow * 0.5 : tune.shadow);
-          const tint = m.flags & MF.hit ? 'white' : m.flags & MF.frozen ? 'ice' : windup ? 'red' : '';
+          const tint = m.flags & MF.hit ? 'white' : m.flags & MF.frozen ? 'ice' : windup ? 'red' : rank && !boss ? `rank${rank}` : '';
+          if (rank === 2) {                                             // a champion: a dark glow at its feet
+            ctx.save(); ctx.globalCompositeOperation = 'lighter';
+            const pr = Tw * 0.32 * size * (1 + Math.sin(now / 300 + m.i) * 0.08);
+            const g = ctx.createRadialGradient(fx, fy, 0, fx, fy, pr); g.addColorStop(0, 'rgba(220,60,150,0.45)'); g.addColorStop(1, 'rgba(220,60,150,0)');
+            ctx.fillStyle = g; ctx.beginPath(); ctx.ellipse(fx, fy, pr, pr * 0.5, 0, 0, Math.PI * 2); ctx.fill(); ctx.restore();
+          }
           const moving = Math.floor(now / 140 + m.i);
-          this.drawC(hd.monster(m.kind, boss, mS, moving), fx + lean, fy - fly, { flip: face < 0, tint });
+          // A boss getting ready to slam: a red ring on the floor shows where it will land (get out of it!).
+          if (m.flags & MF.slam) {
+            const r = (m.flags & MF.angry ? 2.3 : 1.9) * Tw * 0.5 * Math.SQRT2, pulse = 0.5 + Math.sin(now / 70) * 0.25;
+            ctx.save(); ctx.fillStyle = `rgba(255,40,40,${0.12 + pulse * 0.12})`; ctx.strokeStyle = `rgba(255,70,70,${0.6 + pulse * 0.3})`; ctx.lineWidth = Math.max(3, Tw * 0.04);
+            ctx.beginPath(); ctx.ellipse(fx, fy, r, r * 0.5, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke(); ctx.restore();
+          }
+          if (m.flags & MF.angry) {                                      // angry: steam and a red glow
+            ctx.save(); ctx.globalCompositeOperation = 'lighter';
+            const g = ctx.createRadialGradient(fx, fy - mS * 0.5, 0, fx, fy - mS * 0.5, mS * 0.9); g.addColorStop(0, 'rgba(255,60,40,0.35)'); g.addColorStop(1, 'rgba(255,60,40,0)');
+            ctx.fillStyle = g; ctx.beginPath(); ctx.arc(fx, fy - mS * 0.5, mS * 0.9, 0, Math.PI * 2); ctx.fill(); ctx.restore();
+            if (Math.random() < 0.2) this.add({ kind: 'spark', x: m.x - 0.3, y: m.y - 0.3 - mS / U * 0.9, vx: (Math.random() - 0.5), vy: -1.5, t: 0, life: 0.6, color: 'rgba(255,255,255,0.7)', size: 1.6, grav: -1 });
+          }
+          const dash = !!(m.flags & MF.charge) && !windup;
+          this.drawC(hd.monster(m.kind, boss, mS, moving), fx + lean, fy - fly, { flip: face < 0, tint: dash ? 'red' : tint });
+          if (dash) for (let k = 1; k <= 3; k++) { ctx.strokeStyle = `rgba(255,255,255,${0.5 - k * 0.12})`; ctx.lineWidth = Math.max(2, U * 0.04); ctx.beginPath(); ctx.moveTo(fx - face * mS * (0.4 + k * 0.2), fy - mS * 0.3 * k); ctx.lineTo(fx - face * mS * (0.8 + k * 0.25), fy - mS * 0.3 * k); ctx.stroke(); }
+          if (m.flags & MF.ranged) this.weapon(m.kind, fx + lean + face * mS * 0.22, fy - fly - mS * 0.42, mS, face, !!(m.flags & MF.aim), now);
           const top = fy - fly - mS * (m.kind === 'rat' || m.kind === 'slime' || m.kind === 'mimic' ? 0.55 : 0.95);
-          if (windup) this.label('!', fx, top - U * 0.05, '#ff5050', 1.6);
+          if (rank) this.rankGear(rank, fx + lean, top + mS * 0.12, mS, face, now, m.i);
+          if (windup) this.label(m.flags & MF.aim ? '🎯' : m.flags & MF.charge ? '!!' : m.flags & MF.volley ? '✴' : '!', fx, top - U * 0.05, '#ff5050', 1.6);
           if (m.flags & MF.flee && m.kind !== 'chicken' && frame % 6 < 3) this.label('Eek!', fx, top - U * 0.1, '#a8ff8a', 0.9);
           if (name) this.label(name, fx, top - U * 0.02, '#ffd34d');
+          else if (rank && !windup) this.label(`${rank === 2 ? '★★' : '★'} ${RANK_NAMES[m.kind as keyof typeof RANK_NAMES][rank]}`, fx, top - U * 0.12, rank === 2 ? '#ff8ad0' : '#b8d4ff', 0.62);
           if (m.hp < m.maxHp && m.kind !== 'chicken') this.bar(fx, fy + Tw * 0.1, Tw * (boss ? 0.6 : 0.38), m.hp / m.maxHp);
         } });
       }
@@ -1627,11 +1678,85 @@ export class RoomView {
     blit(this.ctx, hd.hawk(this.U * 0.55, flap), this.ex(x), this.ey(y));
   }
 
+  /** A rank's gear on a monster's head: a steel helmet (tougher), glowing horns and eyes (champion). */
+  private rankGear(rank: number, x: number, y: number, S: number, face: number, now: number, i: number) {
+    const ctx = this.ctx;
+    ctx.save(); ctx.translate(x, y); ctx.scale(face, 1);
+    ctx.lineJoin = 'round';
+    if (rank === 1) {
+      ctx.fillStyle = '#9fb3c8'; ctx.strokeStyle = '#2c3a4a'; ctx.lineWidth = Math.max(1.5, S * 0.025);
+      ctx.beginPath(); ctx.moveTo(-S * 0.17, S * 0.02); ctx.quadraticCurveTo(-S * 0.17, -S * 0.17, 0, -S * 0.19); ctx.quadraticCurveTo(S * 0.17, -S * 0.17, S * 0.17, S * 0.02); ctx.closePath(); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = '#d8e4f0'; ctx.fillRect(-S * 0.17, -S * 0.01, S * 0.34, S * 0.04); ctx.strokeRect(-S * 0.17, -S * 0.01, S * 0.34, S * 0.04);
+      ctx.fillStyle = 'rgba(255,255,255,0.6)'; ctx.beginPath(); ctx.ellipse(-S * 0.06, -S * 0.12, S * 0.04, S * 0.025, -0.5, 0, Math.PI * 2); ctx.fill();
+    } else {
+      ctx.shadowColor = 'rgba(255,80,180,0.9)'; ctx.shadowBlur = S * 0.15;
+      ctx.fillStyle = '#2a1020'; ctx.strokeStyle = '#ff9ad8'; ctx.lineWidth = Math.max(1.5, S * 0.02);
+      for (const side of [-1, 1]) {
+        ctx.beginPath(); ctx.moveTo(side * S * 0.08, -S * 0.08); ctx.quadraticCurveTo(side * S * 0.24, -S * 0.12, side * S * 0.2, -S * 0.32); ctx.quadraticCurveTo(side * S * 0.15, -S * 0.16, side * S * 0.02, -S * 0.1); ctx.closePath(); ctx.fill(); ctx.stroke();
+      }
+      ctx.shadowBlur = 0;
+      ctx.fillStyle = `rgba(255,120,200,${0.6 + Math.sin(now / 200 + i) * 0.3})`;
+      ctx.beginPath(); ctx.arc(0, -S * 0.36, S * 0.03, 0, Math.PI * 2); ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  /** What a shooting monster carries: a bow (skeletons), a sling (goblins), a spear (kobolds); slimes just puff up.
+   *  When it's about to shoot, the bow is drawn back and glows. */
+  private weapon(kind: string, x: number, y: number, S: number, face: number, aiming: boolean, now: number) {
+    const ctx = this.ctx;
+    ctx.save(); ctx.translate(x, y); ctx.scale(face, 1);
+    ctx.lineCap = 'round';
+    if (aiming) { ctx.shadowColor = 'rgba(255,60,60,0.9)'; ctx.shadowBlur = S * 0.25; }
+    if (kind === 'skeleton') {
+      ctx.strokeStyle = '#7a4a22'; ctx.lineWidth = Math.max(2, S * 0.045);
+      ctx.beginPath(); ctx.arc(0, 0, S * 0.24, -1.2, 1.2); ctx.stroke();
+      const pull = aiming ? -S * 0.12 : 0;
+      ctx.strokeStyle = '#eee'; ctx.lineWidth = Math.max(1, S * 0.015);
+      ctx.beginPath(); ctx.moveTo(Math.cos(-1.2) * S * 0.24, Math.sin(-1.2) * S * 0.24); ctx.lineTo(pull, 0); ctx.lineTo(Math.cos(1.2) * S * 0.24, Math.sin(1.2) * S * 0.24); ctx.stroke();
+    } else if (kind === 'goblin') {
+      const a = aiming ? now / 60 : 0.6;
+      ctx.strokeStyle = '#5a3a1e'; ctx.lineWidth = Math.max(1.5, S * 0.025);
+      ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(Math.cos(a) * S * 0.22, Math.sin(a) * S * 0.22 - S * 0.05); ctx.stroke();
+      ctx.fillStyle = '#8b8177'; ctx.beginPath(); ctx.arc(Math.cos(a) * S * 0.22, Math.sin(a) * S * 0.22 - S * 0.05, S * 0.05, 0, Math.PI * 2); ctx.fill();
+    } else if (kind === 'kobold') {
+      const back = aiming ? -S * 0.12 : 0;
+      ctx.strokeStyle = '#8a5a2b'; ctx.lineWidth = Math.max(2, S * 0.04);
+      ctx.beginPath(); ctx.moveTo(back - S * 0.3, S * 0.08); ctx.lineTo(back + S * 0.3, -S * 0.12); ctx.stroke();
+      ctx.fillStyle = '#cfd6e0'; ctx.beginPath(); ctx.moveTo(back + S * 0.4, -S * 0.15); ctx.lineTo(back + S * 0.28, -S * 0.18); ctx.lineTo(back + S * 0.3, -S * 0.08); ctx.fill();
+    } else if (kind === 'slime' && aiming) {
+      ctx.fillStyle = 'rgba(90,220,90,0.8)'; ctx.beginPath(); ctx.arc(S * 0.05, S * 0.1, S * (0.06 + Math.sin(now / 50) * 0.02), 0, Math.PI * 2); ctx.fill();
+    }
+    ctx.restore();
+  }
+
   private projectile(p: { kind: string; x: number; y: number; dx: number; dy: number }, now: number) {
     const ctx = this.ctx, U = this.U, gx = this.sx(p.x, p.y), gy = this.sy(p.x, p.y), x = gx, y = gy - U * 0.45;
     const a = Math.atan2((p.dx + p.dy) / 2, p.dx - p.dy);
     const E = this.E(p.x, p.y);
     this.shadow(gx, gy, U * 0.1, 0.25);
+    if (p.kind === 'bone' || p.kind === 'spear') {                 // a monster's arrow or spear: dark, with a red glow so you see it coming
+      ctx.save(); ctx.translate(x, y); ctx.rotate(a);
+      ctx.shadowColor = 'rgba(255,60,60,0.9)'; ctx.shadowBlur = U * 0.25;
+      const L = p.kind === 'spear' ? 0.45 : 0.32;
+      ctx.strokeStyle = p.kind === 'spear' ? '#8a5a2b' : '#efe6d4'; ctx.lineWidth = U * 0.05; ctx.beginPath(); ctx.moveTo(-U * L, 0); ctx.lineTo(U * 0.22, 0); ctx.stroke();
+      ctx.fillStyle = '#cfd6e0'; ctx.beginPath(); ctx.moveTo(U * 0.34, 0); ctx.lineTo(U * 0.18, -U * 0.08); ctx.lineTo(U * 0.18, U * 0.08); ctx.fill();
+      ctx.restore();
+      return;
+    }
+    if (p.kind === 'rock' || p.kind === 'goo' || p.kind === 'orb') {
+      const r = U * (p.kind === 'orb' ? 0.17 : p.kind === 'goo' ? 0.14 : 0.11);
+      const col = p.kind === 'orb' ? ['#ff4d6d', '#ffd0dc', 'rgba(255,60,100,0.85)'] : p.kind === 'goo' ? ['#5fd35a', '#d6ffd0', 'rgba(90,220,90,0.7)'] : ['#8b8177', '#cfc6bb', 'rgba(255,80,60,0.55)'];
+      ctx.save(); ctx.globalCompositeOperation = 'lighter';
+      const g = ctx.createRadialGradient(x, y, 0, x, y, r * 3); g.addColorStop(0, col[2]); g.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, r * 3, 0, Math.PI * 2); ctx.fill();
+      ctx.restore();
+      ctx.fillStyle = col[0]; ctx.strokeStyle = 'rgba(30,20,20,0.8)'; ctx.lineWidth = Math.max(1, U * 0.02);
+      ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = col[1]; ctx.beginPath(); ctx.arc(x - r * 0.3, y - r * 0.3, r * 0.35, 0, Math.PI * 2); ctx.fill();
+      if (p.kind === 'orb' && Math.random() < 0.5) this.add({ kind: 'spark', x: E.x, y: E.y - 0.45, vx: 0, vy: 0, t: 0, life: 0.3, color: '#ff6b8a', size: 1.1, grav: 0 });
+      return;
+    }
     if (p.kind === 'arrow') {
       ctx.save(); ctx.translate(x, y); ctx.rotate(a);
       ctx.strokeStyle = '#6b4223'; ctx.lineWidth = U * 0.035; ctx.beginPath(); ctx.moveTo(-U * 0.28, 0); ctx.lineTo(U * 0.2, 0); ctx.stroke();
@@ -1791,6 +1916,16 @@ export class RoomView {
       c = document.createElement('canvas'); c.width = img.width; c.height = img.height;
       const g = c.getContext('2d')!;
       g.drawImage(img, 0, 0);
+      if (how === 'rank1' || how === 'rank2') {
+        // A rank's colour: the monster's own shading, in steel blue (tougher) or a deep purple-red (champion).
+        g.globalCompositeOperation = 'color';
+        g.fillStyle = how === 'rank1' ? 'rgba(110,150,200,0.75)' : 'rgba(170,40,110,0.8)';
+        g.fillRect(0, 0, c.width, c.height);
+        g.globalCompositeOperation = 'destination-in';
+        g.drawImage(img, 0, 0);
+        m.set(how, c);
+        return c;
+      }
       g.globalCompositeOperation = 'source-atop';
       g.fillStyle = how === 'white' ? 'rgba(255,255,255,0.85)' : how === 'ice' ? 'rgba(140,220,255,0.55)' : how === 'red' ? 'rgba(255,60,60,0.35)'
         : how === 'slime' ? 'rgba(90,220,90,0.45)' : 'rgba(200,230,255,0.6)';

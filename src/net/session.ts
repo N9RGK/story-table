@@ -619,7 +619,7 @@ export class GmSession extends Emitter {
   startDungeon(plan: DungeonPlan) {
     this.beginAdventure();                              // playing something = the adventure has begun
     this.dungeon = { plan, index: 0 };
-    this.startScene(plan.chunks[0].card);
+    this.startScene(this.leveled(0));
     this.emit('dungeon', this.dungeon);
   }
   /** At a break: change what's coming next (same place in the dungeon, a new kind of place). */
@@ -713,8 +713,13 @@ export class GmSession extends Emitter {
     this.travel = null;
     if (d.index + 1 >= d.plan.chunks.length) return;
     d.index++;
-    this.startScene(d.plan.chunks[d.index].card);
+    this.startScene(this.leveled(d.index));
     this.emit('dungeon', d);
+  }
+  /** A dungeon part's card, marked with how far in it is (monsters get tougher as the dungeon goes on). */
+  private leveled(i: number): RoomCard {
+    const n = this.dungeon!.plan.chunks.length;
+    return { ...this.dungeon!.plan.chunks[i].card, level: n > 1 ? i / (n - 1) : 0 };
   }
   leaveDungeon() {
     if (this.travelTimer) clearTimeout(this.travelTimer); this.travelTimer = null;

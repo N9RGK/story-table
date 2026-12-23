@@ -81,6 +81,44 @@ const STATS: Record<SimKind, MStats> = {
   chicken:  { hp: 99, speed: 2.4, range: 0, windup: 0, coins: 0 },
   mimic:    { hp: 5, speed: 2.0, range: 0.9, windup: 0.5, coins: 15 },
 };
+/** Monsters come in three ranks, and you can SEE which: a plain one, a tougher one (armour, a steel-blue look,
+ *  a bit bigger) and a champion (a glowing purple-red look, horns, bigger still), each with its own name. Deeper
+ *  into a dungeon (`level` 0 in its first room, up to 1 in its last) the tougher ranks turn up more and more. */
+export const RANK = [
+  { hp: 1, speed: 1, windup: 1, dmg: 1, coins: 1, size: 1 },
+  { hp: 1.8, speed: 1.1, windup: 0.9, dmg: 1, coins: 2, size: 1.15 },
+  { hp: 2.8, speed: 1.2, windup: 0.8, dmg: 2, coins: 3, size: 1.3 },
+] as const;
+export const RANK_NAMES: Record<SimKind, [string, string, string]> = {
+  kobold: ['Kobold', 'Kobold Brute', 'Kobold Champion'],
+  slime: ['Slime', 'Big Slime', 'Lava Slime'],
+  skeleton: ['Skeleton', 'Armored Skeleton', 'Bone Knight'],
+  goblin: ['Goblin', 'Goblin Warrior', 'Goblin Warlord'],
+  rat: ['Rat', 'Giant Rat', 'Plague Rat'],
+  bat: ['Bat', 'Vampire Bat', 'Fire Bat'],
+  chicken: ['Chicken', 'Chicken', 'Chicken'],
+  mimic: ['Mimic', 'Big Mimic', 'Mega Mimic'],
+};
+/** The rank of a new monster this deep in: none of the tougher ones in the first room. */
+function pickRank(level: number, r: () => number): 0 | 1 | 2 {
+  const x = r();
+  if (x < Math.max(0, level - 0.4) * 0.9) return 2;
+  if (x < Math.min(0.75, level * 0.85)) return 1;
+  return 0;
+}
+/** Monsters that shoot: some skeletons are archers, goblins sling rocks, kobolds throw spears, slimes spit.
+ *  They keep their distance, flash before they fire, and their shots fly straight (so you can dodge). */
+const RANGED: Partial<Record<SimKind, { chance: number; shot: ProjKind; reach: number; windup: number; speed: number }>> = {
+  skeleton: { chance: 0.45, shot: 'bone', reach: 6.5, windup: 0.7, speed: 6.5 },
+  goblin:   { chance: 0.35, shot: 'rock', reach: 6, windup: 0.6, speed: 7 },
+  kobold:   { chance: 0.3, shot: 'spear', reach: 6, windup: 0.7, speed: 6.5 },
+  slime:    { chance: 0.3, shot: 'goo', reach: 5, windup: 0.8, speed: 4.8 },
+};
+/** A boss has more health with more heroes (worked out again as heroes come and go, while it's not yet hurt),
+ *  so a big party doesn't knock it over in seconds. Other monsters stay the same. */
+const hpScale = (boss: boolean, heroes: number) => boss ? 1 + 0.35 * Math.max(0, heroes - 1) : 1;
+const DIRS4 = [[1, 0], [-1, 0], [0, 1], [0, -1]] as const;
+const DIRS8 = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]] as const;
 const SILLY_DEFEAT = ['Ow!', 'Nooo!', 'I\'ll be back!', 'Not fair!', 'Mommy!', 'Bleh!', '*poof*', 'Oof!'];
 
 // ------------------------------------------------------------------ state
@@ -100,11 +138,25 @@ export interface HeroState {
 }
 export interface MonsterState {
   i: number; kind: SimKind; boss: boolean; tiny: boolean; name?: string; x: number; y: number; face: number;
-  hp: number; maxHp: number; state: 'wander' | 'chase' | 'windup' | 'recover' | 'flee' | 'disguised';
+  hp: number; maxHp: number; state: 'wander' | 'chase' | 'windup' | 'recover' | 'flee' | 'disguised' | 'charge';
   t: number; tx: number; ty: number; hitT: number; frozen: number; kx: number; ky: number; life: number;
+  baseHp: number;
+  rank: 0 | 1 | 2;               // plain, tougher, champion (see RANK): shown on screen
+  ranged?: ProjKind;             // a monster that shoots (see RANGED)
+  atk: number;                   // what the windup is for: 0 a swing, 1 a boss slam, 2 a boss charge, 3 a boss volley, 4 a shot
+  shotT: number;                 // until the next shot / volley
+  chargeT: number;               // a boss: until the next charge
+  cx: number; cy: number;        // a charge's direction
+  angry: boolean;                // a boss below half health: faster, and its windups are shorter
+  calls: number;                 // a boss: how many times it has called for help (at 2/3 and 1/3 health)
+  stuckT: number; px: number; py: number; pt: number;   // getting stuck: how long, and where it was at the last check
+  hitBy: Set<string>;            // a charge hits each hero once
 }
-export interface Projectile { id: number; kind: 'arrow' | 'missile' | 'fireball'; x: number; y: number; vx: number; vy: number; owner: string; life: number; }
-export const PROJ_KINDS = ['arrow', 'missile', 'fireball'] as const;
+export interface Projectile { id: number; kind: ProjKind; x: number; y: number; vx: number; vy: number; owner: string; life: number; dmg?: number; }
+export const PROJ_KINDS = ['arrow', 'missile', 'fireball', 'bone', 'rock', 'goo', 'orb', 'spear'] as const;
+export type ProjKind = typeof PROJ_KINDS[number];
+/** Shots fired by monsters (they hurt heroes, not monsters). */
+export const MONSTER_SHOTS: ReadonlySet<ProjKind> = new Set(['bone', 'rock', 'goo', 'orb', 'spear']);
 
 export type SimEvent =
   | { k: 'atk'; id: string; ab: AbilityId; ax: number; ay: number }
@@ -144,9 +196,16 @@ export type SimEvent =
   | { k: 'secret'; t: number; id?: string }
   | { k: 'ambush'; t: number }
   | { k: 'opened'; t: number }
-  | { k: 'quest'; g: number; id?: string };
+  | { k: 'quest'; g: number; id?: string }
+  | { k: 'shoot'; i: number; p: ProjKind }
+  | { k: 'slam'; i: number; x: number; y: number; r: number }
+  | { k: 'charge'; i: number }
+  | { k: 'volley'; i: number }
+  | { k: 'angry'; i: number }
+  | { k: 'summon'; i: number }
+  | { k: 'blink'; i: number; x: number; y: number; x2: number; y2: number };
 
-export const EVENT_KINDS = new Set(['exit', 'atk', 'hit', 'hurt', 'ko', 'rev', 'defeat', 'smash', 'chest', 'boom', 'heal', 'bawk', 'escape', 'emote', 'bounce', 'cleared', 'loot', 'peck', 'click', 'trap', 'unfreeze', 'mimic', 'lever', 'plate', 'push', 'gate', 'locked', 'scrawny', 'yoink', 'disarm', 'story', 'talk', 'tele', 'secret', 'ambush', 'opened', 'quest']);
+export const EVENT_KINDS = new Set(['exit', 'atk', 'hit', 'hurt', 'ko', 'rev', 'defeat', 'smash', 'chest', 'boom', 'heal', 'bawk', 'escape', 'emote', 'bounce', 'cleared', 'loot', 'peck', 'click', 'trap', 'unfreeze', 'mimic', 'lever', 'plate', 'push', 'gate', 'locked', 'scrawny', 'yoink', 'disarm', 'story', 'talk', 'tele', 'secret', 'ambush', 'opened', 'quest', 'shoot', 'slam', 'charge', 'volley', 'angry', 'summon', 'blink']);
 
 // ------------------------------------------------------------------ movement (shared with prediction)
 
@@ -243,6 +302,8 @@ export class World {
   cleared = false;
   exitReached = false;            // dungeon chunks: someone has reached the door or stairs at the far end
   private nextProj = 1;
+  /** How far into a dungeon this room is (0..1): monster ranks turn up more as it grows (see RANK). */
+  get level() { return Math.max(0, Math.min(1, this.room.card.level ?? 0)); }
   private allGhostT = 0;
   levers: boolean[];
   trapsFired: boolean[];
@@ -268,14 +329,26 @@ export class World {
   }
 
   private spawn(kind: SimKind, x: number, y: number, o: { boss?: boolean; name?: string; tiny?: boolean; flee?: boolean } = {}) {
-    const st = STATS[kind];
-    const hp = o.boss ? st.hp * 4 + 2 : o.tiny ? 1 : st.hp;
+    const st = STATS[kind], lv = this.level;
+    const rank = o.tiny || kind === 'chicken' ? 0 : o.boss ? (lv >= 0.7 ? 2 : lv >= 0.35 ? 1 : 0) : pickRank(lv, this.r);
+    const base = o.boss ? (st.hp * 4 + 2) * (1 + 0.5 * lv) : o.tiny ? 1 : st.hp * RANK[rank].hp;
+    const hp = o.tiny ? 1 : Math.round(base * hpScale(!!o.boss, this.heroes.size));
+    const rg = RANGED[kind];
+    const f = freeSpot(this.room, x, y, o.boss ? 0.45 : 0.3);            // never inside a wall
     const m: MonsterState = {
-      i: this.monsters.length, kind, boss: !!o.boss, tiny: !!o.tiny, name: o.name, x, y, face: 1, hp, maxHp: hp,
-      state: o.flee ? 'flee' : kind === 'mimic' ? 'disguised' : 'wander', t: this.r() * 1.5, tx: x, ty: y, hitT: 0, frozen: 0, kx: 0, ky: 0, life: o.flee ? 7 : 1e9,
+      i: this.monsters.length, kind, boss: !!o.boss, tiny: !!o.tiny, name: o.name, x: f.x, y: f.y, face: 1, hp, maxHp: hp, baseHp: base,
+      state: o.flee ? 'flee' : kind === 'mimic' ? 'disguised' : 'wander', t: this.r() * 1.5, tx: f.x, ty: f.y, hitT: 0, frozen: 0, kx: 0, ky: 0, life: o.flee ? 7 : 1e9,
+      rank,
+      ...(rg && !o.boss && !o.tiny && this.r() < rg.chance * (0.3 + 0.7 * lv) ? { ranged: rg.shot } : {}),
+      atk: 0, shotT: 1 + this.r() * 1.5, chargeT: 3, cx: 0, cy: 0, angry: false, calls: 0, stuckT: 0, px: f.x, py: f.y, pt: 0, hitBy: new Set(),
     };
     this.monsters.push(m);
     return m;
+  }
+  /** Heroes came or went: monsters nobody has hurt yet get the health that fits the party. */
+  private rescale() {
+    const n = this.heroes.size;
+    for (const m of this.monsters) if (m.hp > 0 && m.hp === m.maxHp && !m.tiny && m.kind !== 'chicken') { m.maxHp = m.hp = Math.round(m.baseHp * hpScale(m.boss, n)); }
   }
 
   private hostiles() { return this.monsters.filter(m => m.hp > 0 && m.kind !== 'chicken' && !m.tiny); }   // a hidden mimic still counts
@@ -294,6 +367,7 @@ export class World {
     const h = this.heroes.get(id)!; h.kind = kind; h.steal = steal;
     this.setStats(id, stats, powers);
     h.hp = h.maxHp;
+    this.rescale();
   }
 
   /** Applies a hero's upgrades and gear. */
@@ -318,7 +392,7 @@ export class World {
     h.hp = Math.min(h.maxHp, h.hp + n);
     this.ev.push({ k: 'heal', id });
   }
-  removeHero(id: string) { this.heroes.delete(id); this.inputs.delete(id); }
+  removeHero(id: string) { this.heroes.delete(id); this.inputs.delete(id); this.rescale(); }
 
   // ---------------------------------------------------------------- GM powers
   openGate() { if (this.room.gate && !this.room.gateOpen) { this.room.gateOpen = true; this.ev.push({ k: 'gate' }); } }
@@ -626,6 +700,17 @@ export class World {
     const keep: Projectile[] = [];
     for (const p of this.projectiles) {
       p.life -= this.dt;
+      if (MONSTER_SHOTS.has(p.kind)) {                               // a monster's shot: straight on, hurts heroes
+        const wall = moveBody(this.room, p, p.vx * this.dt, p.vy * this.dt, 0.08, true);
+        let hit = wall || p.life <= 0;
+        if (!hit) for (const h of this.heroes.values()) {
+          if (h.ghost || Math.hypot(h.x - p.x, h.y - 0.2 - p.y) > 0.42) continue;
+          this.hurt(h, p.dmg ?? 1, p.vx, p.vy, ev); hit = true; break;
+        }
+        if (p.kind === 'goo' && hit && !wall) for (const h of this.heroes.values()) if (Math.hypot(h.x - p.x, h.y - p.y) < 0.8) h.slow = Math.max(h.slow, 1.5);   // sticky
+        if (!hit) keep.push(p);
+        continue;
+      }
       {                                // a homing curve: strong for magic, a gentle nudge for arrows and fireballs
         const pull = p.kind === 'missile' ? 0.25 : 0.12, reach = p.kind === 'missile' ? 4 : 2.5;
         let best: MonsterState | null = null, bd = reach;
@@ -682,9 +767,23 @@ export class World {
     if (m.state === 'wander') m.state = 'chase';
     if (m.state === 'windup' && !m.boss) { m.state = 'recover'; m.t = 0.3; }      // a good hit interrupts
     ev.push({ k: 'hit', i: m.i, d: dmg });
+    if (m.boss && m.hp > 0) {
+      if (!m.angry && m.hp <= m.maxHp / 2) { m.angry = true; ev.push({ k: 'angry', i: m.i }); }
+      // At two-thirds and one-third health a boss calls for help (two of its own kind, not bosses).
+      if ((m.calls === 0 && m.hp <= m.maxHp * 2 / 3) || (m.calls === 1 && m.hp <= m.maxHp / 3)) {
+        m.calls++;
+        const kind = m.kind === 'mimic' ? 'kobold' : m.kind;
+        for (let k = 0; k < 2; k++) {
+          const a = this.r() * Math.PI * 2;
+          const f = freeSpot(this.room, m.x + Math.cos(a) * 1.3, m.y + Math.sin(a) * 1.3, 0.3);
+          const h = this.spawn(kind, f.x, f.y); h.state = 'chase'; h.t = 0.4;
+        }
+        ev.push({ k: 'summon', i: m.i });
+      }
+    }
     if (m.hp <= 0) {
       by.bonks++;
-      const coins = m.tiny ? 6 : STATS[m.kind].coins * (m.boss ? 8 : 1);
+      const coins = m.tiny ? 6 : STATS[m.kind].coins * (m.boss ? 8 : RANK[m.rank].coins);
       ev.push({ k: 'defeat', i: m.i, x: Math.round(m.x * 100) / 100, y: Math.round(m.y * 100) / 100, coins, to: this.give(coins, by), by: by.id,
         say: m.kind === 'mimic' ? 'Chomp... nooo!' : SILLY_DEFEAT[Math.floor(this.r() * SILLY_DEFEAT.length)] });
       if (m.kind === 'mimic') ev.push({ k: 'loot', id: by.id, item: randomItem(this.r).id });      // mimics are full of treasure
@@ -738,7 +837,8 @@ export class World {
   }
 
   private stepMonster(m: MonsterState, ev: SimEvent[]) {
-    const st = STATS[m.kind];
+    const base = STATS[m.kind], rk = RANK[m.rank];
+    const st = { ...base, speed: base.speed * rk.speed, windup: base.windup * rk.windup };
     m.hitT = Math.max(0, m.hitT - this.dt);
     const R = m.boss ? 0.45 : 0.3;
     if (m.kx || m.ky) {
@@ -768,7 +868,8 @@ export class World {
       return;
     }
 
-    const target = m.kind === 'chicken' ? null : this.nearestHero(m, m.state === 'wander' ? 6.5 : 11);
+    const target = m.kind === 'chicken' ? null : this.nearestHero(m, m.state === 'wander' ? 6.5 : m.boss ? 30 : 11);
+    const fly = m.kind === 'bat';
     if (m.state === 'wander') {
       if (target) { m.state = 'chase'; return; }
       if (m.t > 0) { m.t -= this.dt; return; }
@@ -780,36 +881,194 @@ export class World {
         return;
       }
       const sp = st.speed * 0.6 * this.dt;
-      if (moveBody(this.room, m, (dx / d) * Math.min(sp, d), (dy / d) * Math.min(sp, d), R, m.kind === 'bat')) { m.tx = m.x; m.ty = m.y; }
+      if (moveBody(this.room, m, (dx / d) * Math.min(sp, d), (dy / d) * Math.min(sp, d), R, fly)) { m.tx = m.x; m.ty = m.y; }
       if (Math.abs(dx) > 0.05) m.face = dx < 0 ? -1 : 1;
       return;
     }
+    if (m.state === 'charge') { this.stepCharge(m, R, ev); return; }
     if (!target) { m.state = 'wander'; m.t = 1; m.tx = m.x; m.ty = m.y; return; }
     const dx = target.x - m.x, dy = target.y - m.y, d = Math.hypot(dx, dy) || 1;
     if (Math.abs(dx) > 0.05) m.face = dx < 0 ? -1 : 1;
-    const range = st.range + (m.boss ? 0.35 : 0);
+    const range = st.range + (m.boss ? 0.45 : 0);
+    const quick = m.angry ? 0.7 : 1;
+    if (m.boss) this.bossTimers(m);
+    m.shotT -= this.dt;
     if (m.state === 'chase') {
-      if (d < range) { m.state = 'windup'; m.t = st.windup * (m.boss ? 1.4 : 1); return; }
-      let sp = st.speed * (m.boss ? 0.8 : 1);
-      if (m.kind === 'slime') sp *= (Math.sin(this.tick * 0.5 + m.i) > 0 ? 1.8 : 0.1);   // hop, hop
-      let vx = dx / d, vy = dy / d;
-      if (m.kind === 'bat') { vx += Math.sin(this.tick * 0.7 + m.i * 3) * 0.9; vy += Math.cos(this.tick * 0.6 + m.i) * 0.9; }
-      const l = Math.hypot(vx, vy) || 1;
-      if (moveBody(this.room, m, vx / l * sp * this.dt, vy / l * sp * this.dt, R, m.kind === 'bat')) {
-        // Bumped a wall: sidestep.
-        moveBody(this.room, m, -vy / l * sp * this.dt * (m.i % 2 ? 1 : -1), vx / l * sp * this.dt * (m.i % 2 ? 1 : -1), R, m.kind === 'bat');
+      const sees = this.clear(m.x, m.y, target.x, target.y, true);      // a shot could get there (over pits and water)
+      const path = this.steer(m, target, fly);
+      // A boss picks its move: slam up close, charge from a distance, a ring of magic when it can't reach you.
+      if (m.boss && m.hp > 0) {
+        if (d < range + 0.5) { this.windup(m, 1, 0.85 * quick); return; }
+        if (m.chargeT <= 0 && d > 2.5 && d < 8 && this.clear(m.x, m.y, target.x, target.y, fly)) {
+          m.cx = dx / d; m.cy = dy / d; m.chargeT = (m.angry ? 4.5 : 6.5) + 3 * (1 - this.level); this.windup(m, 2, 0.75 * quick); ev.push({ k: 'charge', i: m.i }); return;
+        }
+        if (m.shotT <= 0 && sees && (d > 3 || !path)) { m.shotT = (m.angry ? 3.5 : 5.5) + 2.5 * (1 - this.level); this.windup(m, 3, 0.8 * quick); ev.push({ k: 'volley', i: m.i }); return; }
+      } else if (m.ranged) {
+        const rg = RANGED[m.kind]!;
+        if (sees && d <= rg.reach) {
+          if (m.shotT <= 0) { this.windup(m, 4, rg.windup); return; }
+          if (d < 2.3) {                                              // too close: back off a little
+            const away = 0.75 * st.speed * this.dt;
+            moveBody(this.room, m, -dx / d * away, -dy / d * away, R, fly);
+          } else {                                                    // else sidestep, so it's harder to hit
+            const side = Math.sin(this.tick * 0.05 + m.i * 2) * 0.35 * st.speed * this.dt;
+            moveBody(this.room, m, -dy / d * side, dx / d * side, R, fly);
+          }
+          this.watchStuck(m, false, target, fly, ev);
+          return;
+        }
+      } else if (d < range) { this.windup(m, 0, st.windup * (m.boss ? 1.4 : 1)); return; }
+      if (!path) {                                                   // no way to walk to anyone: wait (a shooter still shoots)
+        if (!m.boss && !m.ranged) { m.state = 'wander'; m.t = 1.5; m.tx = m.x; m.ty = m.y; }
+        else if (!sees) this.watchStuck(m, true, target, fly, ev);   // shut in, can't even see anyone: pop out
+        return;
       }
+      let sp = st.speed * (m.boss ? (m.angry ? 1.15 : 0.9) : 1);
+      if (m.kind === 'slime') sp *= (Math.sin(this.tick * 0.5 + m.i) > 0 ? 1.8 : 0.1);   // hop, hop
+      let vx = path.x, vy = path.y;
+      if (fly && path.direct) { vx += Math.sin(this.tick * 0.7 + m.i * 3) * 0.9; vy += Math.cos(this.tick * 0.6 + m.i) * 0.9; }
+      const l = Math.hypot(vx, vy) || 1;
+      if (moveBody(this.room, m, vx / l * sp * this.dt, vy / l * sp * this.dt, R, fly)) {
+        if (path.direct) moveBody(this.room, m, -vy / l * sp * this.dt * (m.i % 2 ? 1 : -1), vx / l * sp * this.dt * (m.i % 2 ? 1 : -1), R, fly);   // slide along it
+        else {                                                         // caught on a corner: line up with our square first
+          const cx = Math.floor(m.x) + 0.5 - m.x, cy = Math.floor(m.y) + 0.5 - m.y, cl = Math.hypot(cx, cy);
+          if (cl > 0.02) moveBody(this.room, m, cx / cl * Math.min(cl, sp * this.dt), cy / cl * Math.min(cl, sp * this.dt), R, fly);
+        }
+      }
+      this.watchStuck(m, true, target, fly, ev);
     } else if (m.state === 'windup') {
       m.t -= this.dt;
-      if (m.t <= 0) {
-        if (d < range + 0.35) this.hurt(target, m.boss ? 2 : 1, dx / d, dy / d, ev);
-        if (m.boss) for (const h of this.heroes.values()) if (h !== target && Math.hypot(h.x - m.x, h.y - m.y) < range + 0.35) this.hurt(h, 1, (h.x - m.x), (h.y - m.y), ev);
-        m.state = 'recover'; m.t = 0.9;
-      }
+      if (m.t <= 0) this.strike(m, target, d, dx, dy, range, ev);
     } else if (m.state === 'recover') {
       m.t -= this.dt;
       if (m.t <= 0) m.state = 'chase';
     }
+  }
+
+  private windup(m: MonsterState, atk: number, t: number) { m.state = 'windup'; m.atk = atk; m.t = t; }
+
+  /** The end of a windup: the hit, the slam, the charge, the volley or the shot. */
+  private strike(m: MonsterState, target: HeroState, d: number, dx: number, dy: number, range: number, ev: SimEvent[]) {
+    m.state = 'recover'; m.t = m.boss ? (m.angry ? 0.45 : 0.7) : 0.7;
+    switch (m.atk) {
+      case 0:                                                        // a swing
+        if (d < range + 0.35) this.hurt(target, m.boss ? 2 : RANK[m.rank].dmg, dx / d, dy / d, ev);
+        break;
+      case 1: {                                                      // a boss slam: everyone close by
+        const r = 1.9 + (m.angry ? 0.4 : 0);
+        ev.push({ k: 'slam', i: m.i, x: Math.round(m.x * 100) / 100, y: Math.round(m.y * 100) / 100, r });
+        for (const h of this.heroes.values()) { const hd = Math.hypot(h.x - m.x, h.y - m.y); if (hd < r) this.hurt(h, hd < range + 0.3 ? 2 : 1, h.x - m.x, h.y - m.y, ev); }
+        break;
+      }
+      case 2: m.state = 'charge'; m.t = 0.6; m.hitBy.clear(); break;
+      case 3: {                                                      // a boss volley: a ring of magic, and one right at you
+        const n = (m.angry ? 10 : 6) + Math.round(this.level * 2), off = this.r() * Math.PI;
+        for (let k = 0; k < n; k++) { const a = off + k / n * Math.PI * 2; this.mShoot(m, 'orb', Math.cos(a), Math.sin(a), 4.2, 1); }
+        this.mShoot(m, 'orb', dx / d, dy / d, 5.5, 1);
+        ev.push({ k: 'shoot', i: m.i, p: 'orb' });
+        break;
+      }
+      case 4: {                                                      // a shot, straight at where you are now
+        const rg = RANGED[m.kind]!;
+        this.mShoot(m, rg.shot, dx / d, dy / d, rg.speed, RANK[m.rank].dmg);
+        ev.push({ k: 'shoot', i: m.i, p: rg.shot });
+        m.shotT = 1.6 + this.r() * 0.9; m.t = 0.35;
+        break;
+      }
+    }
+  }
+  private mShoot(m: MonsterState, kind: ProjKind, ux: number, uy: number, speed: number, dmg: number) {
+    this.projectiles.push({ id: this.nextProj++ & 0xffff, kind, x: m.x + ux * 0.4, y: m.y - 0.2 + uy * 0.3, vx: ux * speed, vy: uy * speed, owner: 'm:' + m.i, life: 2.2, dmg });
+  }
+  /** A boss charging in a straight line: hurts whoever it runs into, stops at a wall. */
+  private stepCharge(m: MonsterState, R: number, ev: SimEvent[]) {
+    m.t -= this.dt;
+    const sp = STATS[m.kind].speed * (m.angry ? 4.6 : 4);
+    const hitWall = moveBody(this.room, m, m.cx * sp * this.dt, m.cy * sp * this.dt, R, m.kind === 'bat');
+    for (const h of this.heroes.values()) if (!m.hitBy.has(h.id) && Math.hypot(h.x - m.x, h.y - m.y) < R + 0.45) { m.hitBy.add(h.id); this.hurt(h, 2, m.cx, m.cy, ev); }
+    if (hitWall || m.t <= 0) { m.state = 'recover'; m.t = hitWall ? 1.1 : 0.6; }          // bonk: a moment to hit back
+  }
+  /** A boss's clocks, and what happens at half, two-thirds and one-third health. */
+  private bossTimers(m: MonsterState) {
+    m.chargeT -= this.dt;
+  }
+
+  /** Walks the room from each hero outwards (cached a moment), so monsters find their way round walls, pits and
+   *  water instead of walking into them. Returns the way to go, or null if there's no way to that hero. */
+  private flows = new Map<string, { tick: number; at: number; dist: Int16Array }>();
+  private flowFrom(h: HeroState, fly: boolean) {
+    const room = this.room, at = Math.floor(h.y) * room.w + Math.floor(h.x), key = h.id + (fly ? ':f' : '');
+    const c = this.flows.get(key);
+    if (c && c.at === at && this.tick - c.tick < 12) return c.dist;
+    const dist = c?.dist && c.dist.length === room.w * room.h ? c.dist : new Int16Array(room.w * room.h);
+    dist.fill(-1);
+    const q = new Int32Array(room.w * room.h); let qh = 0, qt = 0;
+    if (at >= 0 && at < dist.length) { dist[at] = 0; q[qt++] = at; }
+    while (qh < qt) {
+      const i = q[qh++], x = i % room.w, y = (i / room.w) | 0;
+      for (const [ddx, ddy] of DIRS4) {
+        const nx = x + ddx, ny = y + ddy; if (nx < 0 || ny < 0 || nx >= room.w || ny >= room.h) continue;
+        const j = ny * room.w + nx; if (dist[j] >= 0 || solidAt(room, nx + 0.5, ny + 0.5, fly)) continue;
+        dist[j] = dist[i] + 1; q[qt++] = j;
+      }
+    }
+    this.flows.set(key, { tick: this.tick, at, dist });
+    return dist;
+  }
+  private steer(m: MonsterState, h: HeroState, fly: boolean): { x: number; y: number; direct: boolean } | null {
+    const dx = h.x - m.x, dy = h.y - m.y, d = Math.hypot(dx, dy) || 1;
+    if (d < 3 && this.clear(m.x, m.y, h.x, h.y, fly, m.boss ? 0.42 : 0.28)) return { x: dx / d, y: dy / d, direct: true };
+    const dist = this.flowFrom(h, fly), room = this.room;
+    const mx = Math.floor(m.x), my = Math.floor(m.y), here = dist[my * room.w + mx];
+    if (this.clear(m.x, m.y, h.x, h.y, fly, m.boss ? 0.42 : 0.28) && here >= 0) return { x: dx / d, y: dy / d, direct: true };
+    let best = -1, bx = 0, by = 0;
+    for (const [ddx, ddy] of DIRS8) {
+      const nx = mx + ddx, ny = my + ddy; if (nx < 0 || ny < 0 || nx >= room.w || ny >= room.h) continue;
+      if (ddx && ddy && (dist[my * room.w + nx] < 0 || dist[ny * room.w + mx] < 0)) continue;     // no cutting corners
+      const v = dist[ny * room.w + nx];
+      if (v >= 0 && (best < 0 || v < best)) { best = v; bx = nx; by = ny; }
+    }
+    if (best < 0 || (here >= 0 && best >= here && here > 0)) {
+      if (here === 0) return { x: dx / d, y: dy / d, direct: true };
+      if (best < 0) return null;
+    }
+    const tx = bx + 0.5 - m.x, ty = by + 0.5 - m.y, tl = Math.hypot(tx, ty) || 1;
+    return { x: tx / tl, y: ty / tl, direct: false };
+  }
+  /** Nothing solid on the straight line between two points (with a little width either side). */
+  private clear(x0: number, y0: number, x1: number, y1: number, fly: boolean, w = 0) {
+    const d = Math.hypot(x1 - x0, y1 - y0), n = Math.ceil(d / 0.25);
+    const px = d ? -(y1 - y0) / d * w : 0, py = d ? (x1 - x0) / d * w : 0;
+    for (let k = 1; k < n; k++) {
+      const x = x0 + (x1 - x0) * k / n, y = y0 + (y1 - y0) * k / n;
+      if (solidAt(this.room, x, y, fly) || (w && (solidAt(this.room, x + px, y + py, fly) || solidAt(this.room, x - px, y - py, fly)))) return false;
+    }
+    return true;
+  }
+  /** A monster trying to go somewhere but not getting anywhere: a boss pops out of it (with a puff of smoke),
+   *  a little monster tries another way. */
+  private watchStuck(m: MonsterState, moving: boolean, h: HeroState, fly: boolean, ev: SimEvent[]) {
+    m.pt += this.dt;
+    if (m.pt < 0.75) return;
+    const moved = Math.hypot(m.x - m.px, m.y - m.py);
+    m.pt = 0; m.px = m.x; m.py = m.y;
+    if (!moving || moved > 0.3) { m.stuckT = 0; return; }
+    m.stuckT += 0.75;
+    if (m.stuckT < (m.boss ? 1.5 : 3)) return;
+    m.stuckT = 0;
+    // Walk a few steps along the way to the hero, and appear there.
+    const dist = this.flowFrom(h, fly), room = this.room;
+    let x = Math.floor(m.x), y = Math.floor(m.y);
+    for (let step = 0; step < 4; step++) {
+      let best = dist[y * room.w + x], bx = x, by = y;
+      for (const [ddx, ddy] of DIRS4) { const nx = x + ddx, ny = y + ddy; const v = dist[ny * room.w + nx]; if (v >= 0 && (best < 0 || v < best)) { best = v; bx = nx; by = ny; } }
+      if (bx === x && by === y) break;
+      x = bx; y = by;
+    }
+    if (dist[y * room.w + x] < 0) { const s = room.spawns[0]; x = Math.floor(s.x); y = Math.floor(s.y); }      // lost: back towards the heroes' way in
+    const f = freeSpot(room, x + 0.5, y + 0.5, m.boss ? 0.45 : 0.3);
+    if (m.boss) ev.push({ k: 'blink', i: m.i, x: Math.round(m.x * 100) / 100, y: Math.round(m.y * 100) / 100, x2: Math.round(f.x * 100) / 100, y2: Math.round(f.y * 100) / 100 });
+    m.x = f.x; m.y = f.y; m.px = m.x; m.py = m.y;
   }
 
   private nearestHero(m: MonsterState, within: number) {
@@ -1131,7 +1390,8 @@ export interface Snapshot {
   qd?: number[];                             // quest goals done in this room
 }
 export const HF = { moving: 1, ghost: 2, inv: 4, shield: 8, dash: 16, frozen: 32, ash: 64, slow: 128, berserk: 256, scrawny: 512, vanish: 1024, dragon: 2048, fly: 4096 };
-export const MF = { hit: 1, windup: 2, frozen: 4, boss: 8, tiny: 16, flee: 32, disguised: 64 };
+export const MF = { hit: 1, windup: 2, frozen: 4, boss: 8, tiny: 16, flee: 32, disguised: 64,
+  slam: 128, charge: 256, angry: 512, ranged: 1024, volley: 2048, aim: 4096, rank1: 8192, rank2: 16384 };
 const q = (v: number) => Math.round(v * 100);
 
 export function snapshot(w: World): Snapshot {
@@ -1144,7 +1404,10 @@ export function snapshot(w: World): Snapshot {
       h.hp, h.maxHp, h.emote, Math.round(h.emoteT * 10), Math.round(h.revive * 10), h.gold, h.cd.map(c => Math.ceil(c * 10))]),
     m: w.monsters.filter(m => m.hp > 0).map(m => [m.i, SIM_KINDS.indexOf(m.kind), q(m.x), q(m.y), m.face,
       (m.hitT > 0 ? MF.hit : 0) | (m.state === 'windup' ? MF.windup : 0) | (m.frozen > 0 ? MF.frozen : 0) | (m.boss ? MF.boss : 0)
-      | (m.tiny ? MF.tiny : 0) | (m.state === 'flee' ? MF.flee : 0) | (m.state === 'disguised' ? MF.disguised : 0), Math.max(0, m.hp), m.maxHp]),
+      | (m.tiny ? MF.tiny : 0) | (m.state === 'flee' ? MF.flee : 0) | (m.state === 'disguised' ? MF.disguised : 0)
+      | (m.state === 'windup' && m.atk === 1 ? MF.slam : 0) | ((m.state === 'windup' && m.atk === 2) || m.state === 'charge' ? MF.charge : 0)
+      | (m.angry ? MF.angry : 0) | (m.ranged ? MF.ranged : 0) | (m.state === 'windup' && m.atk === 3 ? MF.volley : 0) | (m.state === 'windup' && m.atk === 4 ? MF.aim : 0) | (m.rank === 1 ? MF.rank1 : m.rank === 2 ? MF.rank2 : 0),
+      Math.max(0, m.hp), m.maxHp]),
     p: w.projectiles.map(p => [p.id, PROJ_KINDS.indexOf(p.kind), q(p.x), q(p.y)]),
     g: [...w.room.gone!],
     c: [...w.opened],

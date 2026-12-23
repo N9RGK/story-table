@@ -27,6 +27,8 @@ export interface RoomCard {
   puzzle?: { kind: PuzzleKind; count: number };
   /** Hidden click-uh-oh traps on the floor. */
   traps?: number;
+  /** How far into a dungeon this room is, 0 (the first) to 1 (the last): monsters get tougher as you go. */
+  level?: number;
   /** A dungeon chunk instead of a single box room: big, irregular, explored with the camera following.
    *  It ends at a break (a door or stairs) where the GM decides what comes next. See dungeon.ts. */
   layout?: Layout;
@@ -53,12 +55,14 @@ const clamp = (v: unknown, lo: number, hi: number, d: number) => {
 const str = (v: unknown, max: number) => typeof v === 'string' ? v.replace(/[\u0000-\u001f]/g, ' ').trim().slice(0, max) : '';
 
 /** Turns anything into a valid RoomCard, or throws with a message a GM can read. */
+const lvl = (c: any) => typeof c.level === 'number' && c.level >= 0 && c.level <= 1 ? { level: Math.round(c.level * 100) / 100 } : {};
+
 export function checkRoomCard(c: any): RoomCard {
   if (!c || typeof c !== 'object') throw new Error('A room card must be a JSON object.');
   if (c.map) {                                   // a hand-made room: the map says it all
     const map = checkMap(c.map);
     return { type: 'room', title: str(c.title, 40) || 'A room', theme: THEMES.includes(c.theme) ? c.theme : 'dungeon', night: !!c.night,
-      size: [map.w, map.h], exits: [], creatures: [], objects: [], clutter: 'none', layout: LAYOUTS.includes(c.layout) ? c.layout : 'halls', map };
+      size: [map.w, map.h], exits: [], creatures: [], objects: [], clutter: 'none', layout: LAYOUTS.includes(c.layout) ? c.layout : 'halls', map, ...lvl(c) };
   }
   if (c.type !== undefined && c.type !== 'room') throw new Error('That card is not a room.');
   const theme: Theme = THEMES.includes(c.theme) ? c.theme : 'dungeon';
@@ -88,6 +92,7 @@ export function checkRoomCard(c: any): RoomCard {
     clutter: c.clutter === 'none' || c.clutter === 'lots' ? c.clutter : 'some',
     puzzle: c.puzzle && PUZZLES.includes(c.puzzle.kind) ? { kind: c.puzzle.kind, count: clamp(c.puzzle.count, 1, 4, 2) } : undefined,
     traps: clamp(c.traps, 0, 8, 0) || undefined,
+    ...lvl(c),
     ...(layout ? {
       layout,
       exitKind: EXIT_KINDS.includes(c.exitKind) ? c.exitKind : 'door',

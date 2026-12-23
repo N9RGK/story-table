@@ -9,7 +9,8 @@ import type { PartyMember } from '../../src/net/protocol';
 import { heroPortrait } from '../../src/gfx/sprites';
 
 const q = new URLSearchParams(location.search);
-const card = q.get('chunk') ? makeChunk(q.get('chunk') as any, (q.get('theme') || 'dungeon') as any, 0.5, Number(q.get('seed') || 11)) : { ...PRESET_ROOMS[Number(q.get('room') || 0)] };
+const lvl = q.get('level') ? Number(q.get('level')) : 0.5;
+const card = q.get('chunk') ? { ...makeChunk(q.get('chunk') as any, (q.get('theme') || 'dungeon') as any, lvl, Number(q.get('seed') || 11)), level: lvl } : { ...PRESET_ROOMS[Number(q.get('room') || 0)] };
 if (q.get('night')) (card as any).night = true;
 const room = buildRoom(card as any, 7);
 const world = new World(room, 7);
@@ -53,6 +54,15 @@ if (q.get('wings')) {    // Ember the dragonkin: one on the floor, one flying ov
   for (let y = 1; y < room.h - 1; y++) for (let x = 1; x < room.w - 1; x++) { const t = room.tiles[y * room.w + x]; if (t === 7 || t === 4) { const d = Math.hypot(x - sp.x, y - sp.y); if (d < bd) { bd = d; best = { x: x + 0.5, y: y + 0.5 }; } } }
   if (best) { e.x = best.x; e.y = best.y; }
   (world as any).inputs.set('e', { mx: 0.01, my: 0, a: [0, 0, 0, 0, 0, 0], e: [0, 0] });
+}
+if (q.get('fight')) {   // monsters come to the heroes and start shooting and slamming
+  const hs = [...(world as any).heroes.values()], c0 = hs[0];
+  (world as any).monsters.forEach((m: any, k: number) => {
+    m.state = 'chase'; m.shotT = Math.random() * 0.5; m.chargeT = 99;
+    if (q.get('near')) { const a = k * 1.3; m.x = c0.x + Math.cos(a) * (m.boss ? 2.2 : 3.5 + (k % 3)); m.y = c0.y + Math.sin(a) * (m.boss ? 2.2 : 3.5 + (k % 3)); }
+  });
+  for (const h of (world as any).heroes.values()) h.inv = 999;
+  for (let i = 0; i < Number(q.get('fight')); i++) { world.step(); for (const h of (world as any).heroes.values()) h.inv = 999; }
 }
 for (let i = 0; i < 4; i++) { world.step(); view.pushState(snapshot(world)); }
 setInterval(() => { world.step(); view.pushState(snapshot(world)); }, 50);
