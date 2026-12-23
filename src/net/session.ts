@@ -873,6 +873,7 @@ export class KidSession extends Emitter {
     mp.report = () => ({ ...readStats(), build: PROTO_VER, rc: this.reconnects });
   }
   private reconnects = 0;
+  private codeGone = false;
   /** What's meant for the GM goes to whoever hosts the room now. */
   private toGm(body: Uint8Array) { if (this.mp.host >= 0) this.mp.send(this.mp.host, body); }
 
@@ -1028,16 +1029,18 @@ export class KidSession extends Emitter {
         }
         // The code stays the table's (the relay's ledger keeps it while everyone is gone: it answers "away"
         // until the GM is back). An older table might have a new code, so look for its table id too.
-        let target: { room?: string; code?: string; tid?: string } | null = this.code ? { code: this.code } : null;
+        let target: { room?: string; code?: string; tid?: string } | null = this.code && !this.codeGone ? { code: this.code } : null;
         if (!target && this.tid) {
           const r = (await this.mp.list()).find(r => r.info?.tid === this.tid);
           if (r) target = { room: r.room, tid: this.tid };
         }
+        this.codeGone = false;
         if (!target) continue;
         try { await this.enter(target); }
         catch (e) {
           // In the room, but no GM to welcome us: it's being kept for the GM. Stay, and wait for them.
           if (this.mp.you >= 0 && this.gmTag) { this.waitingForGm = true; this.rejoining = false; return; }
+          if ((e as any)?.code === 'no-room') this.codeGone = true;     // (a relay without the ledger: look for the table id next)
           throw e;
         }
         this.reconnects++;
